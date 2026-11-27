@@ -174,7 +174,9 @@ easylib/
 │   └── EasyLibTests.swift              # 10 项核心单元测试
 ├── Design/
 │   └── AppIcon.svg                     # 矢量应用图标源文件
-├── docs/                               # GitHub Pages 落地页、真实截图、产品宣传视频与三比例社交封面图
+├── docs/                               # 落地页（兼容 GitHub Pages / Cloudflare / Vercel）、截图、视频与封面图
+├── wrangler.jsonc                      # Cloudflare Workers 静态托管配置（./docs）
+├── vercel.json                         # Vercel 静态部署配置（./docs）
 ├── project.yml                         # XcodeGen 工程配置
 └── EasyLib.xcodeproj                   # 可直接双击打开的 Xcode 工程
 ```

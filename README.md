@@ -174,7 +174,9 @@ easylib/
 │   └── EasyLibTests.swift              # 10 unit tests covering parsers, Wi-Fi, stats & backup
 ├── Design/
 │   └── AppIcon.svg                     # Vector source for the App Icon
-├── docs/                               # GitHub Pages landing page, screenshots, promo video & social covers
+├── docs/                               # Landing page (GitHub Pages / Cloudflare / Vercel), screenshots, video & covers
+├── wrangler.jsonc                      # Cloudflare Workers Static Assets config (./docs)
+├── vercel.json                         # Vercel static deployment config (./docs)
 ├── project.yml                         # XcodeGen specification
 └── EasyLib.xcodeproj                   # Ready-to-open Xcode project
 ```
