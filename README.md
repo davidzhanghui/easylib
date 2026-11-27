@@ -174,8 +174,7 @@ easylib/
 │   └── EasyLibTests.swift              # 10 unit tests covering parsers, Wi-Fi, stats & backup
 ├── Design/
 │   └── AppIcon.svg                     # Vector source for the App Icon
-├── docs/                               # GitHub Pages landing page, screenshots & promo video
-├── promo-video/                        # Reproducible code-driven product video studio
+├── docs/                               # GitHub Pages landing page, screenshots, promo video & social covers
 ├── project.yml                         # XcodeGen specification
 └── EasyLib.xcodeproj                   # Ready-to-open Xcode project
 ```

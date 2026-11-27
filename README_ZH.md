@@ -174,8 +174,7 @@ easylib/
 │   └── EasyLibTests.swift              # 10 项核心单元测试
 ├── Design/
 │   └── AppIcon.svg                     # 矢量应用图标源文件
-├── docs/                               # GitHub Pages 落地页、真实截图与产品宣传视频
-├── promo-video/                        # 可复现的代码驱动产品介绍视频工程
+├── docs/                               # GitHub Pages 落地页、真实截图、产品宣传视频与三比例社交封面图
 ├── project.yml                         # XcodeGen 工程配置
 └── EasyLib.xcodeproj                   # 可直接双击打开的 Xcode 工程
 ```
