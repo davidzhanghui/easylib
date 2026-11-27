@@ -1,0 +1,21 @@
+.DS_Store
+*.xcuserdatad/
+*.xcscmblueprint
+*.xccheckout
+DerivedData/
+build/
+.build/
+
+# Promo video build & transient artifacts
+promo-video/node_modules/
+promo-video/dist/
+promo-video/evidence/
+promo-video/renders/
+promo-video/.venv/
+promo-video/package-lock.json
+promo-video/assets/music.wav
+promo-video/assets/music-raw.wav
+promo-video/assets/music-ducked.wav
+promo-video/assets/sfx-stem.wav
+promo-video/assets/master.wav
+

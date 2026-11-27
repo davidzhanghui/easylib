@@ -1,0 +1,1340 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>轻阅 EasyLib — 零依赖原生 iOS 本地电子书阅读器</title>
+  <meta name="description" content="轻阅（EasyLib）是一款零第三方依赖的原生 iOS 本地电子书阅读器，支持 EPUB/PDF/TXT 与 Wi-Fi 传书，提供 7 色护眼排版、划线笔记、下拉书签、阅读统计及 JSON 数据备份恢复。" />
+  <link rel="icon" type="image/svg+xml" href="assets/app-icon.svg" />
+  <style>
+    :root {
+      --bg: #FAF8F3;
+      --surface: #FFFFFF;
+      --surface-soft: #F3EFE6;
+      --ink: #1D2129;
+      --ink-secondary: #5B6472;
+      --ink-muted: #86909C;
+      --brand: #1978F0;
+      --brand-dark: #0E4FC2;
+      --brand-soft: rgba(25, 120, 240, 0.10);
+      --amber: #F59E2D;
+      --amber-soft: rgba(245, 158, 45, 0.14);
+      --green: #2EA866;
+      --border: rgba(29, 33, 41, 0.09);
+      --shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.04);
+      --shadow-md: 0 14px 36px rgba(15, 23, 42, 0.08);
+      --shadow-lg: 0 28px 70px rgba(14, 41, 90, 0.14);
+      --radius-lg: 24px;
+      --radius-md: 16px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Display", "Helvetica Neue", sans-serif;
+      --font-serif: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
+      --font-mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    a { color: inherit; text-decoration: none; }
+    img { display: block; max-width: 100%; }
+
+    .container {
+      width: min(1160px, calc(100% - 40px));
+      margin: 0 auto;
+    }
+
+    /* Ambient top paper light */
+    .ambient-top {
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 680px;
+      background:
+        radial-gradient(62% 58% at 78% 14%, rgba(53, 166, 255, 0.13), transparent 70%),
+        radial-gradient(48% 52% at 15% 8%, rgba(245, 158, 45, 0.11), transparent 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* Navbar */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: saturate(180%) blur(18px);
+      -webkit-backdrop-filter: saturate(180%) blur(18px);
+      background: rgba(250, 248, 243, 0.82);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 68px;
+      gap: 16px;
+    }
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+    }
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      box-shadow: 0 4px 12px rgba(25, 120, 240, 0.24);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      font-size: 14px;
+      color: var(--ink-secondary);
+      font-weight: 500;
+    }
+    .nav-links a:hover { color: var(--brand); }
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .lang-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-secondary);
+      border-radius: 999px;
+      padding: 6px 13px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    .lang-btn:hover { border-color: var(--brand); color: var(--brand); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 11px 20px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      border: none;
+      transition: transform 0.18s ease, box-shadow 0.2s ease, background 0.2s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary {
+      background: linear-gradient(135deg, #2B92FF 0%, #1978F0 55%, #115BD4 100%);
+      color: #FFFFFF;
+      box-shadow: 0 10px 24px rgba(25, 120, 240, 0.28);
+    }
+    .btn-primary:hover {
+      box-shadow: 0 14px 30px rgba(25, 120, 240, 0.36);
+      transform: translateY(-1px);
+    }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-sm);
+    }
+    .btn-secondary:hover {
+      border-color: rgba(25, 120, 240, 0.35);
+      color: var(--brand);
+    }
+    .btn-sm { padding: 7px 14px; font-size: 13px; }
+
+    /* Hero */
+    .hero {
+      position: relative;
+      z-index: 1;
+      padding: 72px 0 84px;
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 54px;
+      align-items: center;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--brand);
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 22px;
+    }
+    .pill-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--green);
+      box-shadow: 0 0 0 4px rgba(46, 168, 102, 0.18);
+    }
+    .hero h1 {
+      font-size: clamp(36px, 4.6vw, 56px);
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+      font-weight: 800;
+      margin-bottom: 20px;
+    }
+    .hero h1 .accent {
+      background: linear-gradient(120deg, #1978F0 0%, #0E4FC2 65%, #D97714 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    .hero-desc {
+      font-size: 18px;
+      color: var(--ink-secondary);
+      max-width: 540px;
+      margin-bottom: 30px;
+    }
+    .hero-cta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 34px;
+    }
+    .hero-metrics {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+      padding-top: 24px;
+      border-top: 1px solid var(--border);
+    }
+    .metric-val {
+      font-size: 20px;
+      font-weight: 800;
+      color: var(--ink);
+      letter-spacing: -0.02em;
+    }
+    .metric-label {
+      font-size: 12px;
+      color: var(--ink-muted);
+      margin-top: 2px;
+    }
+
+    /* Interactive iPhone Reader Playground */
+    .playground-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 18px;
+    }
+    .phone-frame {
+      width: 342px;
+      border-radius: 48px;
+      padding: 12px;
+      background: linear-gradient(155deg, #2C313A 0%, #14171D 100%);
+      box-shadow: var(--shadow-lg), inset 0 0 0 1.5px rgba(255,255,255,0.16);
+      position: relative;
+    }
+    .phone-screen {
+      position: relative;
+      height: 604px;
+      border-radius: 38px;
+      overflow: hidden;
+      background: #F5EEDB;
+      color: #3B3126;
+      transition: background 0.35s ease, color 0.35s ease;
+      display: flex;
+      flex-direction: column;
+      user-select: none;
+    }
+    .dynamic-island {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 96px;
+      height: 26px;
+      background: #0B0C0F;
+      border-radius: 999px;
+      z-index: 20;
+    }
+    .phone-status {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 24px 6px;
+      font-size: 12px;
+      font-weight: 700;
+      position: relative;
+      z-index: 10;
+    }
+    /* Pull-down Bookmark Ribbon Banner */
+    .bookmark-banner {
+      height: 0;
+      overflow: hidden;
+      background: rgba(118, 110, 96, 0.85);
+      color: #FFF;
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-end;
+      padding: 0 22px;
+      gap: 12px;
+      transition: height 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+      position: relative;
+    }
+    .bookmark-banner.open { height: 64px; }
+    .bookmark-hint {
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 14px;
+      opacity: 0.95;
+    }
+    .ribbon-svg {
+      width: 24px;
+      height: 52px;
+      margin-bottom: 6px;
+      filter: drop-shadow(0 4px 8px rgba(0,0,0,0.22));
+    }
+    .active-ribbon-badge {
+      position: absolute;
+      top: 40px;
+      right: 22px;
+      width: 18px;
+      height: 30px;
+      opacity: 0;
+      transform: translateY(-10px);
+      transition: all 0.28s ease;
+      z-index: 9;
+      pointer-events: none;
+    }
+    .active-ribbon-badge.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .reader-chapter {
+      padding: 8px 24px 4px;
+      font-size: 11px;
+      opacity: 0.62;
+      display: flex;
+      justify-content: space-between;
+    }
+    .reader-body {
+      flex: 1;
+      padding: 10px 24px 16px;
+      font-size: 16.5px;
+      line-height: 1.85;
+      overflow: hidden;
+      transition: font-size 0.2s ease, font-family 0.2s ease;
+    }
+    .reader-body p {
+      margin-bottom: 14px;
+      text-indent: 2em;
+    }
+    .hl-yellow {
+      background: rgba(255, 212, 71, 0.42);
+      border-radius: 3px;
+      padding: 1px 0;
+      cursor: pointer;
+    }
+    .hl-blue {
+      border-bottom: 2px dashed #1B87F5;
+      padding-bottom: 1px;
+      cursor: pointer;
+    }
+    .note-tag {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 17px;
+      height: 17px;
+      border-radius: 4px;
+      background: #1978F0;
+      color: #FFF;
+      font-size: 10px;
+      font-style: normal;
+      font-family: var(--font-sans);
+      text-indent: 0;
+      line-height: 1;
+      margin-left: 3px;
+      margin-right: 2px;
+      vertical-align: middle;
+      cursor: pointer;
+    }
+    .note-popover {
+      margin: 0 18px 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(25, 120, 240, 0.10);
+      border: 1px solid rgba(25, 120, 240, 0.22);
+      font-size: 12px;
+      line-height: 1.5;
+      display: none;
+      animation: fadeUp 0.2s ease;
+    }
+    .note-popover.show { display: block; }
+    .reader-footer {
+      padding: 10px 24px 16px;
+      font-size: 11px;
+      opacity: 0.58;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    /* Interactive Theme & Control Dock */
+    .theme-dock {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 14px 18px;
+      box-shadow: var(--shadow-md);
+      width: min(390px, 100%);
+    }
+    .dock-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .dock-row + .dock-row {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .dock-label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      white-space: nowrap;
+    }
+    .swatches {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .swatch {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 2px solid rgba(0, 0, 0, 0.12);
+      cursor: pointer;
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+      position: relative;
+    }
+    .swatch:hover { transform: scale(1.12); }
+    .swatch.active {
+      border-color: var(--brand);
+      box-shadow: 0 0 0 3px rgba(25, 120, 240, 0.24);
+      transform: scale(1.08);
+    }
+    .ctrl-group {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .mini-btn {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--ink);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .mini-btn:hover, .mini-btn.active {
+      background: var(--brand);
+      color: #FFF;
+      border-color: var(--brand);
+    }
+
+    /* Section Commons */
+    section.section {
+      padding: 84px 0;
+      position: relative;
+      z-index: 1;
+    }
+    .section-head {
+      text-align: center;
+      max-width: 760px;
+      margin: 0 auto 48px;
+    }
+    .eyebrow {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--brand);
+      margin-bottom: 10px;
+    }
+    .section-head h2 {
+      font-size: clamp(28px, 3.4vw, 40px);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.2;
+      margin-bottom: 12px;
+    }
+    .section-head p {
+      color: var(--ink-secondary);
+      font-size: 16px;
+    }
+
+    /* Promo Video Theater */
+    .video-card {
+      background: #10141C;
+      border-radius: 28px;
+      padding: 16px;
+      box-shadow: var(--shadow-lg);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      max-width: 980px;
+      margin: 0 auto;
+    }
+    .video-shell {
+      position: relative;
+      border-radius: 18px;
+      overflow: hidden;
+      background: #0B0E14;
+      aspect-ratio: 16 / 9;
+    }
+    .video-shell video {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: cover;
+    }
+    .video-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 14px 8px 4px;
+      color: rgba(255, 255, 255, 0.72);
+      font-size: 13px;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    /* Bento Features */
+    .bento {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 20px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 28px;
+      box-shadow: var(--shadow-sm);
+      transition: transform 0.22s ease, box-shadow 0.22s ease;
+    }
+    .card:hover {
+      transform: translateY(-4px);
+      box-shadow: var(--shadow-md);
+    }
+    .card-icon {
+      width: 46px;
+      height: 46px;
+      border-radius: 14px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      margin-bottom: 18px;
+      background: var(--brand-soft);
+      color: var(--brand);
+    }
+    .card-icon.amber { background: var(--amber-soft); color: #D97714; }
+    .card-icon.green { background: rgba(46, 168, 102, 0.12); color: var(--green); }
+    .card h3 {
+      font-size: 19px;
+      font-weight: 750;
+      margin-bottom: 10px;
+      letter-spacing: -0.015em;
+    }
+    .card p {
+      font-size: 14.5px;
+      color: var(--ink-secondary);
+      line-height: 1.7;
+    }
+    .tag-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 16px;
+    }
+    .chip {
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--surface-soft);
+      color: var(--ink-secondary);
+    }
+
+    /* Real Screenshots Showcase */
+    .shots-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 28px;
+      align-items: stretch;
+    }
+    .shot-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 32px;
+      display: grid;
+      grid-template-columns: 210px 1fr;
+      gap: 28px;
+      align-items: center;
+      box-shadow: var(--shadow-sm);
+    }
+    .shot-device {
+      border-radius: 30px;
+      padding: 8px;
+      background: #171A21;
+      box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16);
+    }
+    .shot-device img {
+      border-radius: 22px;
+      width: 100%;
+    }
+    .shot-copy h3 {
+      font-size: 21px;
+      font-weight: 750;
+      margin-bottom: 10px;
+    }
+    .shot-copy p {
+      color: var(--ink-secondary);
+      font-size: 14.5px;
+      margin-bottom: 16px;
+    }
+    .shot-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 13.5px;
+      color: var(--ink);
+    }
+    .shot-list li::before {
+      content: "✓";
+      color: var(--green);
+      font-weight: 800;
+      margin-right: 8px;
+    }
+
+    /* Install Guide */
+    .install-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 28px;
+      padding: 40px;
+      box-shadow: var(--shadow-md);
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 36px;
+      align-items: start;
+    }
+    .step-list {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .step-item {
+      display: grid;
+      grid-template-columns: 34px 1fr;
+      gap: 14px;
+    }
+    .step-num {
+      width: 34px;
+      height: 34px;
+      border-radius: 12px;
+      background: var(--brand-soft);
+      color: var(--brand);
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+    }
+    .step-item h4 { font-size: 16px; margin-bottom: 4px; }
+    .step-item p { font-size: 14px; color: var(--ink-secondary); }
+
+    .code-box {
+      background: #141820;
+      color: #E5ECF6;
+      border-radius: 18px;
+      padding: 20px;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.8;
+      position: relative;
+      overflow-x: auto;
+    }
+    .code-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      font-family: var(--font-sans);
+      font-size: 12px;
+      color: #93A1B5;
+    }
+    .copy-btn {
+      background: rgba(255,255,255,0.10);
+      color: #FFF;
+      border: none;
+      border-radius: 8px;
+      padding: 4px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: var(--brand); }
+    .code-comment { color: #7C8CA3; }
+    .code-cmd { color: #7CC4FF; }
+
+    .faq-box {
+      margin-top: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    details.faq {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 13px 16px;
+      font-size: 14px;
+    }
+    details.faq summary {
+      font-weight: 650;
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    details.faq summary::after { content: "+"; color: var(--brand); font-weight: 800; }
+    details.faq[open] summary::after { content: "−"; }
+    details.faq p {
+      margin-top: 8px;
+      color: var(--ink-secondary);
+      font-size: 13.5px;
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 40px 0 56px;
+      color: var(--ink-muted);
+      font-size: 14px;
+    }
+    .footer-inner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+    .footer-links {
+      display: flex;
+      gap: 22px;
+    }
+    .footer-links a:hover { color: var(--brand); }
+
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 960px) {
+      .hero-grid, .install-panel, .shots-grid { grid-template-columns: 1fr; }
+      .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .nav-links { display: none; }
+      .hero { padding-top: 44px; }
+    }
+    @media (max-width: 640px) {
+      .bento { grid-template-columns: 1fr; }
+      .shot-card { grid-template-columns: 1fr; text-align: center; }
+      .shot-device { max-width: 220px; margin: 0 auto; }
+      .shot-list { text-align: left; }
+      .hero-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .phone-frame { width: 316px; }
+      .install-panel { padding: 24px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="ambient-top"></div>
+
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand-link" href="#">
+        <img class="brand-icon" src="assets/app-icon.svg" alt="EasyLib" />
+        <span data-i18n="brand">轻阅 EasyLib</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#video" data-i18n="navVideo">产品视频</a>
+        <a href="#features" data-i18n="navFeatures">核心特性</a>
+        <a href="#screenshots" data-i18n="navShots">界面预览</a>
+        <a href="#install" data-i18n="navInstall">快速安装</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="lang-btn" id="langToggle" type="button">EN / 中文</button>
+        <a class="btn btn-primary btn-sm" href="https://github.com/davidzhanghui/easylib" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero + Live Interactive Reader Playground -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="pill">
+            <span class="pill-dot"></span>
+            <span data-i18n="heroPill">开源 · 零第三方依赖 · 免费 Apple ID 可直装</span>
+          </div>
+          <h1>
+            <span data-i18n="heroTitle1">把安静的阅读，</span><br />
+            <span class="accent" data-i18n="heroTitle2">还给你的 iPhone</span>
+          </h1>
+          <p class="hero-desc" data-i18n="heroDesc">
+            轻阅（EasyLib）是一款纯原生 SwiftUI / SwiftData 打造的本地电子书阅读器。支持 EPUB、PDF、TXT 与局域网 Wi-Fi 传书，拥有 7 套护眼底色、类微信读书划线想法与下拉书签、阅读时长统计以及 SHA-256 智能挂回 JSON 备份。
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary" href="#install" data-i18n="ctaInstall">免费装到手机</a>
+            <a class="btn btn-secondary" href="#video" data-i18n="ctaVideo">观看 42 秒介绍视频</a>
+            <a class="btn btn-secondary" href="https://github.com/davidzhanghui/easylib" target="_blank" rel="noopener" data-i18n="ctaGithub">查看源码</a>
+          </div>
+          <div class="hero-metrics">
+            <div>
+              <div class="metric-val">0</div>
+              <div class="metric-label" data-i18n="m1">外部第三方依赖</div>
+            </div>
+            <div>
+              <div class="metric-val">3</div>
+              <div class="metric-label" data-i18n="m2">原生解析格式</div>
+            </div>
+            <div>
+              <div class="metric-val">7</div>
+              <div class="metric-label" data-i18n="m3">护眼阅读底色</div>
+            </div>
+            <div>
+              <div class="metric-val">100%</div>
+              <div class="metric-label" data-i18n="m4">纯本地隐私存储</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Interactive Live Reader Sandbox -->
+        <div class="playground-wrap">
+          <div class="phone-frame" aria-label="Interactive EasyLib Reader Preview">
+            <div class="phone-screen" id="demoScreen">
+              <div class="dynamic-island"></div>
+              <div class="phone-status">
+                <span>9:41</span>
+                <span>5G · 100%</span>
+              </div>
+
+              <!-- Pull-down bookmark ribbon -->
+              <div class="bookmark-banner" id="bookmarkBanner">
+                <span class="bookmark-hint" id="bookmarkHint">↑ 松手添加书签</span>
+                <svg class="ribbon-svg" viewBox="0 0 32 64">
+                  <path d="M2 0 L30 0 L30 60 L16 48 L2 60 Z" fill="#D97714"/>
+                </svg>
+              </div>
+              <svg class="active-ribbon-badge" id="activeRibbon" viewBox="0 0 24 38">
+                <path d="M2 0 L22 0 L22 36 L12 28 L2 36 Z" fill="#E68A1E"/>
+              </svg>
+
+              <div class="reader-chapter">
+                <span data-i18n="demoChap">第八章 上善若水</span>
+                <span id="demoThemeName">羊皮纸</span>
+              </div>
+
+              <div class="reader-body" id="demoBody">
+                <p>
+                  <span class="hl-yellow" id="hlTrigger1" data-i18n="demoP1a">上善若水。水善利万物而不争，处众人之所恶，故几于道。</span><i class="note-tag" id="noteTag1" title="查看想法">注</i>
+                  <span data-i18n="demoP1b">居善地，心善渊，与善仁，言善信，政善治，事善能，动善时。夫唯不争，故无尤。</span>
+                </p>
+                <p data-i18n="demoP2">
+                  持而盈之，不如其已；揣而锐之，不可长保。金玉满堂，莫之能守；富贵而骄，自遗其咎。功遂身退，天之道也。
+                </p>
+                <p>
+                  <span class="hl-blue" id="hlTrigger2" data-i18n="demoP3a">知人者智，自知者明。胜人者有力，自胜者强。</span>
+                  <span data-i18n="demoP3b">知足者富，强行者有志。不失其所者久，死而不亡者寿。</span>
+                </p>
+              </div>
+
+              <div class="note-popover show" id="notePopover">
+                <strong data-i18n="noteTitle">我的想法：</strong>
+                <span data-i18n="noteBody">不争不是消极退让，而是顺势而为、润物无声的长期主义。</span>
+              </div>
+
+              <div class="reader-footer">
+                <span data-i18n="demoPage">第 2/3 章 · 本章 1/2 页</span>
+                <span>64.0%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="theme-dock">
+            <div class="dock-row">
+              <span class="dock-label" data-i18n="dockTheme">7 套底色</span>
+              <div class="swatches" id="swatchList"></div>
+            </div>
+            <div class="dock-row">
+              <span class="dock-label" data-i18n="dockAction">交互体验</span>
+              <div class="ctrl-group">
+                <button class="mini-btn" id="btnPullBookmark" type="button" data-i18n="btnBookmark">下拉书签</button>
+                <button class="mini-btn active" data-font="sans" type="button" data-i18n="fontSans">黑体</button>
+                <button class="mini-btn" data-font="serif" type="button" data-i18n="fontSerif">宋体</button>
+                <button class="mini-btn" id="btnToggleNote" type="button" data-i18n="btnNote">想法气泡</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Promo Video Section -->
+    <section class="section" id="video">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow" data-i18n="vidEyebrow">PRODUCT FILM</span>
+          <h2 data-i18n="vidTitle">42 秒了解轻阅 EasyLib</h2>
+          <p data-i18n="vidDesc">从 7 色护眼排版、下拉书签与 4 色划线，到局域网 Wi-Fi 传书、7 日阅读统计与 JSON 备份挂回。</p>
+        </div>
+        <div class="video-card">
+          <div class="video-shell">
+            <video controls playsinline preload="metadata" poster="assets/promo-poster.png">
+              <source src="assets/easylib-promo.mp4" type="video/mp4" />
+            </video>
+          </div>
+          <div class="video-meta">
+            <span data-i18n="vidMeta1">1080p Full HD · 原创配乐与交互音效</span>
+            <a href="assets/easylib-promo.mp4" download style="color:#7CC4FF;font-weight:600;" data-i18n="vidDownload">下载 MP4 视频 ↓</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features Bento -->
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow" data-i18n="featEyebrow">CORE CAPABILITIES</span>
+          <h2 data-i18n="featTitle">克制、顺手，每一处都为长时间阅读打磨</h2>
+          <p data-i18n="featDesc">不堆砌社交和广告，只用 Apple 原生框架把解析、排版、笔记、传书与备份做到扎实可靠。</p>
+        </div>
+
+        <div class="bento">
+          <article class="card">
+            <div class="card-icon">📚</div>
+            <h3 data-i18n="f1t">EPUB / PDF / TXT 原生解析</h3>
+            <p data-i18n="f1d">纯 Swift ZIP + Apple Compression 流式解压 EPUB 2/3；PDFKit 原生渲染标注；TXT 智能识别 UTF-8/GB18030/GBK/Big5，64KB 分块容错防乱码，超长章自动细分防排版偏移。</p>
+            <div class="tag-row">
+              <span class="chip">EPUB 2 & 3</span>
+              <span class="chip">PDFKit</span>
+              <span class="chip">GBK 容错分章</span>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-icon amber">📡</div>
+            <h3 data-i18n="f2t">4 种无痛导书 & Wi-Fi 传书</h3>
+            <p data-i18n="f2d">内置 NWListener HTTP 服务（端口 8089），同一局域网电脑浏览器拖拽即可传书，带实时进度条、取消与重试；同时支持系统文件、AirDrop/微信打开和 Mac 访达共享。</p>
+            <div class="tag-row">
+              <span class="chip">Wi-Fi :8089</span>
+              <span class="chip">AirDrop</span>
+              <span class="chip">iCloud Files</span>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-icon green">🎨</div>
+            <h3 data-i18n="f3t">7 套护眼底色 & 跨章无缝翻页</h3>
+            <p data-i18n="f3d">精选纯净白、象牙纸、羊皮纸、松烟绿、海天青、暖夜灰、深夜黑 7 种底色；支持左右分页（章末继续左滑无缝进入下一章）与上下滚动，字体/字号/行距/边距独立可调。</p>
+            <div class="tag-row">
+              <span class="chip">7 Themes</span>
+              <span class="chip">跨章左滑</span>
+              <span class="chip">黑体 / 宋体 / 楷体</span>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-icon">🔖</div>
+            <h3 data-i18n="f4t">下拉书签、划线想法与 Markdown</h3>
+            <p data-i18n="f4d">下拉页面滑出琥珀书签丝带并附触感反馈；选中正文 4 色荧光笔/虚线下划线标注、记录想法并在文末显示「注」角标；全局笔记跨书搜索，一键导出 Markdown。</p>
+            <div class="tag-row">
+              <span class="chip">下拉丝带书签</span>
+              <span class="chip">4 色高亮</span>
+              <span class="chip">Markdown 导出</span>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-icon amber">📊</div>
+            <h3 data-i18n="f5t">每次阅读时长与 7 日习惯曲线</h3>
+            <p data-i18n="f5d">退出阅读或切入后台自动落盘本次阅读时长、所在章节与进度区间；「我的」页清晰展示今日阅读、连续阅读天数（Streak）与近 7 天阅读柱状图。</p>
+            <div class="tag-row">
+              <span class="chip">ReadingSession</span>
+              <span class="chip">7 日柱状图</span>
+              <span class="chip">连续打卡</span>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-icon green">🛡️</div>
+            <h3 data-i18n="f6t">JSON 备份 & SHA-256 智能挂回</h3>
+            <p data-i18n="f6d">所有阅读进度、划线想法、书签与历史记录一键导出为轻量 JSON，支持 Files、隔空投送及电脑浏览器一键下载；换机后先恢复 JSON、后导原书也能按 SHA-256 自动精准挂回。</p>
+            <div class="tag-row">
+              <span class="chip">JSON v1</span>
+              <span class="chip">SHA-256 匹配</span>
+              <span class="chip">PendingRestore</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Real iOS Screenshots -->
+    <section class="section" id="screenshots">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow" data-i18n="shotEyebrow">REAL IOS CAPTURE</span>
+          <h2 data-i18n="shotTitle">原生 SwiftUI 界面实拍</h2>
+          <p data-i18n="shotDesc">直接运行于 iPhone 模拟器实机截取，完整适配现代 iOS 视觉质感与全面屏安全区。</p>
+        </div>
+
+        <div class="shots-grid">
+          <div class="shot-card">
+            <div class="shot-device">
+              <img src="screenshots/shelf.png" alt="EasyLib Bookshelf" loading="lazy" />
+            </div>
+            <div class="shot-copy">
+              <h3 data-i18n="s1t">清爽书架与继续阅读</h3>
+              <p data-i18n="s1d">顶部「继续阅读」卡片一眼看到当前章节、精确阅读进度与今日已读时长；下方支持格式胶囊筛选、书名/作者实时搜索、置顶与批量管理。</p>
+              <ul class="shot-list">
+                <li data-i18n="s1l1">网格 / 列表双视图自由切换</li>
+                <li data-i18n="s1l2">自动提取 EPUB/PDF 封面，TXT 生成雅致封面</li>
+                <li data-i18n="s1l3">长篇小说开头精准显示 &lt;0.1% 与章节定位</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="shot-card">
+            <div class="shot-device">
+              <img src="screenshots/stats.png" alt="EasyLib Reading Statistics" loading="lazy" />
+            </div>
+            <div class="shot-copy">
+              <h3 data-i18n="s2t">阅读记录、趋势与备份中心</h3>
+              <p data-i18n="s2d">每次打开书本都会安静记录本次投入的时间与推进的百分比，让你看见自己持续阅读的复利；下方内置一键导出与恢复 JSON 备份入口。</p>
+              <ul class="shot-list">
+                <li data-i18n="s2l1">今日阅读时长 + 连续阅读天数徽章</li>
+                <li data-i18n="s2l2">近 7 天柱状图 + 单次阅读明细列表</li>
+                <li data-i18n="s2l3">支持文件/AirDrop/Wi-Fi 三渠道备份恢复</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Start Install -->
+    <section class="section" id="install">
+      <div class="container">
+        <div class="section-head">
+          <span class="eyebrow" data-i18n="instEyebrow">QUICK START</span>
+          <h2 data-i18n="instTitle">3 分钟装到自己的 iPhone（免费 Apple ID 可用）</h2>
+          <p data-i18n="instDesc">零第三方依赖，不需要付费开发者账号，拉下代码用 Xcode 即可直接运行安装。</p>
+        </div>
+
+        <div class="install-panel">
+          <div class="step-list">
+            <div class="step-item">
+              <div class="step-num">1</div>
+              <div>
+                <h4 data-i18n="st1t">克隆仓库并打开 Xcode 工程</h4>
+                <p data-i18n="st1d">仓库自带完整的 EasyLib.xcodeproj，无需执行 pod install 或等待外部依赖拉取。</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <div class="step-num">2</div>
+              <div>
+                <h4 data-i18n="st2t">选择你的个人 Apple ID 签名</h4>
+                <p data-i18n="st2d">在 Targets → EasyLib → Signing & Capabilities 勾选 Automatically manage signing，Team 选自己的免费账号；若 Bundle ID 冲突可改为 com.yourname.easylib。</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <div class="step-num">3</div>
+              <div>
+                <h4 data-i18n="st3t">连接 iPhone 按 ⌘ + R 安装</h4>
+                <p data-i18n="st3d">首次安装后在手机「设置 → 通用 → VPN 与设备管理」信任开发者证书即可开启阅读。</p>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="code-box">
+              <div class="code-head">
+                <span>Terminal · macOS + Xcode 16+</span>
+                <button class="copy-btn" id="copyCmdBtn" type="button" data-i18n="copyBtn">复制命令</button>
+              </div>
+              <pre id="installCmd"><span class="code-comment"># 1. Clone EasyLib</span>
+<span class="code-cmd">git clone</span> https://github.com/davidzhanghui/easylib.git
+<span class="code-cmd">cd</span> easylib
+
+<span class="code-comment"># 2. Open directly in Xcode (Zero dependencies!)</span>
+<span class="code-cmd">open</span> EasyLib.xcodeproj
+
+<span class="code-comment"># 3. Optional: Run all 10 unit tests</span>
+<span class="code-cmd">xcodebuild test</span> -project EasyLib.xcodeproj -scheme EasyLib \
+  -destination 'platform=iOS Simulator,name=iPhone 17'</pre>
+            </div>
+
+            <div class="faq-box">
+              <details class="faq">
+                <summary data-i18n="faq1q">免费 Apple ID 签名 7 天到期后怎么办？数据会丢吗？</summary>
+                <p data-i18n="faq1a">不会丢！到期后切勿卸载 App，连上 Mac（或同局域网无线调试）在 Xcode 里直接按一次 ⌘ + R 覆盖安装即可秒续 7 天，所有书籍、划线和阅读统计全部保留。</p>
+              </details>
+              <details class="faq">
+                <summary data-i18n="faq2q">换手机或重装后怎么恢复我的划线、进度和书签？</summary>
+                <p data-i18n="faq2a">提前在「我的」页导出备份 JSON（或通过电脑浏览器打开 Wi-Fi 传书页一键下载备份）。新设备导入该 JSON 后，即使还没导书，待后续重新导入原书时也会根据文件 SHA-256 自动挂回全部进度与笔记。</p>
+              </details>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <img src="assets/app-icon.svg" width="24" height="24" style="border-radius:6px;" alt="EasyLib" />
+        <span><strong>EasyLib · 轻阅</strong> — MIT Licensed Open Source Project</span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/davidzhanghui/easylib" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/davidzhanghui/easylib/blob/main/README.md" target="_blank" rel="noopener">README (EN)</a>
+        <a href="https://github.com/davidzhanghui/easylib/blob/main/README_ZH.md" target="_blank" rel="noopener">中文文档</a>
+        <a href="https://github.com/davidzhanghui/easylib/issues" target="_blank" rel="noopener">Issues</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const THEMES = [
+      { id: 'paper', nameZh: '纯净白', nameEn: 'Pure White', bg: '#FFFFFF', text: '#222428', banner: '#8F949E' },
+      { id: 'ivory', nameZh: '象牙纸', nameEn: 'Ivory Paper', bg: '#FAF8F3', text: '#2D2924', banner: '#99948A' },
+      { id: 'sepia', nameZh: '羊皮纸', nameEn: 'Warm Sepia', bg: '#F5EEDB', text: '#3B3126', banner: '#999487' },
+      { id: 'green', nameZh: '松烟绿', nameEn: 'Pine Green', bg: '#E1EDE2', text: '#233326', banner: '#738A78' },
+      { id: 'sky',   nameZh: '海天青', nameEn: 'Sky Mist',   bg: '#E7F0F7', text: '#1E2D3B', banner: '#758A9E' },
+      { id: 'slate', nameZh: '暖夜灰', nameEn: 'Warm Slate', bg: '#272A2E', text: '#CFD3DA', banner: '#3D424A' },
+      { id: 'dark',  nameZh: '深夜黑', nameEn: 'Midnight',   bg: '#121315', text: '#BFC4CC', banner: '#292B30' },
+    ];
+
+    const I18N = {
+      zh: {
+        brand: '轻阅 EasyLib',
+        navVideo: '产品视频', navFeatures: '核心特性', navShots: '界面预览', navInstall: '快速安装',
+        heroPill: '开源 · 零第三方依赖 · 免费 Apple ID 可直装',
+        heroTitle1: '把安静的阅读，', heroTitle2: '还给你的 iPhone',
+        heroDesc: '轻阅（EasyLib）是一款纯原生 SwiftUI / SwiftData 打造的本地电子书阅读器。支持 EPUB、PDF、TXT 与局域网 Wi-Fi 传书，拥有 7 套护眼底色、类微信读书划线想法与下拉书签、阅读时长统计以及 SHA-256 智能挂回 JSON 备份。',
+        ctaInstall: '免费装到手机', ctaVideo: '观看 42 秒介绍视频', ctaGithub: '查看源码',
+        m1: '外部第三方依赖', m2: '原生解析格式', m3: '护眼阅读底色', m4: '纯本地隐私存储',
+        demoChap: '第八章 上善若水',
+        demoP1a: '上善若水。水善利万物而不争，处众人之所恶，故几于道。',
+        demoP1b: '居善地，心善渊，与善仁，言善信，政善治，事善能，动善时。夫唯不争，故无尤。',
+        demoP2: '持而盈之，不如其已；揣而锐之，不可长保。金玉满堂，莫之能守；富贵而骄，自遗其咎。功遂身退，天之道也。',
+        demoP3a: '知人者智，自知者明。胜人者有力，自胜者强。',
+        demoP3b: '知足者富，强行者有志。不失其所者久，死而不亡者寿。',
+        noteTitle: '我的想法：', noteBody: '不争不是消极退让，而是顺势而为、润物无声的长期主义。',
+        demoPage: '第 2/3 章 · 本章 1/2 页',
+        dockTheme: '7 套底色', dockAction: '交互体验', btnBookmark: '下拉书签', fontSans: '黑体', fontSerif: '宋体', btnNote: '想法气泡',
+        vidEyebrow: 'PRODUCT FILM', vidTitle: '42 秒了解轻阅 EasyLib',
+        vidDesc: '从 7 色护眼排版、下拉书签与 4 色划线，到局域网 Wi-Fi 传书、7 日阅读统计与 JSON 备份挂回。',
+        vidMeta1: '1080p Full HD · 原创配乐与交互音效', vidDownload: '下载 MP4 视频 ↓',
+        featEyebrow: 'CORE CAPABILITIES', featTitle: '克制、顺手，每一处都为长时间阅读打磨',
+        featDesc: '不堆砌社交和广告，只用 Apple 原生框架把解析、排版、笔记、传书与备份做到扎实可靠。',
+        f1t: 'EPUB / PDF / TXT 原生解析', f1d: '纯 Swift ZIP + Apple Compression 流式解压 EPUB 2/3；PDFKit 原生渲染标注；TXT 智能识别 UTF-8/GB18030/GBK/Big5，64KB 分块容错防乱码，超长章自动细分防排版偏移。',
+        f2t: '4 种无痛导书 & Wi-Fi 传书', f2d: '内置 NWListener HTTP 服务（端口 8089），同一局域网电脑浏览器拖拽即可传书，带实时进度条、取消与重试；同时支持系统文件、AirDrop/微信打开和 Mac 访达共享。',
+        f3t: '7 套护眼底色 & 跨章无缝翻页', f3d: '精选纯净白、象牙纸、羊皮纸、松烟绿、海天青、暖夜灰、深夜黑 7 种底色；支持左右分页（章末继续左滑无缝进入下一章）与上下滚动，字体/字号/行距/边距独立可调。',
+        f4t: '下拉书签、划线想法与 Markdown', f4d: '下拉页面滑出琥珀书签丝带并附触感反馈；选中正文 4 色荧光笔/虚线下划线标注、记录想法并在文末显示「注」角标；全局笔记跨书搜索，一键导出 Markdown。',
+        f5t: '每次阅读时长与 7 日习惯曲线', f5d: '退出阅读或切入后台自动落盘本次阅读时长、所在章节与进度区间；「我的」页清晰展示今日阅读、连续阅读天数（Streak）与近 7 天阅读柱状图。',
+        f6t: 'JSON 备份 & SHA-256 智能挂回', f6d: '所有阅读进度、划线想法、书签与历史记录一键导出为轻量 JSON，支持 Files、隔空投送及电脑浏览器一键下载；换机后先恢复 JSON、后导原书也能按 SHA-256 自动精准挂回。',
+        shotEyebrow: 'REAL IOS CAPTURE', shotTitle: '原生 SwiftUI 界面实拍',
+        shotDesc: '直接运行于 iPhone 模拟器实机截取，完整适配现代 iOS 视觉质感与全面屏安全区。',
+        s1t: '清爽书架与继续阅读', s1d: '顶部「继续阅读」卡片一眼看到当前章节、精确阅读进度与今日已读时长；下方支持格式胶囊筛选、书名/作者实时搜索、置顶与批量管理。',
+        s1l1: '网格 / 列表双视图自由切换', s1l2: '自动提取 EPUB/PDF 封面，TXT 生成雅致封面', s1l3: '长篇小说开头精准显示 <0.1% 与章节定位',
+        s2t: '阅读记录、趋势与备份中心', s2d: '每次打开书本都会安静记录本次投入的时间与推进的百分比，让你看见自己持续阅读的复利；下方内置一键导出与恢复 JSON 备份入口。',
+        s2l1: '今日阅读时长 + 连续阅读天数徽章', s2l2: '近 7 天柱状图 + 单次阅读明细列表', s2l3: '支持文件/AirDrop/Wi-Fi 三渠道备份恢复',
+        instEyebrow: 'QUICK START', instTitle: '3 分钟装到自己的 iPhone（免费 Apple ID 可用）',
+        instDesc: '零第三方依赖，不需要付费开发者账号，拉下代码用 Xcode 即可直接运行安装。',
+        st1t: '克隆仓库并打开 Xcode 工程', st1d: '仓库自带完整的 EasyLib.xcodeproj，无需执行 pod install 或等待外部依赖拉取。',
+        st2t: '选择你的个人 Apple ID 签名', st2d: '在 Targets → EasyLib → Signing & Capabilities 勾选 Automatically manage signing，Team 选自己的免费账号；若 Bundle ID 冲突可改为 com.yourname.easylib。',
+        st3t: '连接 iPhone 按 ⌘ + R 安装', st3d: '首次安装后在手机「设置 → 通用 → VPN 与设备管理」信任开发者证书即可开启阅读。',
+        copyBtn: '复制命令', copiedBtn: '已复制 ✓',
+        faq1q: '免费 Apple ID 签名 7 天到期后怎么办？数据会丢吗？',
+        faq1a: '不会丢！到期后切勿卸载 App，连上 Mac（或同局域网无线调试）在 Xcode 里直接按一次 ⌘ + R 覆盖安装即可秒续 7 天，所有书籍、划线和阅读统计全部保留。',
+        faq2q: '换手机或重装后怎么恢复我的划线、进度和书签？',
+        faq2a: '提前在「我的」页导出备份 JSON（或通过电脑浏览器打开 Wi-Fi 传书页一键下载备份）。新设备导入该 JSON 后，即使还没导书，待后续重新导入原书时也会根据文件 SHA-256 自动挂回全部进度与笔记。',
+        bmAdd: '↑ 松手添加书签', bmRemove: '↑ 松手移除书签'
+      },
+      en: {
+        brand: 'EasyLib · 轻阅',
+        navVideo: 'Promo Video', navFeatures: 'Features', navShots: 'Screenshots', navInstall: 'Install',
+        heroPill: 'Open Source · Zero Dependencies · Free Apple ID Ready',
+        heroTitle1: 'Bring Calm Reading', heroTitle2: 'Back to Your iPhone',
+        heroDesc: 'EasyLib is a pure SwiftUI & SwiftData local-first iOS e-book reader. Read EPUB, PDF, and TXT with LAN Wi-Fi transfer, 7 eye-care themes, WeRead-style highlights & pull-down bookmarks, reading analytics, and smart SHA-256 JSON backup.',
+        ctaInstall: 'Install on iPhone', ctaVideo: 'Watch 42s Promo', ctaGithub: 'View on GitHub',
+        m1: 'External Dependencies', m2: 'Native Formats', m3: 'Eye-Care Themes', m4: 'Local & Private',
+        demoChap: 'Chapter 8 · Supreme Goodness',
+        demoP1a: 'The highest goodness is like water: it benefits all things without contention.',
+        demoP1b: ' It dwells in places that people disdain, and thus comes closest to the Way.',
+        demoP2: 'Better to stop short than fill to the brim. Oversharpen the blade, and the edge will soon blunt. When work is done, retire gracefully.',
+        demoP3a: 'Knowing others is intelligence; knowing yourself is true wisdom.',
+        demoP3b: ' Mastering others is strength; mastering yourself is true power.',
+        noteTitle: 'My Thought: ', noteBody: 'True strength flows effortlessly like water — calm, persistent, and unhurried.',
+        demoPage: 'Ch 2/3 · Page 1/2',
+        dockTheme: '7 Themes', dockAction: 'Try Live', btnBookmark: 'Pull Bookmark', fontSans: 'Sans', fontSerif: 'Serif', btnNote: 'Thought Note',
+        vidEyebrow: 'PRODUCT FILM', vidTitle: 'Meet EasyLib in 42 Seconds',
+        vidDesc: 'Explore 7 eye-care themes, pull-down bookmark ribbons, 4-color highlights, LAN Wi-Fi transfer, 7-day reading analytics, and JSON backup.',
+        vidMeta1: '1080p Full HD · Original Score & UI Foley', vidDownload: 'Download MP4 ↓',
+        featEyebrow: 'CORE CAPABILITIES', featTitle: 'Thoughtfully Crafted for Deep, Distraction-Free Reading',
+        featDesc: 'No ads, no accounts, no cloud lock-in. Built purely on Apple native frameworks for lasting reliability.',
+        f1t: 'Native EPUB / PDF / TXT Engines', f1d: 'Pure Swift ZIP + Apple Compression DEFLATE for EPUB 2/3; native PDFKit rendering & annotations; fault-tolerant chunked UTF-8/GB18030/GBK/Big5 TXT parsing with automatic chapter subdivision.',
+        f2t: '4 Import Channels & Wi-Fi Transfer', f2d: 'Built-in NWListener HTTP server (:8089) lets you drag & drop books from any desktop browser with live progress, cancel, and retry — plus iOS Files, AirDrop/Open-In, and Mac Finder USB.',
+        f3t: '7 Eye-Care Themes & Seamless Paging', f3d: 'Switch effortlessly across Pure White, Ivory, Sepia, Pine Green, Sky Mist, Warm Slate, and Midnight Dark. Supports cross-chapter overscroll pagination and continuous scroll.',
+        f4t: 'Pull-Down Bookmarks, Notes & Markdown', f4d: 'Pull down any page to toggle a golden bookmark ribbon with haptics. Highlight in 4 colors (marker or dashed underline), attach thoughts with inline badges, and export Markdown.',
+        f5t: 'Session Duration & 7-Day Trend', f5d: 'Automatically logs every reading session on close or backgrounding. Track today’s reading time, consecutive streak days, 7-day bar chart, and complete session history.',
+        f6t: 'JSON Backup & Smart SHA-256 Reattach', f6d: 'Export progress, highlights, thoughts, bookmarks, and sessions to a portable JSON file. Even if restored before re-importing books, EasyLib auto-reattaches data by SHA-256 hash.',
+        shotEyebrow: 'REAL IOS CAPTURE', shotTitle: 'Captured Directly from Native SwiftUI',
+        shotDesc: 'Real screenshots captured from iPhone Simulator with full edge-to-edge layout and modern iOS polish.',
+        s1t: 'Clean Bookshelf & Continue Reading', s1d: 'Resume right where you left off with live chapter progress and today’s reading duration. Filter by format, search instantly, pin favorites, and batch manage.',
+        s1l1: 'Instant Grid / List view toggle', s1l2: 'Automatic EPUB/PDF covers + typographic TXT covers', s1l3: 'Accurate <0.1% progress & chapter indicator for long novels',
+        s2t: 'Reading Analytics & Backup Hub', s2d: 'Watch your daily reading habit compound with 7-day charts and per-session logs, paired with one-tap JSON backup and restore.',
+        s2l1: 'Today’s reading duration + streak flame badge', s2l2: '7-day bar chart + chronological session history', s2l3: 'Backup & restore via Files, AirDrop, or Wi-Fi browser',
+        instEyebrow: 'QUICK START', instTitle: 'On Your iPhone in 3 Minutes (Free Apple ID)',
+        instDesc: 'Zero third-party packages and no paid developer membership required. Just open in Xcode and press Run.',
+        st1t: 'Clone & Open EasyLib.xcodeproj', st1d: 'The repository includes a ready-to-build Xcode project with zero external dependencies to download.',
+        st2t: 'Select Your Personal Team', st2d: 'Open Targets → EasyLib → Signing & Capabilities, enable Automatically manage signing, and pick your free Apple ID. Adjust Bundle ID if needed.',
+        st3t: 'Connect iPhone & Press ⌘ + R', st3d: 'On first install, trust your developer profile under iPhone Settings → General → VPN & Device Management.',
+        copyBtn: 'Copy Commands', copiedBtn: 'Copied ✓',
+        faq1q: 'What happens after the 7-day free Apple ID signing expires?',
+        faq1a: 'Your data stays completely safe. Do NOT delete the app — simply reconnect (or stay on the same Wi-Fi) and press ⌘ + R in Xcode to refresh the signature in place.',
+        faq2q: 'How do I migrate reading progress and notes to a new iPhone?',
+        faq2a: 'Export a JSON backup from the Profile tab (or download it from the Wi-Fi transfer web page). Import the JSON on your new phone; EasyLib stages unmatched books and automatically reattaches your progress and notes as you re-import the original files.',
+        bmAdd: '↑ Release to Add Bookmark', bmRemove: '↑ Release to Remove Bookmark'
+      }
+    };
+
+    let lang = 'zh';
+    let currentTheme = THEMES[2]; // Sepia default
+    let bookmarked = false;
+    let pullTimer = null;
+
+    const screenEl = document.getElementById('demoScreen');
+    const themeNameEl = document.getElementById('demoThemeName');
+    const swatchList = document.getElementById('swatchList');
+    const bannerEl = document.getElementById('bookmarkBanner');
+    const hintEl = document.getElementById('bookmarkHint');
+    const activeRibbon = document.getElementById('activeRibbon');
+    const bodyEl = document.getElementById('demoBody');
+    const notePopover = document.getElementById('notePopover');
+
+    function renderSwatches() {
+      swatchList.innerHTML = '';
+      THEMES.forEach(t => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'swatch' + (t.id === currentTheme.id ? ' active' : '');
+        b.style.background = t.bg;
+        b.title = lang === 'zh' ? t.nameZh : t.nameEn;
+        b.addEventListener('click', () => applyTheme(t));
+        swatchList.appendChild(b);
+      });
+    }
+
+    function applyTheme(t) {
+      currentTheme = t;
+      screenEl.style.background = t.bg;
+      screenEl.style.color = t.text;
+      bannerEl.style.background = t.banner;
+      themeNameEl.textContent = lang === 'zh' ? t.nameZh : t.nameEn;
+      renderSwatches();
+    }
+
+    function applyLang() {
+      document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        if (I18N[lang][key]) el.textContent = I18N[lang][key];
+      });
+      themeNameEl.textContent = lang === 'zh' ? currentTheme.nameZh : currentTheme.nameEn;
+      renderSwatches();
+    }
+
+    document.getElementById('langToggle').addEventListener('click', () => {
+      lang = lang === 'zh' ? 'en' : 'zh';
+      applyLang();
+    });
+
+    document.getElementById('btnPullBookmark').addEventListener('click', () => {
+      clearTimeout(pullTimer);
+      hintEl.textContent = bookmarked ? I18N[lang].bmRemove : I18N[lang].bmAdd;
+      bannerEl.classList.add('open');
+      pullTimer = setTimeout(() => {
+        bookmarked = !bookmarked;
+        bannerEl.classList.remove('open');
+        activeRibbon.classList.toggle('visible', bookmarked);
+      }, 900);
+    });
+
+    document.querySelectorAll('[data-font]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-font]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        bodyEl.style.fontFamily = btn.dataset.font === 'serif' ? 'var(--font-serif)' : 'var(--font-sans)';
+      });
+    });
+
+    function toggleNote() {
+      notePopover.classList.toggle('show');
+    }
+    document.getElementById('btnToggleNote').addEventListener('click', toggleNote);
+    document.getElementById('noteTag1').addEventListener('click', toggleNote);
+    document.getElementById('hlTrigger1').addEventListener('click', toggleNote);
+
+    document.getElementById('copyCmdBtn').addEventListener('click', async () => {
+      const text = `git clone https://github.com/davidzhanghui/easylib.git\ncd easylib\nopen EasyLib.xcodeproj`;
+      try {
+        await navigator.clipboard.writeText(text);
+        const btn = document.getElementById('copyCmdBtn');
+        btn.textContent = I18N[lang].copiedBtn;
+        setTimeout(() => btn.textContent = I18N[lang].copyBtn, 1800);
+      } catch {}
+    });
+
+    applyTheme(THEMES[2]);
+  </script>
+</body>
+</html>

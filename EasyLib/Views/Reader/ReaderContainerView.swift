@@ -1,0 +1,935 @@
+import Combine
+import PDFKit
+import SwiftData
+import SwiftUI
+import UIKit
+
+struct ReaderContainerView: View {
+    let book: Book
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(ReaderSettings.self) private var settings
+
+    // Loaded content states
+    @State private var isLoading = true
+    @State private var loadError: String?
+    @State private var epubData: EPUBBookData?
+    @State private var txtData: TXTBookData?
+    @State private var pdfDocument: PDFDocument?
+    @State private var tocItems: [TOCItem] = []
+
+    // Reading navigation & progress state
+    @State private var currentChapterIndex: Int = 0
+    @State private var currentChapterProgress: Double = 0
+    @State private var currentPageInChapter: Int = 1
+    @State private var totalPagesInChapter: Int = 1
+    @State private var currentExcerpt: String = ""
+    @State private var pendingAnchor: String?
+    @State private var scrubberValue: Double = 0
+    @State private var isScrubbing = false
+
+    // Engine commands
+    @State private var reflowCommand: ReflowableNavigationCommand?
+    @State private var pdfCommand: PDFNavigationCommand?
+
+    // UI overlays & sheets
+    @State private var showChrome = false
+    @State private var showTOCSheet = false
+    @State private var initialPanelTab: ReaderPanelTab = .toc
+    @State private var showSettingsSheet = false
+    @State private var lastLightTheme: ReaderTheme = .sepia
+    @State private var readerToast: String?
+
+    // Pull-down bookmark gesture state (WeRead style)
+    @State private var pullBookmarkOffset: CGFloat = 0
+    private let pullTriggerThreshold: CGFloat = 64
+
+    // Selection & Highlights
+    @State private var pendingSelection: PendingTextSelection?
+    @State private var showNewNoteEditor = false
+    @State private var editingHighlight: Highlight?
+
+    // Per-session reading duration tracking
+    @State private var sessionStartDate: Date?
+    @State private var sessionStartProgress: Double = 0
+    @State private var sessionElapsedSeconds: Int = 0
+
+    // Tick every 1 second for accurate per-session duration tracking
+    private let readingTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    private var totalUnits: Int {
+        switch book.format {
+        case .epub: return max(epubData?.spine.count ?? book.totalChapters, 1)
+        case .txt: return max(txtData?.chapters.count ?? book.totalChapters, 1)
+        case .pdf: return max(pdfDocument?.pageCount ?? book.totalChapters, 1)
+        }
+    }
+
+    private var currentChapterTitle: String {
+        switch book.format {
+        case .epub:
+            if let spine = epubData?.spine, spine.indices.contains(currentChapterIndex) {
+                return spine[currentChapterIndex].title
+            }
+            return book.title
+        case .txt:
+            if let chapters = txtData?.chapters, chapters.indices.contains(currentChapterIndex) {
+                return chapters[currentChapterIndex].title
+            }
+            return book.title
+        case .pdf:
+            return "第 \(currentChapterIndex + 1) / \(totalUnits) 页"
+        }
+    }
+
+    private var overallProgress: Double {
+        guard totalUnits > 0 else { return 0 }
+        if book.format == .pdf {
+            if totalUnits <= 1 { return 1.0 }
+            return Double(currentChapterIndex) / Double(totalUnits - 1)
+        } else {
+            let unitSpan = 1.0 / Double(totalUnits)
+            return min(max((Double(currentChapterIndex) + currentChapterProgress) * unitSpan, 0), 1)
+        }
+    }
+
+    private var activeBookmarkAtCurrentSpot: Bookmark? {
+        book.bookmarks.first { bm in
+            guard bm.chapterIndex == currentChapterIndex else { return false }
+            if book.format == .pdf { return true }
+            return abs(bm.chapterProgress - currentChapterProgress) < 0.08
+        }
+    }
+
+    private var currentChapterHighlightsPayload: [HighlightRenderPayload] {
+        book.highlights
+            .filter { $0.chapterIndex == currentChapterIndex }
+            .map { hl in
+                HighlightRenderPayload(
+                    id: hl.id.uuidString,
+                    text: hl.selectedText,
+                    startOffset: hl.startOffset,
+                    endOffset: hl.endOffset,
+                    bgColor: hl.color.cssBackground,
+                    underlineColor: hl.color.cssUnderline,
+                    style: hl.style.rawValue,
+                    hasNote: hl.hasNote
+                )
+            }
+    }
+
+    private var allPDFHighlightsPayload: [PDFHighlightPayload] {
+        book.highlights.compactMap { hl in
+            guard let json = hl.pdfRectsJSON else { return nil }
+            return PDFHighlightPayload(
+                id: hl.id,
+                pageIndex: hl.chapterIndex,
+                color: hl.color,
+                style: hl.style,
+                rectsJSON: json
+            )
+        }
+    }
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            settings.theme.backgroundColor
+                .ignoresSafeArea()
+
+            if isLoading {
+                VStack(spacing: 14) {
+                    Spacer()
+                    ProgressView()
+                        .tint(settings.theme.textColor)
+                    Text("正在打开《\(book.title)》...")
+                        .font(.subheadline)
+                        .foregroundStyle(settings.theme.textColor.opacity(0.75))
+                    Spacer()
+                }
+            } else if let error = loadError {
+                VStack(spacing: 16) {
+                    Spacer()
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.largeTitle)
+                        .foregroundStyle(.orange)
+                    Text(error)
+                        .font(.subheadline)
+                        .foregroundStyle(settings.theme.textColor)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 28)
+                    Button("返回书架") { dismiss() }
+                        .buttonStyle(.borderedProminent)
+                    Spacer()
+                }
+            } else {
+                // Pull-down bookmark header revealed behind the pulled page (WeRead style, Screenshot 1)
+                if pullBookmarkOffset > 1 {
+                    PullBookmarkBanner(
+                        offset: pullBookmarkOffset,
+                        threshold: pullTriggerThreshold,
+                        isBookmarked: activeBookmarkAtCurrentSpot != nil,
+                        headerColor: settings.theme.pullBookmarkHeaderColor
+                    )
+                    .zIndex(5)
+                }
+
+                // Main Reader Canvas (slides down smoothly while pulling to bookmark)
+                ZStack {
+                    readerEngineContent
+                        .ignoresSafeArea(edges: .bottom)
+
+                    minimalHUD
+                }
+                .offset(y: pullBookmarkOffset)
+                .animation(.interactiveSpring(response: 0.28, dampingFraction: 0.85), value: pullBookmarkOffset == 0)
+
+                // Floating text selection toolbar (WeRead style)
+                if let selection = pendingSelection {
+                    VStack {
+                        Spacer()
+                        HighlightActionBar(
+                            selectedText: selection.text,
+                            selectedStyle: Bindable(settings).defaultHighlightStyle,
+                            onHighlight: { color, style in
+                                saveHighlight(from: selection, color: color, style: style, note: "")
+                            },
+                            onWriteNote: {
+                                showNewNoteEditor = true
+                            },
+                            onCopy: {
+                                UIPasteboard.general.string = selection.text
+                                clearActiveSelection()
+                                showToast("已复制到剪贴板")
+                            },
+                            onCancel: {
+                                clearActiveSelection()
+                            }
+                        )
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, showChrome ? 136 : 40)
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .zIndex(20)
+                }
+
+                // Top & Bottom immersive toolbars
+                if showChrome {
+                    chromeOverlay
+                        .transition(.opacity)
+                        .zIndex(30)
+                }
+
+                // Subtle reader toast
+                if let toast = readerToast {
+                    VStack {
+                        Text(toast)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Color.black.opacity(0.78), in: Capsule())
+                            .padding(.top, 64)
+                        Spacer()
+                    }
+                    .transition(.opacity)
+                    .zIndex(50)
+                }
+            }
+        }
+        .statusBarHidden(!showChrome && pullBookmarkOffset <= 1)
+        .preferredColorScheme(settings.theme.isDark ? .dark : .light)
+        .animation(.easeInOut(duration: 0.2), value: showChrome)
+        .animation(.easeInOut(duration: 0.2), value: pendingSelection != nil)
+        .animation(.easeInOut(duration: 0.2), value: readerToast)
+        .task {
+            if !settings.theme.isDark {
+                lastLightTheme = settings.theme
+            }
+            await loadBookContent()
+        }
+        .onReceive(readingTimer) { _ in
+            guard !isLoading && loadError == nil && scenePhase == .active else { return }
+            book.readingSeconds += 1
+            sessionElapsedSeconds += 1
+            if sessionElapsedSeconds % 15 == 0 {
+                persistReadingProgress()
+            }
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            switch newPhase {
+            case .background:
+                finalizeReadingSession()
+                persistReadingProgress()
+            case .inactive:
+                persistReadingProgress()
+            case .active:
+                if !isLoading && loadError == nil && sessionStartDate == nil {
+                    beginReadingSession()
+                }
+            @unknown default:
+                break
+            }
+        }
+        .onDisappear {
+            finalizeReadingSession()
+            persistReadingProgress()
+        }
+        .sheet(isPresented: $showTOCSheet) {
+            ReaderTOCSheet(
+                book: book,
+                tocItems: tocItems,
+                currentChapterIndex: currentChapterIndex,
+                selectedTab: initialPanelTab,
+                onSelectTOC: { item in
+                    jumpToChapter(item.chapterIndex, progress: 0, anchor: item.anchor)
+                },
+                onSelectHighlight: { hl in
+                    jumpToChapter(hl.chapterIndex, progress: 0, anchor: nil)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        editingHighlight = hl
+                    }
+                },
+                onDeleteHighlight: { hl in
+                    modelContext.delete(hl)
+                    try? modelContext.save()
+                },
+                onSelectBookmark: { bm in
+                    jumpToChapter(bm.chapterIndex, progress: bm.chapterProgress, anchor: nil)
+                },
+                onDeleteBookmark: { bm in
+                    modelContext.delete(bm)
+                    try? modelContext.save()
+                }
+            )
+            .presentationDetents([.large])
+        }
+        .sheet(isPresented: $showSettingsSheet) {
+            ReaderSettingsSheet(bookFormat: book.format)
+                .presentationDetents([.medium, .height(480)])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showNewNoteEditor) {
+            if let selection = pendingSelection {
+                NoteEditorSheet(
+                    quotedText: selection.text,
+                    chapterTitle: selection.chapterTitle,
+                    isEditingExisting: false,
+                    selectedColor: .yellow,
+                    selectedStyle: settings.defaultHighlightStyle,
+                    noteText: "",
+                    onSave: { color, style, note in
+                        saveHighlight(from: selection, color: color, style: style, note: note)
+                    },
+                    onDelete: nil
+                )
+                .presentationDetents([.medium, .large])
+            }
+        }
+        .sheet(item: $editingHighlight) { hl in
+            NoteEditorSheet(
+                quotedText: hl.selectedText,
+                chapterTitle: hl.chapterTitle,
+                isEditingExisting: true,
+                selectedColor: hl.color,
+                selectedStyle: hl.style,
+                noteText: hl.note,
+                onSave: { color, style, note in
+                    hl.color = color
+                    hl.style = style
+                    hl.note = note
+                    hl.updatedAt = Date()
+                    try? modelContext.save()
+                    showToast("已更新想法")
+                },
+                onDelete: {
+                    modelContext.delete(hl)
+                    try? modelContext.save()
+                    showToast("已删除划线")
+                }
+            )
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    @ViewBuilder
+    private var readerEngineContent: some View {
+        switch book.format {
+        case .epub:
+            if let epub = epubData, epub.spine.indices.contains(currentChapterIndex) {
+                let spineItem = epub.spine[currentChapterIndex]
+                ReflowableWebReaderView(
+                    source: .epubFile(fileURL: spineItem.fileURL, readAccessURL: epub.rootDirectory),
+                    chapterIndex: currentChapterIndex,
+                    chapterTitle: spineItem.title,
+                    initialProgress: currentChapterProgress,
+                    initialAnchor: pendingAnchor,
+                    highlights: currentChapterHighlightsPayload,
+                    theme: settings.theme,
+                    fontSize: settings.fontSize,
+                    lineHeight: settings.lineHeight,
+                    fontFamily: settings.fontFamily,
+                    pageTurnMode: settings.pageTurnMode,
+                    horizontalMargin: settings.horizontalMargin,
+                    command: reflowCommand,
+                    onProgressChange: handleReflowProgress,
+                    onToggleChrome: { showChrome.toggle() },
+                    onRequestNextChapter: goToNextChapter,
+                    onRequestPreviousChapter: goToPreviousChapterAtEnd,
+                    onSelectionChanged: { pendingSelection = $0 },
+                    onHighlightTapped: handleHighlightTap,
+                    onPullBookmarkOffsetChanged: { pullBookmarkOffset = $0 },
+                    onPullBookmarkReleased: { shouldToggle in
+                        if shouldToggle { toggleBookmark() }
+                    }
+                )
+            }
+
+        case .txt:
+            if let txt = txtData, txt.chapters.indices.contains(currentChapterIndex) {
+                let chapter = txt.chapters[currentChapterIndex]
+                ReflowableWebReaderView(
+                    source: .htmlString(
+                        html: TXTParser.renderChapterHTML(chapter),
+                        identifier: "\(book.id.uuidString)-ch-\(chapter.index)"
+                    ),
+                    chapterIndex: currentChapterIndex,
+                    chapterTitle: chapter.title,
+                    initialProgress: currentChapterProgress,
+                    initialAnchor: nil,
+                    highlights: currentChapterHighlightsPayload,
+                    theme: settings.theme,
+                    fontSize: settings.fontSize,
+                    lineHeight: settings.lineHeight,
+                    fontFamily: settings.fontFamily,
+                    pageTurnMode: settings.pageTurnMode,
+                    horizontalMargin: settings.horizontalMargin,
+                    command: reflowCommand,
+                    onProgressChange: handleReflowProgress,
+                    onToggleChrome: { showChrome.toggle() },
+                    onRequestNextChapter: goToNextChapter,
+                    onRequestPreviousChapter: goToPreviousChapterAtEnd,
+                    onSelectionChanged: { pendingSelection = $0 },
+                    onHighlightTapped: handleHighlightTap,
+                    onPullBookmarkOffsetChanged: { pullBookmarkOffset = $0 },
+                    onPullBookmarkReleased: { shouldToggle in
+                        if shouldToggle { toggleBookmark() }
+                    }
+                )
+            }
+
+        case .pdf:
+            if let doc = pdfDocument {
+                PDFReaderEngineView(
+                    document: doc,
+                    initialPageIndex: currentChapterIndex,
+                    highlights: allPDFHighlightsPayload,
+                    theme: settings.theme,
+                    pageTurnMode: settings.pageTurnMode,
+                    command: pdfCommand,
+                    onPageChanged: { pageIndex, totalPages, excerpt in
+                        currentChapterIndex = pageIndex
+                        currentPageInChapter = pageIndex + 1
+                        totalPagesInChapter = totalPages
+                        currentExcerpt = excerpt
+                        if !isScrubbing {
+                            scrubberValue = Double(pageIndex)
+                        }
+                        persistReadingProgress()
+                    },
+                    onToggleChrome: { showChrome.toggle() },
+                    onSelectionChanged: { pendingSelection = $0 },
+                    onHighlightTapped: handleHighlightTap,
+                    onPullBookmarkOffsetChanged: { pullBookmarkOffset = $0 },
+                    onPullBookmarkReleased: { shouldToggle in
+                        if shouldToggle { toggleBookmark() }
+                    }
+                )
+            }
+        }
+    }
+
+    private var minimalHUD: some View {
+        ZStack(alignment: .topTrailing) {
+            VStack {
+                HStack {
+                    Text(currentChapterTitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(settings.theme.textColor.opacity(0.48))
+                        .lineLimit(1)
+                    Spacer()
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+
+                Spacer()
+
+                HStack {
+                    if book.format == .pdf {
+                        Text("第 \(currentChapterIndex + 1) / \(totalUnits) 页")
+                    } else {
+                        Text("第 \(currentChapterIndex + 1)/\(totalUnits) 章 · 本章 \(currentPageInChapter)/\(totalPagesInChapter) 页")
+                    }
+                    Spacer()
+                    Text(String(format: "%.1f%%", overallProgress * 100))
+                }
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(settings.theme.textColor.opacity(0.48))
+                .padding(.horizontal, 20)
+                .padding(.bottom, 10)
+            }
+
+            // Subtle physical bookmark ribbon tucked at top-right corner when current page is bookmarked
+            if activeBookmarkAtCurrentSpot != nil && pullBookmarkOffset <= 1 {
+                BookmarkRibbonShape()
+                    .fill(Color(red: 0.72, green: 0.49, blue: 0.21))
+                    .frame(width: 14, height: 26)
+                    .padding(.trailing, 22)
+                    .ignoresSafeArea(edges: .top)
+            }
+        }
+        .allowsHitTesting(false)
+        .opacity(showChrome ? 0 : 1)
+    }
+
+    private var chromeOverlay: some View {
+        VStack(spacing: 0) {
+            // Top bar
+            HStack(spacing: 12) {
+                Button {
+                    finalizeReadingSession()
+                    persistReadingProgress()
+                    dismiss()
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.title3.weight(.semibold))
+                        .frame(width: 36, height: 36)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(book.title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(currentChapterTitle)
+                            .lineLimit(1)
+                        if sessionElapsedSeconds >= 60 {
+                            Text("·")
+                            Text("本次 \(sessionElapsedSeconds / 60) 分钟")
+                                .foregroundStyle(Color("AccentColor"))
+                        }
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Button {
+                    toggleBookmark()
+                } label: {
+                    Image(systemName: activeBookmarkAtCurrentSpot != nil ? "bookmark.fill" : "bookmark")
+                        .font(.title3)
+                        .foregroundStyle(activeBookmarkAtCurrentSpot != nil ? Color(red: 0.78, green: 0.52, blue: 0.20) : .primary)
+                        .frame(width: 36, height: 36)
+                }
+                .accessibilityLabel("添加或取消书签")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(settings.theme.chromeBackgroundColor.opacity(0.96))
+            .overlay(alignment: .bottom) { Divider() }
+
+            Spacer()
+
+            // Bottom bar
+            VStack(spacing: 12) {
+                HStack(spacing: 12) {
+                    Button {
+                        if book.format == .pdf {
+                            pdfCommand = PDFNavigationCommand(token: UUID(), action: .previousPage)
+                        } else {
+                            goToPreviousChapter()
+                        }
+                    } label: {
+                        Text(book.format == .pdf ? "上一页" : "上一章")
+                            .font(.caption.weight(.medium))
+                    }
+                    .disabled(currentChapterIndex <= 0)
+
+                    Slider(
+                        value: $scrubberValue,
+                        in: 0...Double(max(totalUnits - 1, 1)),
+                        step: 1
+                    ) { editing in
+                        isScrubbing = editing
+                        if !editing {
+                            let target = Int(scrubberValue.rounded())
+                            if target != currentChapterIndex {
+                                jumpToChapter(target, progress: 0, anchor: nil)
+                            }
+                        }
+                    }
+                    .tint(Color("AccentColor"))
+
+                    Button {
+                        if book.format == .pdf {
+                            pdfCommand = PDFNavigationCommand(token: UUID(), action: .nextPage)
+                        } else {
+                            goToNextChapter()
+                        }
+                    } label: {
+                        Text(book.format == .pdf ? "下一页" : "下一章")
+                            .font(.caption.weight(.medium))
+                    }
+                    .disabled(currentChapterIndex >= totalUnits - 1)
+                }
+                .padding(.horizontal, 16)
+
+                HStack {
+                    bottomBarButton(icon: "list.bullet", label: "目录") {
+                        initialPanelTab = .toc
+                        showTOCSheet = true
+                    }
+
+                    bottomBarButton(icon: "quote.bubble", label: "笔记(\(book.highlights.count))") {
+                        initialPanelTab = .notes
+                        showTOCSheet = true
+                    }
+
+                    bottomBarButton(
+                        icon: settings.theme.isDark ? "sun.max" : "moon",
+                        label: settings.theme.isDark ? "日间" : "夜间"
+                    ) {
+                        if settings.theme.isDark {
+                            settings.theme = lastLightTheme
+                        } else {
+                            lastLightTheme = settings.theme
+                            settings.theme = .dark
+                        }
+                    }
+
+                    bottomBarButton(icon: "textformat.size", label: "设置") {
+                        showSettingsSheet = true
+                    }
+                }
+                .padding(.horizontal, 8)
+            }
+            .padding(.top, 12)
+            .padding(.bottom, 16)
+            .background(settings.theme.chromeBackgroundColor.opacity(0.96))
+            .overlay(alignment: .top) { Divider() }
+        }
+        .foregroundStyle(settings.theme.textColor)
+    }
+
+    private func bottomBarButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 18))
+                Text(label)
+                    .font(.caption2)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 4)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Reading Session Lifecycle
+
+    private func beginReadingSession() {
+        sessionStartDate = Date()
+        sessionStartProgress = overallProgress
+        sessionElapsedSeconds = 0
+    }
+
+    private func finalizeReadingSession() {
+        guard let start = sessionStartDate else { return }
+        let elapsed = sessionElapsedSeconds
+        sessionStartDate = nil
+        sessionElapsedSeconds = 0
+
+        guard elapsed >= 5 else { return }
+        let session = ReadingSession(
+            bookId: book.id,
+            bookTitle: book.title,
+            chapterTitle: currentChapterTitle,
+            startedAt: start,
+            endedAt: Date(),
+            durationSeconds: elapsed,
+            startProgress: sessionStartProgress,
+            endProgress: overallProgress
+        )
+        modelContext.insert(session)
+        try? modelContext.save()
+    }
+
+    // MARK: - Loading & Navigation Logic
+
+    @MainActor
+    private func loadBookContent() async {
+        isLoading = true
+        loadError = nil
+
+        let fileURL = book.fileURL
+        let format = book.format
+        let extractDir = book.extractedEPUBDirectory
+        let bookTitle = book.title
+
+        do {
+            switch format {
+            case .epub:
+                let parsed = try await Task.detached(priority: .userInitiated) {
+                    try EPUBParser.parse(epubURL: fileURL, extractDirectory: extractDir)
+                }.value
+                epubData = parsed
+                tocItems = parsed.toc
+                book.totalChapters = max(parsed.spine.count, 1)
+
+            case .txt:
+                let parsed = try await Task.detached(priority: .userInitiated) {
+                    try TXTParser.parse(fileURL: fileURL, fallbackTitle: bookTitle)
+                }.value
+                txtData = parsed
+                tocItems = parsed.toc
+                book.totalChapters = max(parsed.chapters.count, 1)
+
+            case .pdf:
+                let doc = await Task.detached(priority: .userInitiated) {
+                    PDFDocument(url: fileURL)
+                }.value
+                guard let doc else {
+                    loadError = "无法解析该 PDF 文件，文件可能已损坏或受密码保护"
+                    isLoading = false
+                    return
+                }
+                pdfDocument = doc
+                tocItems = PDFParser.extractTOC(from: doc)
+                book.totalChapters = max(doc.pageCount, 1)
+            }
+
+            currentChapterIndex = min(max(book.currentChapterIndex, 0), max(totalUnits - 1, 0))
+            currentChapterProgress = min(max(book.currentChapterProgress, 0), 1)
+            scrubberValue = Double(currentChapterIndex)
+            book.lastOpenedAt = Date()
+            try? modelContext.save()
+            isLoading = false
+            beginReadingSession()
+        } catch {
+            loadError = error.localizedDescription
+            isLoading = false
+        }
+    }
+
+    private func handleReflowProgress(_ progress: Double, _ page: Int, _ totalPages: Int, _ excerpt: String) {
+        currentChapterProgress = progress
+        currentPageInChapter = page
+        totalPagesInChapter = totalPages
+        if !excerpt.isEmpty {
+            currentExcerpt = excerpt
+        }
+        persistReadingProgress()
+    }
+
+    private func jumpToChapter(_ index: Int, progress: Double, anchor: String?) {
+        let clamped = min(max(index, 0), max(totalUnits - 1, 0))
+        clearActiveSelection()
+
+        if book.format == .pdf {
+            currentChapterIndex = clamped
+            scrubberValue = Double(clamped)
+            pdfCommand = PDFNavigationCommand(token: UUID(), action: .goToPage(clamped))
+        } else if clamped == currentChapterIndex {
+            if let anchor, !anchor.isEmpty {
+                reflowCommand = ReflowableNavigationCommand(token: UUID(), action: .scrollToAnchor(anchor))
+            } else {
+                currentChapterProgress = progress
+                reflowCommand = ReflowableNavigationCommand(token: UUID(), action: .seekToProgress(progress))
+            }
+        } else {
+            currentChapterIndex = clamped
+            currentChapterProgress = progress
+            pendingAnchor = anchor
+            scrubberValue = Double(clamped)
+        }
+        persistReadingProgress()
+    }
+
+    private func goToNextChapter() {
+        guard currentChapterIndex + 1 < totalUnits else {
+            showToast("已经是最后一章了")
+            return
+        }
+        jumpToChapter(currentChapterIndex + 1, progress: 0, anchor: nil)
+    }
+
+    private func goToPreviousChapter() {
+        guard currentChapterIndex > 0 else {
+            showToast("已经是第一章了")
+            return
+        }
+        jumpToChapter(currentChapterIndex - 1, progress: 0, anchor: nil)
+    }
+
+    private func goToPreviousChapterAtEnd() {
+        guard currentChapterIndex > 0 else {
+            showToast("已经是第一页了")
+            return
+        }
+        jumpToChapter(currentChapterIndex - 1, progress: 1.0, anchor: nil)
+    }
+
+    private func persistReadingProgress() {
+        book.currentChapterIndex = currentChapterIndex
+        book.currentChapterProgress = currentChapterProgress
+        book.progress = overallProgress
+        book.lastOpenedAt = Date()
+        try? modelContext.save()
+    }
+
+    // MARK: - Highlights & Bookmarks
+
+    private func saveHighlight(
+        from selection: PendingTextSelection,
+        color: HighlightColor,
+        style: HighlightStyle,
+        note: String
+    ) {
+        let highlight = Highlight(
+            selectedText: selection.text,
+            note: note,
+            color: color,
+            style: style,
+            chapterIndex: selection.chapterIndex,
+            chapterTitle: selection.chapterTitle,
+            startOffset: selection.startOffset,
+            endOffset: selection.endOffset,
+            pdfRectsJSON: selection.pdfRectsJSON,
+            book: book
+        )
+        book.highlights.append(highlight)
+        modelContext.insert(highlight)
+        try? modelContext.save()
+
+        clearActiveSelection()
+        showToast(note.isEmpty ? "已添加划线" : "已保存划线与想法")
+    }
+
+    private func clearActiveSelection() {
+        pendingSelection = nil
+        if book.format == .pdf {
+            pdfCommand = PDFNavigationCommand(token: UUID(), action: .clearSelection)
+        } else {
+            reflowCommand = ReflowableNavigationCommand(token: UUID(), action: .clearSelection)
+        }
+    }
+
+    private func handleHighlightTap(_ id: UUID) {
+        if let found = book.highlights.first(where: { $0.id == id }) {
+            editingHighlight = found
+        }
+    }
+
+    private func toggleBookmark() {
+        if let existing = activeBookmarkAtCurrentSpot {
+            modelContext.delete(existing)
+            try? modelContext.save()
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            showToast("已删除书签")
+        } else {
+            let bookmark = Bookmark(
+                chapterIndex: currentChapterIndex,
+                chapterProgress: currentChapterProgress,
+                overallProgress: overallProgress,
+                chapterTitle: currentChapterTitle,
+                excerpt: currentExcerpt,
+                book: book
+            )
+            book.bookmarks.append(bookmark)
+            modelContext.insert(bookmark)
+            try? modelContext.save()
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            showToast("已添加书签")
+        }
+    }
+
+    private func showToast(_ text: String) {
+        readerToast = text
+        Task {
+            try? await Task.sleep(for: .seconds(1.8))
+            if readerToast == text {
+                readerToast = nil
+            }
+        }
+    }
+}
+
+// MARK: - WeRead-Style Pull-Down Bookmark Banner & Ribbon Shape
+
+private struct PullBookmarkBanner: View {
+    let offset: CGFloat
+    let threshold: CGFloat
+    let isBookmarked: Bool
+    let headerColor: Color
+
+    private var isReady: Bool {
+        offset >= threshold
+    }
+
+    private var promptText: String {
+        if isBookmarked {
+            return isReady ? "松手删除书签" : "下拉删除书签"
+        } else {
+            return isReady ? "松手添加书签" : "下拉添加书签"
+        }
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            headerColor
+                .ignoresSafeArea(edges: .top)
+
+            HStack(spacing: 12) {
+                Spacer()
+
+                HStack(spacing: 4) {
+                    Image(systemName: isReady ? "arrow.up" : "arrow.down")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(promptText)
+                        .font(.system(size: 13, weight: .medium))
+                }
+                .foregroundStyle(.white.opacity(0.95))
+                .padding(.bottom, 14)
+
+                BookmarkRibbonShape()
+                    .fill(
+                        isBookmarked
+                            ? (isReady ? Color.white.opacity(0.45) : Color(red: 0.72, green: 0.49, blue: 0.21))
+                            : (isReady ? Color(red: 0.76, green: 0.50, blue: 0.18) : Color.white.opacity(0.35))
+                    )
+                    .frame(width: 22, height: max(offset + 20, 44))
+                    .padding(.trailing, 24)
+            }
+        }
+        .frame(height: max(offset, 0))
+        .clipped()
+        .allowsHitTesting(false)
+    }
+}
+
+private struct BookmarkRibbonShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let notchHeight = min(rect.width * 0.42, rect.height * 0.28)
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY - notchHeight))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}

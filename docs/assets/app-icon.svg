@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <!-- Background serene azure-cobalt gradient -->
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#35A6FF"/>
+      <stop offset="52%" stop-color="#1978F0"/>
+      <stop offset="100%" stop-color="#0E4FC2"/>
+    </linearGradient>
+
+    <!-- Soft ambient light behind the open book -->
+    <radialGradient id="ambientGlow" cx="0.5" cy="0.38" r="0.55">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Left page warm white gradient -->
+    <linearGradient id="leftPageGrad" x1="0" y1="0" x2="1" y2="0.15">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="82%" stop-color="#F4F7FC"/>
+      <stop offset="100%" stop-color="#DCE5F2"/>
+    </linearGradient>
+
+    <!-- Right page warm white gradient -->
+    <linearGradient id="rightPageGrad" x1="1" y1="0" x2="0" y2="0.15">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="82%" stop-color="#F6F9FD"/>
+      <stop offset="100%" stop-color="#D7E1F0"/>
+    </linearGradient>
+
+    <!-- Lower stacked page edge -->
+    <linearGradient id="pageStackGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#DCE8FA"/>
+      <stop offset="100%" stop-color="#BFD4F2"/>
+    </linearGradient>
+
+    <!-- Warm amber-gold bookmark ribbon -->
+    <linearGradient id="ribbonGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFCA57"/>
+      <stop offset="55%" stop-color="#F59E2D"/>
+      <stop offset="100%" stop-color="#D97714"/>
+    </linearGradient>
+
+    <!-- Subtle drop shadow for the book -->
+    <filter id="bookShadow" x="-15%" y="-15%" width="130%" height="140%">
+      <feDropShadow dx="0" dy="26" stdDeviation="28" flood-color="#072766" flood-opacity="0.34"/>
+    </filter>
+
+    <!-- Subtle shadow for the bookmark ribbon -->
+    <filter id="ribbonShadow" x="-25%" y="-10%" width="150%" height="135%">
+      <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#8A4B08" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+
+  <!-- Opaque full-bleed background -->
+  <rect width="1024" height="1024" fill="url(#bgGrad)"/>
+  <rect width="1024" height="1024" fill="url(#ambientGlow)"/>
+
+  <!-- Open Book Group -->
+  <g filter="url(#bookShadow)">
+    <!-- Lower layered book base (gives crisp paper depth) -->
+    <path d="M 164 318
+             C 280 288, 412 298, 512 356
+             C 612 298, 744 288, 860 318
+             L 860 742
+             C 740 714, 610 726, 512 780
+             C 414 726, 284 714, 164 742 Z"
+          fill="url(#pageStackGrad)"/>
+
+    <!-- Left Page -->
+    <path d="M 186 284
+             C 298 258, 424 274, 512 332
+             L 512 746
+             C 422 692, 298 678, 186 704
+             Z"
+          fill="url(#leftPageGrad)"/>
+
+    <!-- Right Page -->
+    <path d="M 838 284
+             C 726 258, 600 274, 512 332
+             L 512 746
+             C 602 692, 726 678, 838 704
+             Z"
+          fill="url(#rightPageGrad)"/>
+
+    <!-- Center spine crease -->
+    <line x1="512" y1="332" x2="512" y2="746" stroke="#B7C8E2" stroke-width="4" stroke-linecap="round" opacity="0.8"/>
+
+    <!-- Minimalist typography lines on Left Page -->
+    <g fill="#C6D6EC" opacity="0.92">
+      <rect x="242" y="378" width="166" height="18" rx="9"/>
+      <rect x="242" y="424" width="206" height="14" rx="7"/>
+      <rect x="242" y="460" width="194" height="14" rx="7"/>
+      <rect x="242" y="496" width="208" height="14" rx="7"/>
+      <rect x="242" y="532" width="154" height="14" rx="7"/>
+      <rect x="242" y="582" width="202" height="14" rx="7"/>
+      <rect x="242" y="618" width="176" height="14" rx="7"/>
+    </g>
+
+    <!-- Minimalist lines + signature highlight bar on Right Page -->
+    <g fill="#C6D6EC" opacity="0.92">
+      <rect x="572" y="460" width="204" height="14" rx="7"/>
+      <rect x="572" y="496" width="186" height="14" rx="7"/>
+      <!-- Warm highlighted sentence accent -->
+      <rect x="572" y="532" width="198" height="16" rx="8" fill="#FFE08A"/>
+      <rect x="572" y="582" width="168" height="14" rx="7"/>
+      <rect x="572" y="618" width="192" height="14" rx="7"/>
+    </g>
+  </g>
+
+  <!-- Signature Amber Bookmark Ribbon on Right Page -->
+  <g filter="url(#ribbonShadow)">
+    <path d="M 656 266
+             L 754 266
+             L 754 432
+             L 705 398
+             L 656 432 Z"
+          fill="url(#ribbonGrad)"/>
+    <!-- Subtle top highlight sheen on ribbon -->
+    <rect x="668" y="266" width="14" height="146" fill="#FFFFFF" opacity="0.22"/>
+  </g>
+</svg>
