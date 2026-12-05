@@ -42,6 +42,9 @@ enum BookImportService {
     static func importBook(
         from sourceURL: URL,
         suggestedFileName: String? = nil,
+        category: String = "默认",
+        sourceFeedURL: String? = nil,
+        sourceArticleID: String? = nil,
         modelContext: ModelContext
     ) async throws -> BookImportResult {
         let originalName = suggestedFileName ?? sourceURL.lastPathComponent
@@ -58,6 +61,22 @@ enum BookImportService {
         let descriptor = FetchDescriptor<Book>(predicate: #Predicate { $0.fileHash == hash })
         if let existing = try? modelContext.fetch(descriptor).first {
             try? FileManager.default.removeItem(at: prepared.storedFileURL)
+            var didMutate = false
+            if let sourceFeedURL, existing.sourceFeedURL == nil {
+                existing.sourceFeedURL = sourceFeedURL
+                didMutate = true
+            }
+            if let sourceArticleID, existing.sourceArticleID == nil {
+                existing.sourceArticleID = sourceArticleID
+                didMutate = true
+            }
+            if category != "默认" && existing.category == "默认" {
+                existing.category = category
+                didMutate = true
+            }
+            if didMutate {
+                try? modelContext.save()
+            }
             return .duplicate(existing)
         }
 
@@ -74,16 +93,7 @@ enum BookImportService {
 
         var coverFileName: String?
         if let coverData = metadata.coverData, !coverData.isEmpty {
-            let name = "\(prepared.bookId.uuidString).jpg"
-            let coverURL = BookStoragePaths.coversDirectory.appendingPathComponent(name)
-            if let uiImage = UIImage(data: coverData),
-               let jpeg = uiImage.jpegData(compressionQuality: 0.85) {
-                try? jpeg.write(to: coverURL, options: .atomic)
-                coverFileName = name
-            } else {
-                try? coverData.write(to: coverURL, options: .atomic)
-                coverFileName = name
-            }
+            coverFileName = persistCoverImage(coverData, bookId: prepared.bookId)
         }
 
         let book = Book(
@@ -95,7 +105,10 @@ enum BookImportService {
             fileHash: prepared.hash,
             fileSize: prepared.fileSize,
             coverFileName: coverFileName,
-            totalChapters: metadata.totalChapters
+            category: category,
+            totalChapters: metadata.totalChapters,
+            sourceFeedURL: sourceFeedURL,
+            sourceArticleID: sourceArticleID
         )
 
         modelContext.insert(book)
@@ -107,6 +120,104 @@ enum BookImportService {
             throw BookImportError.storageWriteFailed(error.localizedDescription)
         }
         return .imported(book, restoredNote: pendingRestored?.shortNote)
+    }
+
+    @MainActor
+    static func replaceBookFile(
+        for existingBook: Book,
+        from sourceURL: URL,
+        suggestedFileName: String? = nil,
+        category: String? = nil,
+        sourceFeedURL: String? = nil,
+        sourceArticleID: String? = nil,
+        modelContext: ModelContext
+    ) async throws -> Book {
+        let originalName = suggestedFileName ?? sourceURL.lastPathComponent
+        let ext = (originalName as NSString).pathExtension.lowercased()
+        guard let format = BookFormat.from(fileExtension: ext) else {
+            throw BookImportError.unsupportedFormat(ext)
+        }
+
+        let prepared = try await Task.detached(priority: .userInitiated) {
+            try prepareAndHashFile(from: sourceURL, format: format)
+        }.value
+
+        let fallbackTitle = existingBook.title.isEmpty
+            ? (originalName as NSString).deletingPathExtension
+            : existingBook.title
+
+        let metadata = await Task.detached(priority: .userInitiated) {
+            extractMetadata(
+                storedURL: prepared.storedFileURL,
+                format: format,
+                bookId: prepared.bookId,
+                fallbackTitle: fallbackTitle
+            )
+        }.value
+
+        let fm = FileManager.default
+        let oldFileURL = existingBook.fileURL
+        let oldExtractDir = existingBook.extractedEPUBDirectory
+
+        // Move freshly extracted EPUB cache under existingBook.id so reader picks up updated chapters
+        let tempExtractDir = BookStoragePaths.epubCacheDirectory.appendingPathComponent(prepared.bookId.uuidString, isDirectory: true)
+        if fm.fileExists(atPath: oldExtractDir.path) {
+            try? fm.removeItem(at: oldExtractDir)
+        }
+        if fm.fileExists(atPath: tempExtractDir.path) {
+            try? fm.moveItem(at: tempExtractDir, to: oldExtractDir)
+        }
+
+        if let coverData = metadata.coverData, !coverData.isEmpty {
+            if let oldCover = existingBook.coverURL {
+                try? fm.removeItem(at: oldCover)
+            }
+            existingBook.coverFileName = persistCoverImage(coverData, bookId: existingBook.id)
+        }
+
+        existingBook.title = metadata.title
+        existingBook.author = metadata.author
+        existingBook.formatRaw = format.rawValue
+        existingBook.fileName = prepared.storedFileName
+        existingBook.fileHash = prepared.hash
+        existingBook.fileSize = prepared.fileSize
+        existingBook.totalChapters = max(metadata.totalChapters, 1)
+        if existingBook.currentChapterIndex >= existingBook.totalChapters {
+            existingBook.currentChapterIndex = max(existingBook.totalChapters - 1, 0)
+        }
+        if let category, !category.isEmpty {
+            existingBook.category = category
+        }
+        if let sourceFeedURL {
+            existingBook.sourceFeedURL = sourceFeedURL
+        }
+        if let sourceArticleID {
+            existingBook.sourceArticleID = sourceArticleID
+        }
+
+        do {
+            try modelContext.save()
+            if oldFileURL != prepared.storedFileURL {
+                try? fm.removeItem(at: oldFileURL)
+            }
+        } catch {
+            try? fm.removeItem(at: prepared.storedFileURL)
+            throw BookImportError.storageWriteFailed(error.localizedDescription)
+        }
+        return existingBook
+    }
+
+    private static func persistCoverImage(_ coverData: Data, bookId: UUID) -> String? {
+        let name = "\(bookId.uuidString).jpg"
+        let coverURL = BookStoragePaths.coversDirectory.appendingPathComponent(name)
+        if let uiImage = UIImage(data: coverData),
+           let jpeg = uiImage.jpegData(compressionQuality: 0.85) {
+            try? jpeg.write(to: coverURL, options: .atomic)
+            return name
+        } else {
+            try? coverData.write(to: coverURL, options: .atomic)
+            return name
+        }
     }
 
     @MainActor

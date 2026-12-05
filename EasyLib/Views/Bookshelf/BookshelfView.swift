@@ -41,8 +41,12 @@ struct BookshelfView: View {
         ReadingStatsHelper.todaySeconds(from: sessions)
     }
 
+    private var shelfBooks: [Book] {
+        allBooks.filter { !$0.isLibraryArticle }
+    }
+
     private var filteredBooks: [Book] {
-        allBooks
+        shelfBooks
             .filter { book in
                 if let format = selectedFormat, book.format != format {
                     return false
@@ -71,20 +75,20 @@ struct BookshelfView: View {
     }
 
     private var recentBook: Book? {
-        allBooks
+        shelfBooks
             .filter { $0.lastOpenedAt != nil }
             .sorted { ($0.lastOpenedAt ?? .distantPast) > ($1.lastOpenedAt ?? .distantPast) }
             .first
     }
 
     private let gridColumns = [
-        GridItem(.adaptive(minimum: 104, maximum: 132), spacing: 18)
+        GridItem(.adaptive(minimum: 104, maximum: 132), spacing: 18, alignment: .top)
     ]
 
     var body: some View {
         NavigationStack {
             Group {
-                if allBooks.isEmpty {
+                if shelfBooks.isEmpty {
                     emptyShelfView
                 } else {
                     shelfContentView
@@ -94,7 +98,7 @@ struct BookshelfView: View {
             .navigationTitle(isManaging ? "已选 \(selectedBookIDs.count) 本" : "书架")
             .searchable(text: $searchText, prompt: "搜索书名或作者")
             .toolbar {
-                if !allBooks.isEmpty {
+                if !shelfBooks.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
                         Button(isManaging ? "完成" : "管理") {
                             withAnimation(.easeInOut(duration: 0.2)) {
@@ -326,9 +330,9 @@ struct BookshelfView: View {
                 HStack(spacing: 8) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            filterPill(title: "全部 (\(allBooks.count))", format: nil)
+                            filterPill(title: "全部 (\(shelfBooks.count))", format: nil)
                             ForEach(BookFormat.allCases) { format in
-                                let count = allBooks.filter { $0.format == format }.count
+                                let count = shelfBooks.filter { $0.format == format }.count
                                 if count > 0 {
                                     filterPill(title: "\(format.displayName) (\(count))", format: format)
                                 }
@@ -486,14 +490,13 @@ struct BookshelfView: View {
                 Text(book.title)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.primary)
-                    .lineLimit(2)
+                    .lineLimit(2, reservesSpace: true)
                     .multilineTextAlignment(.leading)
 
-                if book.progress > 0.0001 {
-                    ProgressView(value: min(max(book.progress, 0), 1))
-                        .tint(Color("AccentColor"))
-                        .scaleEffect(x: 1, y: 0.65, anchor: .center)
-                }
+                ProgressView(value: min(max(book.progress, 0), 1))
+                    .tint(Color("AccentColor"))
+                    .scaleEffect(x: 1, y: 0.65, anchor: .center)
+                    .opacity(book.progress > 0.0001 ? 1 : 0.25)
 
                 HStack {
                     Text(book.progressPercentageText)
@@ -507,6 +510,7 @@ struct BookshelfView: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -612,7 +616,7 @@ struct BookshelfView: View {
     }
 
     private func deleteSelectedBooks() {
-        let targets = allBooks.filter { selectedBookIDs.contains($0.id) }
+        let targets = shelfBooks.filter { selectedBookIDs.contains($0.id) }
         for book in targets {
             BookImportService.deleteBook(book, modelContext: modelContext)
         }

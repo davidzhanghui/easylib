@@ -6,61 +6,66 @@ struct BookCoverView: View {
     var cornerRadius: CGFloat = 8
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .topTrailing) {
-                if let url = book.coverURL, let image = UIImage(contentsOfFile: url.path) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .clipped()
-                } else {
-                    generatedCover(size: geo.size)
-                }
+        Color.clear
+            .aspectRatio(0.72, contentMode: .fit)
+            .overlay {
+                GeometryReader { geo in
+                    ZStack(alignment: .topTrailing) {
+                        if let url = book.coverURL, let image = UIImage(contentsOfFile: url.path) {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: geo.size.width, height: geo.size.height)
+                                .clipped()
+                        } else {
+                            generatedCover(size: geo.size)
+                                .frame(width: geo.size.width, height: geo.size.height)
+                        }
 
-                // Subtle book spine crease on left edge
-                HStack(spacing: 0) {
-                    LinearGradient(
-                        colors: [.black.opacity(0.22), .clear],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                    .frame(width: 7)
-                    Spacer()
-                }
-
-                // Format badge
-                Text(book.format.displayName)
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(book.format.badgeColor.opacity(0.92), in: RoundedRectangle(cornerRadius: 4))
-                    .padding(6)
-
-                if book.isPinned {
-                    VStack {
-                        HStack {
-                            Image(systemName: "pin.fill")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.white)
-                                .padding(4)
-                                .background(Color.black.opacity(0.45), in: Circle())
-                                .padding(6)
+                        // Subtle book spine crease on left edge
+                        HStack(spacing: 0) {
+                            LinearGradient(
+                                colors: [.black.opacity(0.22), .clear],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                            .frame(width: 7)
                             Spacer()
                         }
-                        Spacer()
+
+                        // Format badge
+                        Text(book.format.displayName)
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(book.format.badgeColor.opacity(0.92), in: RoundedRectangle(cornerRadius: 4))
+                            .padding(6)
+
+                        if book.isPinned {
+                            VStack {
+                                HStack {
+                                    Image(systemName: "pin.fill")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(.white)
+                                        .padding(4)
+                                        .background(Color.black.opacity(0.45), in: Circle())
+                                        .padding(6)
+                                    Spacer()
+                                }
+                                Spacer()
+                            }
+                        }
                     }
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.6)
+                    )
+                    .shadow(color: .black.opacity(0.10), radius: 4, x: 0, y: 2)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.6)
-            )
-            .shadow(color: .black.opacity(0.10), radius: 4, x: 0, y: 2)
-        }
-        .aspectRatio(0.72, contentMode: .fit)
     }
 
     private func generatedCover(size: CGSize) -> some View {

@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>轻阅 EasyLib — 零依赖原生 iOS 本地电子书阅读器</title>
-  <meta name="description" content="轻阅（EasyLib）是一款零第三方依赖的原生 iOS 本地电子书阅读器，支持 EPUB/PDF/TXT 与 Wi-Fi 传书，提供 7 色护眼排版、划线笔记、下拉书签、阅读统计及 JSON 数据备份恢复。" />
+  <title>轻阅 EasyLib — 零第三方 Swift 依赖的原生 iOS 阅读与 AI 伴读工作台</title>
+  <meta name="description" content="轻阅（EasyLib）是一款零外部 Swift 依赖的原生 iOS 本地阅读与 AI 伴读工作台，支持 EPUB/PDF/TXT、在线文库订阅、三协议 AI 公式/Mermaid、语音速记、Wi-Fi 分块传书及 JSON v2 SHA-256 备份。" />
   <link rel="icon" type="image/svg+xml" href="assets/app-icon.svg" />
   <style>
     :root {
@@ -69,7 +69,7 @@
       z-index: 50;
       backdrop-filter: saturate(180%) blur(18px);
       -webkit-backdrop-filter: saturate(180%) blur(18px);
-      background: rgba(250, 248, 243, 0.82);
+      background: rgba(250, 248, 243, 0.84);
       border-bottom: 1px solid var(--border);
     }
     .nav-inner {
@@ -159,7 +159,7 @@
     .hero {
       position: relative;
       z-index: 1;
-      padding: 72px 0 84px;
+      padding: 66px 0 80px;
     }
     .hero-grid {
       display: grid;
@@ -179,7 +179,7 @@
       font-weight: 600;
       color: var(--brand);
       box-shadow: var(--shadow-sm);
-      margin-bottom: 22px;
+      margin-bottom: 20px;
     }
     .pill-dot {
       width: 7px;
@@ -189,11 +189,11 @@
       box-shadow: 0 0 0 4px rgba(46, 168, 102, 0.18);
     }
     .hero h1 {
-      font-size: clamp(36px, 4.6vw, 56px);
-      line-height: 1.12;
+      font-size: clamp(36px, 4.5vw, 54px);
+      line-height: 1.13;
       letter-spacing: -0.03em;
       font-weight: 800;
-      margin-bottom: 20px;
+      margin-bottom: 18px;
     }
     .hero h1 .accent {
       background: linear-gradient(120deg, #1978F0 0%, #0E4FC2 65%, #D97714 100%);
@@ -201,22 +201,22 @@
       -webkit-text-fill-color: transparent;
     }
     .hero-desc {
-      font-size: 18px;
+      font-size: 17.5px;
       color: var(--ink-secondary);
-      max-width: 540px;
-      margin-bottom: 30px;
+      max-width: 560px;
+      margin-bottom: 28px;
     }
     .hero-cta {
       display: flex;
       flex-wrap: wrap;
       gap: 12px;
-      margin-bottom: 34px;
+      margin-bottom: 32px;
     }
     .hero-metrics {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 14px;
-      padding-top: 24px;
+      padding-top: 22px;
       border-top: 1px solid var(--border);
     }
     .metric-val {
@@ -231,15 +231,40 @@
       margin-top: 2px;
     }
 
-    /* Interactive iPhone Reader Playground */
+    /* Interactive iPhone Workspace Playground */
     .playground-wrap {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 18px;
+      gap: 16px;
+    }
+    .mode-switcher {
+      display: inline-flex;
+      gap: 6px;
+      padding: 5px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-sm);
+    }
+    .mode-tab {
+      border: none;
+      background: transparent;
+      color: var(--ink-secondary);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 12.5px;
+      font-weight: 650;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .mode-tab.active {
+      background: var(--brand);
+      color: #FFFFFF;
+      box-shadow: 0 4px 12px rgba(25, 120, 240, 0.24);
     }
     .phone-frame {
-      width: 342px;
+      width: 344px;
       border-radius: 48px;
       padding: 12px;
       background: linear-gradient(155deg, #2C313A 0%, #14171D 100%);
@@ -248,7 +273,7 @@
     }
     .phone-screen {
       position: relative;
-      height: 604px;
+      height: 584px;
       border-radius: 38px;
       overflow: hidden;
       background: #F5EEDB;
@@ -279,6 +304,16 @@
       position: relative;
       z-index: 10;
     }
+    .pane {
+      display: none;
+      flex: 1;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .pane.active {
+      display: flex;
+    }
+
     /* Pull-down Bookmark Ribbon Banner */
     .bookmark-banner {
       height: 0;
@@ -293,16 +328,16 @@
       transition: height 0.35s cubic-bezier(0.22, 1, 0.36, 1);
       position: relative;
     }
-    .bookmark-banner.open { height: 64px; }
+    .bookmark-banner.open { height: 60px; }
     .bookmark-hint {
       font-size: 12px;
       font-weight: 600;
-      margin-bottom: 14px;
+      margin-bottom: 12px;
       opacity: 0.95;
     }
     .ribbon-svg {
       width: 24px;
-      height: 52px;
+      height: 50px;
       margin-bottom: 6px;
       filter: drop-shadow(0 4px 8px rgba(0,0,0,0.22));
     }
@@ -332,14 +367,14 @@
     }
     .reader-body {
       flex: 1;
-      padding: 10px 24px 16px;
-      font-size: 16.5px;
-      line-height: 1.85;
+      padding: 8px 24px 12px;
+      font-size: 16px;
+      line-height: 1.82;
       overflow: hidden;
       transition: font-size 0.2s ease, font-family 0.2s ease;
     }
     .reader-body p {
-      margin-bottom: 14px;
+      margin-bottom: 12px;
       text-indent: 2em;
     }
     .hl-yellow {
@@ -373,8 +408,8 @@
       cursor: pointer;
     }
     .note-popover {
-      margin: 0 18px 10px;
-      padding: 10px 12px;
+      margin: 0 18px 8px;
+      padding: 9px 12px;
       border-radius: 12px;
       background: rgba(25, 120, 240, 0.10);
       border: 1px solid rgba(25, 120, 240, 0.22);
@@ -385,11 +420,135 @@
     }
     .note-popover.show { display: block; }
     .reader-footer {
-      padding: 10px 24px 16px;
+      padding: 8px 24px 16px;
       font-size: 11px;
       opacity: 0.58;
       display: flex;
       justify-content: space-between;
+    }
+
+    /* AI Companion Sandbox Pane */
+    .ai-pane {
+      padding: 10px 16px 16px;
+      gap: 10px;
+      background: #F4F6FA;
+      color: #1D2129;
+    }
+    .ai-proto-bar {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .ai-proto-pill {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: #FFFFFF;
+      border: 1px solid rgba(29, 33, 41, 0.08);
+      color: #5B6472;
+      cursor: pointer;
+    }
+    .ai-proto-pill.active {
+      background: #1978F0;
+      color: #FFFFFF;
+      border-color: #1978F0;
+    }
+    .ai-user-msg {
+      align-self: flex-end;
+      background: #1978F0;
+      color: #FFFFFF;
+      font-size: 12px;
+      padding: 8px 12px;
+      border-radius: 14px 14px 4px 14px;
+      max-width: 85%;
+    }
+    .ai-search-chip {
+      align-self: flex-start;
+      background: rgba(25, 120, 240, 0.10);
+      color: #1978F0;
+      font-size: 11px;
+      font-weight: 650;
+      padding: 5px 10px;
+      border-radius: 999px;
+    }
+    .ai-demo-card {
+      background: #FFFFFF;
+      border: 1px solid rgba(29, 33, 41, 0.08);
+      border-radius: 12px;
+      padding: 10px 12px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+    .ai-card-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #5B6472;
+      margin-bottom: 6px;
+    }
+    .math-formula {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 15px;
+      text-align: center;
+      color: #131B2E;
+      padding: 4px 0;
+    }
+    .ai-save-btn {
+      margin-top: auto;
+      width: 100%;
+      padding: 9px 12px;
+      border-radius: 12px;
+      border: 1px solid rgba(25, 120, 240, 0.24);
+      background: rgba(25, 120, 240, 0.09);
+      color: #1978F0;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .ai-save-btn.saved {
+      background: rgba(46, 168, 102, 0.14);
+      border-color: rgba(46, 168, 102, 0.35);
+      color: #1D7A48;
+    }
+
+    /* QuickNotes Sandbox Pane */
+    .qn-pane {
+      padding: 12px 16px 16px;
+      gap: 10px;
+      background: #FAF8F3;
+      color: #1D2129;
+    }
+    .qn-wave-box {
+      background: #FFFFFF;
+      border: 1px solid rgba(25, 120, 240, 0.20);
+      border-radius: 14px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      font-weight: 600;
+      color: #1978F0;
+    }
+    .qn-item-card {
+      background: #FFFFFF;
+      border: 1px solid rgba(29, 33, 41, 0.08);
+      border-radius: 14px;
+      padding: 12px;
+      font-size: 12.5px;
+      line-height: 1.55;
+      cursor: pointer;
+    }
+    .qn-tag {
+      display: inline-block;
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(245, 158, 45, 0.14);
+      color: #B45309;
+      margin-bottom: 6px;
     }
 
     /* Interactive Theme & Control Dock */
@@ -468,7 +627,7 @@
     }
     .section-head {
       text-align: center;
-      max-width: 760px;
+      max-width: 780px;
       margin: 0 auto 48px;
     }
     .eyebrow {
@@ -803,34 +962,34 @@
   </header>
 
   <main>
-    <!-- Hero + Live Interactive Reader Playground -->
+    <!-- Hero + Live Interactive Workspace Playground -->
     <section class="hero">
       <div class="container hero-grid">
         <div>
           <div class="pill">
             <span class="pill-dot"></span>
-            <span data-i18n="heroPill">开源 · 零第三方依赖 · 免费 Apple ID 可直装</span>
+            <span data-i18n="heroPill">开源 · 零第三方 Swift 依赖 · 免费 Apple ID 可直装</span>
           </div>
           <h1>
-            <span data-i18n="heroTitle1">把安静的阅读，</span><br />
-            <span class="accent" data-i18n="heroTitle2">还给你的 iPhone</span>
+            <span data-i18n="heroTitle1">安静阅读与 AI 伴读，</span><br />
+            <span class="accent" data-i18n="heroTitle2">尽在你的 iPhone</span>
           </h1>
           <p class="hero-desc" data-i18n="heroDesc">
-            轻阅（EasyLib）是一款纯原生 SwiftUI / SwiftData 打造的本地电子书阅读器。支持 EPUB、PDF、TXT 与局域网 Wi-Fi 传书，拥有 7 套护眼底色、类微信读书划线想法与下拉书签、阅读时长统计以及 SHA-256 智能挂回 JSON 备份。
+            轻阅（EasyLib）是一款零外部 Swift 依赖的原生本地阅读与 AI 知识工作台。集 EPUB/PDF/TXT 沉浸阅读、在线文库订阅、三协议多模态 AI 伴读（离线 KaTeX/Mermaid）、语音速记与 8089 端口分块传书于一体，全部数据保留在本机沙盒。
           </p>
           <div class="hero-cta">
             <a class="btn btn-primary" href="#install" data-i18n="ctaInstall">免费装到手机</a>
-            <a class="btn btn-secondary" href="#video" data-i18n="ctaVideo">观看 42 秒介绍视频</a>
+            <a class="btn btn-secondary" href="#video" data-i18n="ctaVideo">观看 48 秒介绍视频</a>
             <a class="btn btn-secondary" href="https://github.com/davidzhanghui/easylib" target="_blank" rel="noopener" data-i18n="ctaGithub">查看源码</a>
           </div>
           <div class="hero-metrics">
             <div>
               <div class="metric-val">0</div>
-              <div class="metric-label" data-i18n="m1">外部第三方依赖</div>
+              <div class="metric-label" data-i18n="m1">外部 Swift 依赖</div>
             </div>
             <div>
-              <div class="metric-val">3</div>
-              <div class="metric-label" data-i18n="m2">原生解析格式</div>
+              <div class="metric-val">34</div>
+              <div class="metric-label" data-i18n="m2">自动化单元测试</div>
             </div>
             <div>
               <div class="metric-val">7</div>
@@ -843,9 +1002,15 @@
           </div>
         </div>
 
-        <!-- Interactive Live Reader Sandbox -->
+        <!-- Interactive Live Workspace Sandbox -->
         <div class="playground-wrap">
-          <div class="phone-frame" aria-label="Interactive EasyLib Reader Preview">
+          <div class="mode-switcher" role="tablist">
+            <button class="mode-tab active" data-pane="reader" type="button" data-i18n="tabReader">阅读体验</button>
+            <button class="mode-tab" data-pane="ai" type="button" data-i18n="tabAI">AI 伴读</button>
+            <button class="mode-tab" data-pane="quicknote" type="button" data-i18n="tabQN">语音速记</button>
+          </div>
+
+          <div class="phone-frame" aria-label="Interactive EasyLib Workspace Preview">
             <div class="phone-screen" id="demoScreen">
               <div class="dynamic-island"></div>
               <div class="phone-status">
@@ -853,49 +1018,119 @@
                 <span>5G · 100%</span>
               </div>
 
-              <!-- Pull-down bookmark ribbon -->
-              <div class="bookmark-banner" id="bookmarkBanner">
-                <span class="bookmark-hint" id="bookmarkHint">↑ 松手添加书签</span>
-                <svg class="ribbon-svg" viewBox="0 0 32 64">
-                  <path d="M2 0 L30 0 L30 60 L16 48 L2 60 Z" fill="#D97714"/>
+              <!-- Pane 1: Reader -->
+              <div class="pane active" id="pane-reader">
+                <div class="bookmark-banner" id="bookmarkBanner">
+                  <span class="bookmark-hint" id="bookmarkHint">↑ 松手添加书签</span>
+                  <svg class="ribbon-svg" viewBox="0 0 32 64">
+                    <path d="M2 0 L30 0 L30 60 L16 48 L2 60 Z" fill="#D97714"/>
+                  </svg>
+                </div>
+                <svg class="active-ribbon-badge" id="activeRibbon" viewBox="0 0 24 38">
+                  <path d="M2 0 L22 0 L22 36 L12 28 L2 36 Z" fill="#E68A1E"/>
                 </svg>
-              </div>
-              <svg class="active-ribbon-badge" id="activeRibbon" viewBox="0 0 24 38">
-                <path d="M2 0 L22 0 L22 36 L12 28 L2 36 Z" fill="#E68A1E"/>
-              </svg>
 
-              <div class="reader-chapter">
-                <span data-i18n="demoChap">第八章 上善若水</span>
-                <span id="demoThemeName">羊皮纸</span>
+                <div class="reader-chapter">
+                  <span data-i18n="demoChap">第八章 上善若水</span>
+                  <span id="demoThemeName">羊皮纸</span>
+                </div>
+
+                <div class="reader-body" id="demoBody">
+                  <p>
+                    <span class="hl-yellow" id="hlTrigger1" data-i18n="demoP1a">上善若水。水善利万物而不争，处众人之所恶，故几于道。</span><i class="note-tag" id="noteTag1" title="查看想法">注</i>
+                    <span data-i18n="demoP1b">居善地，心善渊，与善仁，言善信，政善治，事善能，动善时。夫唯不争，故无尤。</span>
+                  </p>
+                  <p data-i18n="demoP2">
+                    持而盈之，不如其已；揣而锐之，不可长保。金玉满堂，莫之能守；富贵而骄，自遗其咎。功遂身退，天之道也。
+                  </p>
+                  <p>
+                    <span class="hl-blue" id="hlTrigger2" data-i18n="demoP3a">知人者智，自知者明。胜人者有力，自胜者强。</span>
+                    <span data-i18n="demoP3b">知足者富，强行者有志。不失其所者久，死而不亡者寿。</span>
+                  </p>
+                </div>
+
+                <div class="note-popover show" id="notePopover">
+                  <strong data-i18n="noteTitle">我的想法：</strong>
+                  <span data-i18n="noteBody">不争不是消极退让，而是顺势而为、润物无声的长期主义。</span>
+                </div>
+
+                <div class="reader-footer">
+                  <span data-i18n="demoPage">第 2/3 章 · 本章 1/2 页</span>
+                  <span>64.0%</span>
+                </div>
               </div>
 
-              <div class="reader-body" id="demoBody">
-                <p>
-                  <span class="hl-yellow" id="hlTrigger1" data-i18n="demoP1a">上善若水。水善利万物而不争，处众人之所恶，故几于道。</span><i class="note-tag" id="noteTag1" title="查看想法">注</i>
-                  <span data-i18n="demoP1b">居善地，心善渊，与善仁，言善信，政善治，事善能，动善时。夫唯不争，故无尤。</span>
-                </p>
-                <p data-i18n="demoP2">
-                  持而盈之，不如其已；揣而锐之，不可长保。金玉满堂，莫之能守；富贵而骄，自遗其咎。功遂身退，天之道也。
-                </p>
-                <p>
-                  <span class="hl-blue" id="hlTrigger2" data-i18n="demoP3a">知人者智，自知者明。胜人者有力，自胜者强。</span>
-                  <span data-i18n="demoP3b">知足者富，强行者有志。不失其所者久，死而不亡者寿。</span>
-                </p>
+              <!-- Pane 2: AI Companion -->
+              <div class="pane ai-pane" id="pane-ai">
+                <div class="ai-proto-bar">
+                  <button class="ai-proto-pill active" type="button">Chat Completions</button>
+                  <button class="ai-proto-pill" type="button">Responses</button>
+                  <button class="ai-proto-pill" type="button">Anthropic</button>
+                </div>
+                <div class="ai-user-msg" data-i18n="aiUserMsg">
+                  推导线性回归最小二乘目标函数，并给出求解流程图。
+                </div>
+                <div class="ai-search-chip" data-i18n="aiSearchChip">
+                  🔎 ReAct 联网检索完成 · 200k 上下文就绪
+                </div>
+                <div class="ai-demo-card">
+                  <div class="ai-card-head">
+                    <span data-i18n="aiMathHead">ƒ 离线 KaTeX 渲染</span>
+                    <span>y = ax + b</span>
+                  </div>
+                  <div class="math-formula">
+                    min<sub>a,b</sub> &Sigma;<sub>i=1..n</sub> [y<sub>i</sub> &minus; (ax<sub>i</sub> + b)]<sup>2</sup>
+                  </div>
+                </div>
+                <div class="ai-demo-card">
+                  <div class="ai-card-head">
+                    <span data-i18n="aiMermaidHead">Mermaid 流程图 · 可全屏缩放</span>
+                    <span>SVG</span>
+                  </div>
+                  <svg viewBox="0 0 280 56" width="100%" height="52">
+                    <rect x="2" y="10" width="76" height="36" rx="8" fill="#EFF6FF" stroke="#1978F0" stroke-width="1.4"/>
+                    <text x="40" y="32" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1E293B">残差平方和</text>
+                    <line x1="78" y1="28" x2="96" y2="28" stroke="#1978F0" stroke-width="1.6"/>
+                    <polygon points="96,24 103,28 96,32" fill="#1978F0"/>
+                    <rect x="104" y="10" width="74" height="36" rx="8" fill="#ECFDF5" stroke="#2EA866" stroke-width="1.4"/>
+                    <text x="141" y="32" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1E293B">求偏导置零</text>
+                    <line x1="178" y1="28" x2="196" y2="28" stroke="#1978F0" stroke-width="1.6"/>
+                    <polygon points="196,24 203,28 196,32" fill="#1978F0"/>
+                    <rect x="204" y="10" width="74" height="36" rx="8" fill="#FFFBEB" stroke="#F59E2D" stroke-width="1.4"/>
+                    <text x="241" y="32" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1E293B">正规方程解</text>
+                  </svg>
+                </div>
+                <button class="ai-save-btn" id="aiSaveBtn" type="button" data-i18n="aiSaveBtn">
+                  一键转存至「速记」灵感
+                </button>
               </div>
 
-              <div class="note-popover show" id="notePopover">
-                <strong data-i18n="noteTitle">我的想法：</strong>
-                <span data-i18n="noteBody">不争不是消极退让，而是顺势而为、润物无声的长期主义。</span>
-              </div>
-
-              <div class="reader-footer">
-                <span data-i18n="demoPage">第 2/3 章 · 本章 1/2 页</span>
-                <span>64.0%</span>
+              <!-- Pane 3: QuickNotes -->
+              <div class="pane qn-pane" id="pane-quicknote">
+                <div class="qn-wave-box">
+                  <span data-i18n="qnVoiceTitle">🎙️ 实时语音听写：#读书灵感</span>
+                  <span>00:08</span>
+                </div>
+                <div class="qn-item-card">
+                  <span class="qn-tag" data-i18n="qnTag1">💡 灵感 · #最小二乘法</span>
+                  <div data-i18n="qnBody1">
+                    最小二乘法的几何意义是将目标向量正交投影到特征空间，适合写入周末的读书笔记。
+                  </div>
+                </div>
+                <div class="qn-item-card" id="qnTaskCard">
+                  <span class="qn-tag" style="background:rgba(25,120,240,0.12);color:#1978F0;" data-i18n="qnTag2">☑ 待办任务（点击切换）</span>
+                  <div id="qnTaskText" data-i18n="qnBody2">
+                    ☐ 读完《统计学习方法》第 2 章并导出 Markdown 笔记
+                  </div>
+                </div>
+                <div style="margin-top:auto;font-size:11.5px;color:#86909C;text-align:center;" data-i18n="qnFoot">
+                  支持 #标签 过滤与一键导出 Markdown 文档
+                </div>
               </div>
             </div>
           </div>
 
-          <div class="theme-dock">
+          <div class="theme-dock" id="readerDock">
             <div class="dock-row">
               <span class="dock-label" data-i18n="dockTheme">7 套底色</span>
               <div class="swatches" id="swatchList"></div>
@@ -919,8 +1154,8 @@
       <div class="container">
         <div class="section-head">
           <span class="eyebrow" data-i18n="vidEyebrow">PRODUCT FILM</span>
-          <h2 data-i18n="vidTitle">42 秒了解轻阅 EasyLib</h2>
-          <p data-i18n="vidDesc">从 7 色护眼排版、下拉书签与 4 色划线，到局域网 Wi-Fi 传书、7 日阅读统计与 JSON 备份挂回。</p>
+          <h2 data-i18n="vidTitle">48 秒全景认识轻阅 EasyLib</h2>
+          <p data-i18n="vidDesc">从 7 色护眼阅读、下拉书签与 4 色划线，到在线文库订阅、:8089 分块传书、三协议 AI 伴读（离线公式/Mermaid）与语音速记。</p>
         </div>
         <div class="video-card">
           <div class="video-shell">
@@ -941,73 +1176,73 @@
       <div class="container">
         <div class="section-head">
           <span class="eyebrow" data-i18n="featEyebrow">CORE CAPABILITIES</span>
-          <h2 data-i18n="featTitle">克制、顺手，每一处都为长时间阅读打磨</h2>
-          <p data-i18n="featDesc">不堆砌社交和广告，只用 Apple 原生框架把解析、排版、笔记、传书与备份做到扎实可靠。</p>
+          <h2 data-i18n="featTitle">克制、顺手，打通阅读、伴读与笔记全链路</h2>
+          <p data-i18n="featDesc">不堆砌广告与云锁定，只用 Apple 原生框架把解析、订阅、AI 图解、语音速记与备份做扎实。</p>
         </div>
 
         <div class="bento">
           <article class="card">
             <div class="card-icon">📚</div>
-            <h3 data-i18n="f1t">EPUB / PDF / TXT 原生解析</h3>
-            <p data-i18n="f1d">纯 Swift ZIP + Apple Compression 流式解压 EPUB 2/3；PDFKit 原生渲染标注；TXT 智能识别 UTF-8/GB18030/GBK/Big5，64KB 分块容错防乱码，超长章自动细分防排版偏移。</p>
+            <h3 data-i18n="f1t">EPUB / PDF / TXT 原生解析与纠偏</h3>
+            <p data-i18n="f1d">纯 Swift ZIP + Apple Compression 解析 EPUB 2/3 并自动规范化 UTF-8/GBK 字符集防乱码；PDFKit 原生渲染标注；TXT 64KB 分块容错防乱码，超长章自动细分与横竖屏精确对齐。</p>
             <div class="tag-row">
-              <span class="chip">EPUB 2 & 3</span>
+              <span class="chip">EPUB 字符集修复</span>
               <span class="chip">PDFKit</span>
               <span class="chip">GBK 容错分章</span>
             </div>
           </article>
 
           <article class="card">
-            <div class="card-icon amber">📡</div>
-            <h3 data-i18n="f2t">4 种无痛导书 & Wi-Fi 传书</h3>
-            <p data-i18n="f2d">内置 NWListener HTTP 服务（端口 8089），同一局域网电脑浏览器拖拽即可传书，带实时进度条、取消与重试；同时支持系统文件、AirDrop/微信打开和 Mac 访达共享。</p>
+            <div class="card-icon amber">📰</div>
+            <h3 data-i18n="f2t">在线文库订阅 &amp; SHA-256 联动</h3>
+            <p data-i18n="f2d">订阅任意静态 catalog.json 远程 EPUB 文库源，HTTP ETag 增量同步并按年月自动折叠分组；支持筛选未读/已下载/已收藏，一键下载即刻入库并与本地书架哈希去重。</p>
             <div class="tag-row">
-              <span class="chip">Wi-Fi :8089</span>
-              <span class="chip">AirDrop</span>
-              <span class="chip">iCloud Files</span>
+              <span class="chip">catalog.json</span>
+              <span class="chip">ETag 增量</span>
+              <span class="chip">按月折叠</span>
             </div>
           </article>
 
           <article class="card">
-            <div class="card-icon green">🎨</div>
-            <h3 data-i18n="f3t">7 套护眼底色 & 跨章无缝翻页</h3>
-            <p data-i18n="f3d">精选纯净白、象牙纸、羊皮纸、松烟绿、海天青、暖夜灰、深夜黑 7 种底色；支持左右分页（章末继续左滑无缝进入下一章）与上下滚动，字体/字号/行距/边距独立可调。</p>
+            <div class="card-icon green">✨</div>
+            <h3 data-i18n="f3t">三协议 AI 伴读 &amp; 离线公式图表</h3>
+            <p data-i18n="f3d">直连 OpenAI Chat Completions / Responses / Anthropic 三协议；内置 KaTeX 离线公式渲染与 Mermaid 全屏缩放；支持图片/PDF/TXT/MD 附件、双模式联网检索、200k 压缩及 ASR/TTS 语音。</p>
             <div class="tag-row">
-              <span class="chip">7 Themes</span>
-              <span class="chip">跨章左滑</span>
-              <span class="chip">黑体 / 宋体 / 楷体</span>
+              <span class="chip">离线 KaTeX</span>
+              <span class="chip">Mermaid 全屏</span>
+              <span class="chip">ReAct 联网</span>
             </div>
           </article>
 
           <article class="card">
-            <div class="card-icon">🔖</div>
-            <h3 data-i18n="f4t">下拉书签、划线想法与 Markdown</h3>
-            <p data-i18n="f4d">下拉页面滑出琥珀书签丝带并附触感反馈；选中正文 4 色荧光笔/虚线下划线标注、记录想法并在文末显示「注」角标；全局笔记跨书搜索，一键导出 Markdown。</p>
+            <div class="card-icon">🎙️</div>
+            <h3 data-i18n="f4t">语音速记、#标签与待办流</h3>
+            <p data-i18n="f4d">底部快捷输入条支持实时声波语音听写，即时记录灵感与待办任务；自动提取 #标签 用于顶部快速过滤，支持将 AI 对话回复一键转存速记或导出 Markdown。</p>
+            <div class="tag-row">
+              <span class="chip">实时声波听写</span>
+              <span class="chip">#标签过滤</span>
+              <span class="chip">AI 一键转存</span>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-icon amber">🔖</div>
+            <h3 data-i18n="f5t">7 色护眼、下拉书签与 7 日统计</h3>
+            <p data-i18n="f5d">7 套护眼纸张底色配黑体/宋体/楷体及跨章无缝左滑；下拉页面添加金色书签且不引发偏移；全局跨书检索全部划线、想法与书签，结合 7 日柱状图与连续打卡记录习惯。</p>
             <div class="tag-row">
               <span class="chip">下拉丝带书签</span>
               <span class="chip">4 色高亮</span>
-              <span class="chip">Markdown 导出</span>
-            </div>
-          </article>
-
-          <article class="card">
-            <div class="card-icon amber">📊</div>
-            <h3 data-i18n="f5t">每次阅读时长与 7 日习惯曲线</h3>
-            <p data-i18n="f5d">退出阅读或切入后台自动落盘本次阅读时长、所在章节与进度区间；「我的」页清晰展示今日阅读、连续阅读天数（Streak）与近 7 天阅读柱状图。</p>
-            <div class="tag-row">
-              <span class="chip">ReadingSession</span>
               <span class="chip">7 日柱状图</span>
-              <span class="chip">连续打卡</span>
             </div>
           </article>
 
           <article class="card">
             <div class="card-icon green">🛡️</div>
-            <h3 data-i18n="f6t">JSON 备份 & SHA-256 智能挂回</h3>
-            <p data-i18n="f6d">所有阅读进度、划线想法、书签与历史记录一键导出为轻量 JSON，支持 Files、隔空投送及电脑浏览器一键下载；换机后先恢复 JSON、后导原书也能按 SHA-256 自动精准挂回。</p>
+            <h3 data-i18n="f6t">:8089 分块传书 &amp; JSON v2 挂回</h3>
+            <p data-i18n="f6d">内置 NWListener HTTP 服务（端口 8089）支持大文件分块断点续传、取消重试；一键导出含阅读进度、划线、书签、时长与速记的 JSON v2 备份，换机先恢复再导书也可按 SHA-256 智能挂回。</p>
             <div class="tag-row">
-              <span class="chip">JSON v1</span>
-              <span class="chip">SHA-256 匹配</span>
+              <span class="chip">分块断点续传</span>
+              <span class="chip">JSON v2</span>
               <span class="chip">PendingRestore</span>
             </div>
           </article>
@@ -1046,7 +1281,7 @@
             </div>
             <div class="shot-copy">
               <h3 data-i18n="s2t">阅读记录、趋势与备份中心</h3>
-              <p data-i18n="s2d">每次打开书本都会安静记录本次投入的时间与推进的百分比，让你看见自己持续阅读的复利；下方内置一键导出与恢复 JSON 备份入口。</p>
+              <p data-i18n="s2d">每次打开书本都会安静记录本次投入的时间与推进的百分比，让你看见自己持续阅读的复利；下方内置一键导出与恢复 JSON v2 备份入口。</p>
               <ul class="shot-list">
                 <li data-i18n="s2l1">今日阅读时长 + 连续阅读天数徽章</li>
                 <li data-i18n="s2l2">近 7 天柱状图 + 单次阅读明细列表</li>
@@ -1064,7 +1299,7 @@
         <div class="section-head">
           <span class="eyebrow" data-i18n="instEyebrow">QUICK START</span>
           <h2 data-i18n="instTitle">3 分钟装到自己的 iPhone（免费 Apple ID 可用）</h2>
-          <p data-i18n="instDesc">零第三方依赖，不需要付费开发者账号，拉下代码用 Xcode 即可直接运行安装。</p>
+          <p data-i18n="instDesc">零外部 Swift 依赖，不需要付费开发者账号，拉下代码用 Xcode 即可直接运行安装。</p>
         </div>
 
         <div class="install-panel">
@@ -1087,7 +1322,7 @@
               <div class="step-num">3</div>
               <div>
                 <h4 data-i18n="st3t">连接 iPhone 按 ⌘ + R 安装</h4>
-                <p data-i18n="st3d">首次安装后在手机「设置 → 通用 → VPN 与设备管理」信任开发者证书即可开启阅读。</p>
+                <p data-i18n="st3d">首次安装后在手机「设置 → 通用 → VPN 与设备管理」信任开发者证书即可开启阅读与 AI 伴读。</p>
               </div>
             </div>
           </div>
@@ -1102,10 +1337,10 @@
 <span class="code-cmd">git clone</span> https://github.com/davidzhanghui/easylib.git
 <span class="code-cmd">cd</span> easylib
 
-<span class="code-comment"># 2. Open directly in Xcode (Zero dependencies!)</span>
+<span class="code-comment"># 2. Open directly in Xcode (Zero Swift dependencies!)</span>
 <span class="code-cmd">open</span> EasyLib.xcodeproj
 
-<span class="code-comment"># 3. Optional: Run all 10 unit tests</span>
+<span class="code-comment"># 3. Optional: Run all 34 unit tests</span>
 <span class="code-cmd">xcodebuild test</span> -project EasyLib.xcodeproj -scheme EasyLib \
   -destination 'platform=iOS Simulator,name=iPhone 17'</pre>
             </div>
@@ -1113,11 +1348,15 @@
             <div class="faq-box">
               <details class="faq">
                 <summary data-i18n="faq1q">免费 Apple ID 签名 7 天到期后怎么办？数据会丢吗？</summary>
-                <p data-i18n="faq1a">不会丢！到期后切勿卸载 App，连上 Mac（或同局域网无线调试）在 Xcode 里直接按一次 ⌘ + R 覆盖安装即可秒续 7 天，所有书籍、划线和阅读统计全部保留。</p>
+                <p data-i18n="faq1a">不会丢！到期后切勿卸载 App，连上 Mac（或同局域网无线调试）在 Xcode 里直接按一次 ⌘ + R 覆盖安装即可秒续 7 天，所有书籍、文库订阅、划线、对话、速记和阅读统计全部保留。</p>
               </details>
               <details class="faq">
-                <summary data-i18n="faq2q">换手机或重装后怎么恢复我的划线、进度和书签？</summary>
-                <p data-i18n="faq2a">提前在「我的」页导出备份 JSON（或通过电脑浏览器打开 Wi-Fi 传书页一键下载备份）。新设备导入该 JSON 后，即使还没导书，待后续重新导入原书时也会根据文件 SHA-256 自动挂回全部进度与笔记。</p>
+                <summary data-i18n="faq2q">AI 伴读与在线文库会不会上传我的个人隐私？</summary>
+                <p data-i18n="faq2a">不会！EasyLib 不设任何官方后端或遥测。AI 聊天由你的手机直接请求你在「模型配置」中填写的自有 API 服务商（支持 OpenAI / Anthropic / DeepSeek 等），本地书籍、速记与对话全部保存在沙盒。</p>
+              </details>
+              <details class="faq">
+                <summary data-i18n="faq3q">换手机或重装后怎么恢复我的划线、速记、进度和书签？</summary>
+                <p data-i18n="faq3a">提前在「更多 → 我的」页导出备份 JSON v2（或通过电脑浏览器打开 Wi-Fi 传书页一键下载备份）。新设备导入该 JSON 后，即使还没导书，待后续重新导入原书时也会根据文件 SHA-256 自动挂回全部进度与笔记。</p>
               </details>
             </div>
           </div>
@@ -1156,11 +1395,12 @@
       zh: {
         brand: '轻阅 EasyLib',
         navVideo: '产品视频', navFeatures: '核心特性', navShots: '界面预览', navInstall: '快速安装',
-        heroPill: '开源 · 零第三方依赖 · 免费 Apple ID 可直装',
-        heroTitle1: '把安静的阅读，', heroTitle2: '还给你的 iPhone',
-        heroDesc: '轻阅（EasyLib）是一款纯原生 SwiftUI / SwiftData 打造的本地电子书阅读器。支持 EPUB、PDF、TXT 与局域网 Wi-Fi 传书，拥有 7 套护眼底色、类微信读书划线想法与下拉书签、阅读时长统计以及 SHA-256 智能挂回 JSON 备份。',
-        ctaInstall: '免费装到手机', ctaVideo: '观看 42 秒介绍视频', ctaGithub: '查看源码',
-        m1: '外部第三方依赖', m2: '原生解析格式', m3: '护眼阅读底色', m4: '纯本地隐私存储',
+        heroPill: '开源 · 零第三方 Swift 依赖 · 免费 Apple ID 可直装',
+        heroTitle1: '安静阅读与 AI 伴读，', heroTitle2: '尽在你的 iPhone',
+        heroDesc: '轻阅（EasyLib）是一款零外部 Swift 依赖的原生本地阅读与 AI 知识工作台。集 EPUB/PDF/TXT 沉浸阅读、在线文库订阅、三协议多模态 AI 伴读（离线 KaTeX/Mermaid）、语音速记与 8089 端口分块传书于一体，全部数据保留在本机沙盒。',
+        ctaInstall: '免费装到手机', ctaVideo: '观看 48 秒介绍视频', ctaGithub: '查看源码',
+        m1: '外部 Swift 依赖', m2: '自动化单元测试', m3: '护眼阅读底色', m4: '纯本地隐私存储',
+        tabReader: '阅读体验', tabAI: 'AI 伴读', tabQN: '语音速记',
         demoChap: '第八章 上善若水',
         demoP1a: '上善若水。水善利万物而不争，处众人之所恶，故几于道。',
         demoP1b: '居善地，心善渊，与善仁，言善信，政善治，事善能，动善时。夫唯不争，故无尤。',
@@ -1169,44 +1409,60 @@
         demoP3b: '知足者富，强行者有志。不失其所者久，死而不亡者寿。',
         noteTitle: '我的想法：', noteBody: '不争不是消极退让，而是顺势而为、润物无声的长期主义。',
         demoPage: '第 2/3 章 · 本章 1/2 页',
+        aiUserMsg: '推导线性回归最小二乘目标函数，并给出求解流程图。',
+        aiSearchChip: '🔎 ReAct 联网检索完成 · 200k 上下文就绪',
+        aiMathHead: 'ƒ 离线 KaTeX 渲染',
+        aiMermaidHead: 'Mermaid 流程图 · 可全屏缩放',
+        aiSaveBtn: '一键转存至「速记」灵感',
+        aiSaveBtnSaved: '✓ 已转存至「速记」灵感',
+        qnVoiceTitle: '🎙️ 实时语音听写：#读书灵感',
+        qnTag1: '💡 灵感 · #最小二乘法',
+        qnBody1: '最小二乘法的几何意义是将目标向量正交投影到特征空间，适合写入周末的读书笔记。',
+        qnTag2: '☑ 待办任务（点击切换）',
+        qnBody2: '☐ 读完《统计学习方法》第 2 章并导出 Markdown 笔记',
+        qnBody2Done: '☑ 读完《统计学习方法》第 2 章并导出 Markdown 笔记',
+        qnFoot: '支持 #标签 过滤与一键导出 Markdown 文档',
         dockTheme: '7 套底色', dockAction: '交互体验', btnBookmark: '下拉书签', fontSans: '黑体', fontSerif: '宋体', btnNote: '想法气泡',
-        vidEyebrow: 'PRODUCT FILM', vidTitle: '42 秒了解轻阅 EasyLib',
-        vidDesc: '从 7 色护眼排版、下拉书签与 4 色划线，到局域网 Wi-Fi 传书、7 日阅读统计与 JSON 备份挂回。',
+        vidEyebrow: 'PRODUCT FILM', vidTitle: '48 秒全景认识轻阅 EasyLib',
+        vidDesc: '从 7 色护眼阅读、下拉书签与 4 色划线，到在线文库订阅、:8089 分块传书、三协议 AI 伴读（离线公式/Mermaid）与语音速记。',
         vidMeta1: '1080p Full HD · 原创配乐与交互音效', vidDownload: '下载 MP4 视频 ↓',
-        featEyebrow: 'CORE CAPABILITIES', featTitle: '克制、顺手，每一处都为长时间阅读打磨',
-        featDesc: '不堆砌社交和广告，只用 Apple 原生框架把解析、排版、笔记、传书与备份做到扎实可靠。',
-        f1t: 'EPUB / PDF / TXT 原生解析', f1d: '纯 Swift ZIP + Apple Compression 流式解压 EPUB 2/3；PDFKit 原生渲染标注；TXT 智能识别 UTF-8/GB18030/GBK/Big5，64KB 分块容错防乱码，超长章自动细分防排版偏移。',
-        f2t: '4 种无痛导书 & Wi-Fi 传书', f2d: '内置 NWListener HTTP 服务（端口 8089），同一局域网电脑浏览器拖拽即可传书，带实时进度条、取消与重试；同时支持系统文件、AirDrop/微信打开和 Mac 访达共享。',
-        f3t: '7 套护眼底色 & 跨章无缝翻页', f3d: '精选纯净白、象牙纸、羊皮纸、松烟绿、海天青、暖夜灰、深夜黑 7 种底色；支持左右分页（章末继续左滑无缝进入下一章）与上下滚动，字体/字号/行距/边距独立可调。',
-        f4t: '下拉书签、划线想法与 Markdown', f4d: '下拉页面滑出琥珀书签丝带并附触感反馈；选中正文 4 色荧光笔/虚线下划线标注、记录想法并在文末显示「注」角标；全局笔记跨书搜索，一键导出 Markdown。',
-        f5t: '每次阅读时长与 7 日习惯曲线', f5d: '退出阅读或切入后台自动落盘本次阅读时长、所在章节与进度区间；「我的」页清晰展示今日阅读、连续阅读天数（Streak）与近 7 天阅读柱状图。',
-        f6t: 'JSON 备份 & SHA-256 智能挂回', f6d: '所有阅读进度、划线想法、书签与历史记录一键导出为轻量 JSON，支持 Files、隔空投送及电脑浏览器一键下载；换机后先恢复 JSON、后导原书也能按 SHA-256 自动精准挂回。',
+        featEyebrow: 'CORE CAPABILITIES', featTitle: '克制、顺手，打通阅读、伴读与笔记全链路',
+        featDesc: '不堆砌广告与云锁定，只用 Apple 原生框架把解析、订阅、AI 图解、语音速记与备份做扎实。',
+        f1t: 'EPUB / PDF / TXT 原生解析与纠偏', f1d: '纯 Swift ZIP + Apple Compression 解析 EPUB 2/3 并自动规范化 UTF-8/GBK 字符集防乱码；PDFKit 原生渲染标注；TXT 64KB 分块容错防乱码，超长章自动细分与横竖屏精确对齐。',
+        f2t: '在线文库订阅 & SHA-256 联动', f2d: '订阅任意静态 catalog.json 远程 EPUB 文库源，HTTP ETag 增量同步并按年月自动折叠分组；支持筛选未读/已下载/已收藏，一键下载即刻入库并与本地书架哈希去重。',
+        f3t: '三协议 AI 伴读 & 离线公式图表', f3d: '直连 OpenAI Chat Completions / Responses / Anthropic 三协议；内置 KaTeX 离线公式渲染与 Mermaid 全屏缩放；支持图片/PDF/TXT/MD 附件、双模式联网检索、200k 压缩及 ASR/TTS 语音。',
+        f4t: '语音速记、#标签与待办流', f4d: '底部快捷输入条支持实时声波语音听写，即时记录灵感与待办任务；自动提取 #标签 用于顶部快速过滤，支持将 AI 对话回复一键转存速记或导出 Markdown。',
+        f5t: '7 色护眼、下拉书签与 7 日统计', f5d: '7 套护眼纸张底色配黑体/宋体/楷体及跨章无缝左滑；下拉页面添加金色书签且不引发偏移；全局跨书检索全部划线、想法与书签，结合 7 日柱状图与连续打卡记录习惯。',
+        f6t: ':8089 分块传书 & JSON v2 挂回', f6d: '内置 NWListener HTTP 服务（端口 8089）支持大文件分块断点续传、取消重试；一键导出含阅读进度、划线、书签、时长与速记的 JSON v2 备份，换机先恢复再导书也可按 SHA-256 智能挂回。',
         shotEyebrow: 'REAL IOS CAPTURE', shotTitle: '原生 SwiftUI 界面实拍',
         shotDesc: '直接运行于 iPhone 模拟器实机截取，完整适配现代 iOS 视觉质感与全面屏安全区。',
         s1t: '清爽书架与继续阅读', s1d: '顶部「继续阅读」卡片一眼看到当前章节、精确阅读进度与今日已读时长；下方支持格式胶囊筛选、书名/作者实时搜索、置顶与批量管理。',
         s1l1: '网格 / 列表双视图自由切换', s1l2: '自动提取 EPUB/PDF 封面，TXT 生成雅致封面', s1l3: '长篇小说开头精准显示 <0.1% 与章节定位',
-        s2t: '阅读记录、趋势与备份中心', s2d: '每次打开书本都会安静记录本次投入的时间与推进的百分比，让你看见自己持续阅读的复利；下方内置一键导出与恢复 JSON 备份入口。',
+        s2t: '阅读记录、趋势与备份中心', s2d: '每次打开书本都会安静记录本次投入的时间与推进的百分比，让你看见自己持续阅读的复利；下方内置一键导出与恢复 JSON v2 备份入口。',
         s2l1: '今日阅读时长 + 连续阅读天数徽章', s2l2: '近 7 天柱状图 + 单次阅读明细列表', s2l3: '支持文件/AirDrop/Wi-Fi 三渠道备份恢复',
         instEyebrow: 'QUICK START', instTitle: '3 分钟装到自己的 iPhone（免费 Apple ID 可用）',
-        instDesc: '零第三方依赖，不需要付费开发者账号，拉下代码用 Xcode 即可直接运行安装。',
+        instDesc: '零外部 Swift 依赖，不需要付费开发者账号，拉下代码用 Xcode 即可直接运行安装。',
         st1t: '克隆仓库并打开 Xcode 工程', st1d: '仓库自带完整的 EasyLib.xcodeproj，无需执行 pod install 或等待外部依赖拉取。',
         st2t: '选择你的个人 Apple ID 签名', st2d: '在 Targets → EasyLib → Signing & Capabilities 勾选 Automatically manage signing，Team 选自己的免费账号；若 Bundle ID 冲突可改为 com.yourname.easylib。',
-        st3t: '连接 iPhone 按 ⌘ + R 安装', st3d: '首次安装后在手机「设置 → 通用 → VPN 与设备管理」信任开发者证书即可开启阅读。',
+        st3t: '连接 iPhone 按 ⌘ + R 安装', st3d: '首次安装后在手机「设置 → 通用 → VPN 与设备管理」信任开发者证书即可开启阅读与 AI 伴读。',
         copyBtn: '复制命令', copiedBtn: '已复制 ✓',
         faq1q: '免费 Apple ID 签名 7 天到期后怎么办？数据会丢吗？',
-        faq1a: '不会丢！到期后切勿卸载 App，连上 Mac（或同局域网无线调试）在 Xcode 里直接按一次 ⌘ + R 覆盖安装即可秒续 7 天，所有书籍、划线和阅读统计全部保留。',
-        faq2q: '换手机或重装后怎么恢复我的划线、进度和书签？',
-        faq2a: '提前在「我的」页导出备份 JSON（或通过电脑浏览器打开 Wi-Fi 传书页一键下载备份）。新设备导入该 JSON 后，即使还没导书，待后续重新导入原书时也会根据文件 SHA-256 自动挂回全部进度与笔记。',
+        faq1a: '不会丢！到期后切勿卸载 App，连上 Mac（或同局域网无线调试）在 Xcode 里直接按一次 ⌘ + R 覆盖安装即可秒续 7 天，所有书籍、文库订阅、划线、对话、速记和阅读统计全部保留。',
+        faq2q: 'AI 伴读与在线文库会不会上传我的个人隐私？',
+        faq2a: '不会！EasyLib 不设任何官方后端或遥测。AI 聊天由你的手机直接请求你在「模型配置」中填写的自有 API 服务商（支持 OpenAI / Anthropic / DeepSeek 等），本地书籍、速记与对话全部保存在沙盒。',
+        faq3q: '换手机或重装后怎么恢复我的划线、速记、进度和书签？',
+        faq3a: '提前在「更多 → 我的」页导出备份 JSON v2（或通过电脑浏览器打开 Wi-Fi 传书页一键下载备份）。新设备导入该 JSON 后，即使还没导书，待后续重新导入原书时也会根据文件 SHA-256 自动挂回全部进度与笔记。',
         bmAdd: '↑ 松手添加书签', bmRemove: '↑ 松手移除书签'
       },
       en: {
         brand: 'EasyLib · 轻阅',
         navVideo: 'Promo Video', navFeatures: 'Features', navShots: 'Screenshots', navInstall: 'Install',
-        heroPill: 'Open Source · Zero Dependencies · Free Apple ID Ready',
-        heroTitle1: 'Bring Calm Reading', heroTitle2: 'Back to Your iPhone',
-        heroDesc: 'EasyLib is a pure SwiftUI & SwiftData local-first iOS e-book reader. Read EPUB, PDF, and TXT with LAN Wi-Fi transfer, 7 eye-care themes, WeRead-style highlights & pull-down bookmarks, reading analytics, and smart SHA-256 JSON backup.',
-        ctaInstall: 'Install on iPhone', ctaVideo: 'Watch 42s Promo', ctaGithub: 'View on GitHub',
-        m1: 'External Dependencies', m2: 'Native Formats', m3: 'Eye-Care Themes', m4: 'Local & Private',
+        heroPill: 'Open Source · Zero Swift Dependencies · Free Apple ID Ready',
+        heroTitle1: 'Calm Reading, AI Study & Voice Notes,', heroTitle2: 'Right on Your iPhone',
+        heroDesc: 'EasyLib is a zero-Swift-dependency native iOS reading & AI companion workspace. Read EPUB/PDF/TXT, subscribe to remote feeds, chat with 3-protocol multimodal AI (offline KaTeX & Mermaid), capture voice notes, and transfer books via chunked :8089 Wi-Fi — all stored privately on-device.',
+        ctaInstall: 'Install on iPhone', ctaVideo: 'Watch 48s Promo', ctaGithub: 'View on GitHub',
+        m1: 'Swift Dependencies', m2: 'Unit Tests', m3: 'Eye-Care Themes', m4: 'Local & Private',
+        tabReader: 'Reader', tabAI: 'AI Study', tabQN: 'Quick Notes',
         demoChap: 'Chapter 8 · Supreme Goodness',
         demoP1a: 'The highest goodness is like water: it benefits all things without contention.',
         demoP1b: ' It dwells in places that people disdain, and thus comes closest to the Way.',
@@ -1215,42 +1471,60 @@
         demoP3b: ' Mastering others is strength; mastering yourself is true power.',
         noteTitle: 'My Thought: ', noteBody: 'True strength flows effortlessly like water — calm, persistent, and unhurried.',
         demoPage: 'Ch 2/3 · Page 1/2',
+        aiUserMsg: 'Derive the least-squares objective and summarize the steps in a flowchart.',
+        aiSearchChip: '🔎 ReAct Web Search Ready · 200k Context',
+        aiMathHead: 'ƒ Offline KaTeX Render',
+        aiMermaidHead: 'Mermaid Flowchart · Fullscreen Zoom',
+        aiSaveBtn: 'Save Insight to Quick Notes',
+        aiSaveBtnSaved: '✓ Saved to Quick Notes',
+        qnVoiceTitle: '🎙️ Live Dictation: #ReadingIdea',
+        qnTag1: '💡 Idea · #LeastSquares',
+        qnBody1: 'Least squares projects the target vector orthogonally onto the feature subspace — great material for my weekend book review.',
+        qnTag2: '☑ Task (Tap to toggle)',
+        qnBody2: '☐ Finish Ch.2 of Statistical Learning and export Markdown',
+        qnBody2Done: '☑ Finish Ch.2 of Statistical Learning and export Markdown',
+        qnFoot: 'Filter by #tags & export clean Markdown',
         dockTheme: '7 Themes', dockAction: 'Try Live', btnBookmark: 'Pull Bookmark', fontSans: 'Sans', fontSerif: 'Serif', btnNote: 'Thought Note',
-        vidEyebrow: 'PRODUCT FILM', vidTitle: 'Meet EasyLib in 42 Seconds',
-        vidDesc: 'Explore 7 eye-care themes, pull-down bookmark ribbons, 4-color highlights, LAN Wi-Fi transfer, 7-day reading analytics, and JSON backup.',
+        vidEyebrow: 'PRODUCT FILM', vidTitle: 'Meet EasyLib in 48 Seconds',
+        vidDesc: 'From 7 eye-care themes, pull-down bookmarks, and 4-color highlights to online feed subscriptions, :8089 chunked Wi-Fi upload, 3-protocol AI (offline KaTeX/Mermaid), and voice quick notes.',
         vidMeta1: '1080p Full HD · Original Score & UI Foley', vidDownload: 'Download MP4 ↓',
-        featEyebrow: 'CORE CAPABILITIES', featTitle: 'Thoughtfully Crafted for Deep, Distraction-Free Reading',
-        featDesc: 'No ads, no accounts, no cloud lock-in. Built purely on Apple native frameworks for lasting reliability.',
-        f1t: 'Native EPUB / PDF / TXT Engines', f1d: 'Pure Swift ZIP + Apple Compression DEFLATE for EPUB 2/3; native PDFKit rendering & annotations; fault-tolerant chunked UTF-8/GB18030/GBK/Big5 TXT parsing with automatic chapter subdivision.',
-        f2t: '4 Import Channels & Wi-Fi Transfer', f2d: 'Built-in NWListener HTTP server (:8089) lets you drag & drop books from any desktop browser with live progress, cancel, and retry — plus iOS Files, AirDrop/Open-In, and Mac Finder USB.',
-        f3t: '7 Eye-Care Themes & Seamless Paging', f3d: 'Switch effortlessly across Pure White, Ivory, Sepia, Pine Green, Sky Mist, Warm Slate, and Midnight Dark. Supports cross-chapter overscroll pagination and continuous scroll.',
-        f4t: 'Pull-Down Bookmarks, Notes & Markdown', f4d: 'Pull down any page to toggle a golden bookmark ribbon with haptics. Highlight in 4 colors (marker or dashed underline), attach thoughts with inline badges, and export Markdown.',
-        f5t: 'Session Duration & 7-Day Trend', f5d: 'Automatically logs every reading session on close or backgrounding. Track today’s reading time, consecutive streak days, 7-day bar chart, and complete session history.',
-        f6t: 'JSON Backup & Smart SHA-256 Reattach', f6d: 'Export progress, highlights, thoughts, bookmarks, and sessions to a portable JSON file. Even if restored before re-importing books, EasyLib auto-reattaches data by SHA-256 hash.',
+        featEyebrow: 'CORE CAPABILITIES', featTitle: 'Thoughtfully Crafted for Reading, Study & Knowledge Capture',
+        featDesc: 'No ads, no cloud lock-in. Built purely on Apple native frameworks for lasting reliability across reading, feeds, AI, and backups.',
+        f1t: 'Native EPUB / PDF / TXT + Charset Fix', f1d: 'Pure Swift ZIP + Apple Compression for EPUB 2/3 with automatic UTF-8/GBK charset normalization; native PDFKit annotations; fault-tolerant 64 KB chunked TXT parsing and rotation-accurate pagination.',
+        f2t: 'Online Library Feeds & SHA-256 Sync', f2d: 'Subscribe to static catalog.json EPUB feeds with HTTP ETag incremental sync, year-month grouping, download/favorite filters, and automatic SHA-256 matching with your local shelf.',
+        f3t: '3-Protocol AI Companion & Offline Rich Media', f3d: 'Direct OpenAI Chat Completions / Responses / Anthropic support; offline KaTeX formulas & zoomable Mermaid diagrams; image/PDF/TXT/MD attachments, dual-mode web search, 200k compaction, and ASR/TTS voice.',
+        f4t: 'Voice Quick Notes, #Tags & Tasks', f4d: 'Persistent bottom composer with live waveform speech dictation to capture ideas or tasks; auto-extracts #hashtags for filtering, exports AI replies with one tap, and outputs clean Markdown.',
+        f5t: '7 Eye-Care Themes, Bookmarks & 7-Day Stats', f5d: '7 curated paper/night themes with cross-chapter overscroll paging; pull-down golden bookmark ribbons without layout shift; unified cross-book search and 7-day reading streak analytics.',
+        f6t: 'Chunked Wi-Fi (:8089) & JSON v2 Reattach', f6d: 'Built-in NWListener HTTP server (:8089) supports resumable chunked uploads and retries. Export JSON v2 backups (including Quick Notes) and auto-reattach all progress & notes by SHA-256 hash.',
         shotEyebrow: 'REAL IOS CAPTURE', shotTitle: 'Captured Directly from Native SwiftUI',
         shotDesc: 'Real screenshots captured from iPhone Simulator with full edge-to-edge layout and modern iOS polish.',
         s1t: 'Clean Bookshelf & Continue Reading', s1d: 'Resume right where you left off with live chapter progress and today’s reading duration. Filter by format, search instantly, pin favorites, and batch manage.',
         s1l1: 'Instant Grid / List view toggle', s1l2: 'Automatic EPUB/PDF covers + typographic TXT covers', s1l3: 'Accurate <0.1% progress & chapter indicator for long novels',
-        s2t: 'Reading Analytics & Backup Hub', s2d: 'Watch your daily reading habit compound with 7-day charts and per-session logs, paired with one-tap JSON backup and restore.',
+        s2t: 'Reading Analytics & Backup Hub', s2d: 'Watch your daily reading habit compound with 7-day charts and per-session logs, paired with one-tap JSON v2 backup and restore.',
         s2l1: 'Today’s reading duration + streak flame badge', s2l2: '7-day bar chart + chronological session history', s2l3: 'Backup & restore via Files, AirDrop, or Wi-Fi browser',
         instEyebrow: 'QUICK START', instTitle: 'On Your iPhone in 3 Minutes (Free Apple ID)',
-        instDesc: 'Zero third-party packages and no paid developer membership required. Just open in Xcode and press Run.',
-        st1t: 'Clone & Open EasyLib.xcodeproj', st1d: 'The repository includes a ready-to-build Xcode project with zero external dependencies to download.',
+        instDesc: 'Zero third-party Swift packages and no paid developer membership required. Just open in Xcode and press Run.',
+        st1t: 'Clone & Open EasyLib.xcodeproj', st1d: 'The repository includes a ready-to-build Xcode project with zero external Swift dependencies to download.',
         st2t: 'Select Your Personal Team', st2d: 'Open Targets → EasyLib → Signing & Capabilities, enable Automatically manage signing, and pick your free Apple ID. Adjust Bundle ID if needed.',
         st3t: 'Connect iPhone & Press ⌘ + R', st3d: 'On first install, trust your developer profile under iPhone Settings → General → VPN & Device Management.',
         copyBtn: 'Copy Commands', copiedBtn: 'Copied ✓',
         faq1q: 'What happens after the 7-day free Apple ID signing expires?',
         faq1a: 'Your data stays completely safe. Do NOT delete the app — simply reconnect (or stay on the same Wi-Fi) and press ⌘ + R in Xcode to refresh the signature in place.',
-        faq2q: 'How do I migrate reading progress and notes to a new iPhone?',
-        faq2a: 'Export a JSON backup from the Profile tab (or download it from the Wi-Fi transfer web page). Import the JSON on your new phone; EasyLib stages unmatched books and automatically reattaches your progress and notes as you re-import the original files.',
+        faq2q: 'Do AI chats or feed subscriptions upload my private data?',
+        faq2a: 'No. EasyLib has zero backend servers or telemetry. AI chats connect directly from your device to the provider API keys you configure, and all books, notes, and chat logs stay in your local sandbox.',
+        faq3q: 'How do I migrate reading progress, quick notes, and highlights?',
+        faq3a: 'Export a JSON v2 backup from More → Profile (or from the Wi-Fi transfer web page). Import the JSON on your new phone; EasyLib stages unmatched books and automatically reattaches your progress and notes via SHA-256.',
         bmAdd: '↑ Release to Add Bookmark', bmRemove: '↑ Release to Remove Bookmark'
       }
     };
 
     let lang = 'zh';
-    let currentTheme = THEMES[2]; // Sepia default
+    let currentTheme = THEMES[2];
     let bookmarked = false;
     let pullTimer = null;
+    let activePane = 'reader';
+    let aiSaved = false;
+    let qnDone = false;
 
     const screenEl = document.getElementById('demoScreen');
     const themeNameEl = document.getElementById('demoThemeName');
@@ -1260,6 +1534,9 @@
     const activeRibbon = document.getElementById('activeRibbon');
     const bodyEl = document.getElementById('demoBody');
     const notePopover = document.getElementById('notePopover');
+    const readerDock = document.getElementById('readerDock');
+    const aiSaveBtn = document.getElementById('aiSaveBtn');
+    const qnTaskText = document.getElementById('qnTaskText');
 
     function renderSwatches() {
       swatchList.innerHTML = '';
@@ -1276,12 +1553,60 @@
 
     function applyTheme(t) {
       currentTheme = t;
-      screenEl.style.background = t.bg;
-      screenEl.style.color = t.text;
+      if (activePane === 'reader') {
+        screenEl.style.background = t.bg;
+        screenEl.style.color = t.text;
+      }
       bannerEl.style.background = t.banner;
       themeNameEl.textContent = lang === 'zh' ? t.nameZh : t.nameEn;
       renderSwatches();
     }
+
+    function switchPane(name) {
+      activePane = name;
+      document.querySelectorAll('.mode-tab').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.pane === name);
+      });
+      document.querySelectorAll('.pane').forEach(p => {
+        p.classList.toggle('active', p.id === 'pane-' + name);
+      });
+      readerDock.style.opacity = name === 'reader' ? '1' : '0.45';
+      readerDock.style.pointerEvents = name === 'reader' ? 'auto' : 'none';
+      if (name === 'reader') {
+        screenEl.style.background = currentTheme.bg;
+        screenEl.style.color = currentTheme.text;
+      } else if (name === 'ai') {
+        screenEl.style.background = '#F4F6FA';
+        screenEl.style.color = '#1D2129';
+      } else {
+        screenEl.style.background = '#FAF8F3';
+        screenEl.style.color = '#1D2129';
+      }
+    }
+
+    document.querySelectorAll('.mode-tab').forEach(btn => {
+      btn.addEventListener('click', () => switchPane(btn.dataset.pane));
+    });
+
+    document.querySelectorAll('.ai-proto-pill').forEach(pill => {
+      pill.addEventListener('click', () => {
+        document.querySelectorAll('.ai-proto-pill').forEach(p => p.classList.remove('active'));
+        pill.classList.add('active');
+      });
+    });
+
+    aiSaveBtn.addEventListener('click', () => {
+      aiSaved = !aiSaved;
+      aiSaveBtn.classList.toggle('saved', aiSaved);
+      aiSaveBtn.textContent = aiSaved ? I18N[lang].aiSaveBtnSaved : I18N[lang].aiSaveBtn;
+    });
+
+    document.getElementById('qnTaskCard').addEventListener('click', () => {
+      qnDone = !qnDone;
+      qnTaskText.style.textDecoration = qnDone ? 'line-through' : 'none';
+      qnTaskText.style.color = qnDone ? '#86909C' : '#1D2129';
+      qnTaskText.textContent = qnDone ? I18N[lang].qnBody2Done : I18N[lang].qnBody2;
+    });
 
     function applyLang() {
       document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
@@ -1289,6 +1614,8 @@
         const key = el.getAttribute('data-i18n');
         if (I18N[lang][key]) el.textContent = I18N[lang][key];
       });
+      aiSaveBtn.textContent = aiSaved ? I18N[lang].aiSaveBtnSaved : I18N[lang].aiSaveBtn;
+      qnTaskText.textContent = qnDone ? I18N[lang].qnBody2Done : I18N[lang].qnBody2;
       themeNameEl.textContent = lang === 'zh' ? currentTheme.nameZh : currentTheme.nameEn;
       renderSwatches();
     }

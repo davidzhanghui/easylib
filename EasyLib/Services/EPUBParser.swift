@@ -38,6 +38,7 @@ enum EPUBParser {
     static func parse(epubURL: URL, extractDirectory: URL) throws -> EPUBBookData {
         let fm = FileManager.default
         let markerURL = extractDirectory.appendingPathComponent(".easylib_extracted")
+        let charsetMarkerURL = extractDirectory.appendingPathComponent(".easylib_charset_v1")
 
         if !fm.fileExists(atPath: markerURL.path) {
             if fm.fileExists(atPath: extractDirectory.path) {
@@ -45,6 +46,13 @@ enum EPUBParser {
             }
             try ZipArchive.extract(from: epubURL, to: extractDirectory)
             try Data("ok".utf8).write(to: markerURL)
+        }
+
+        // Normalize HTML/XHTML files lacking an explicit UTF-8 meta charset (including
+        // already-extracted legacy books) so WKWebView.loadFileURL never falls back to GB18030.
+        if !fm.fileExists(atPath: charsetMarkerURL.path) {
+            normalizeExtractedHTMLCharsets(in: extractDirectory)
+            try? Data("v1".utf8).write(to: charsetMarkerURL)
         }
 
         let opfURL = try locateOPF(in: extractDirectory)
@@ -127,6 +135,117 @@ enum EPUBParser {
             toc: tocItems,
             coverImageData: coverData
         )
+    }
+
+    // MARK: - HTML Charset Normalization
+
+    private static let headOpenTagRegex = try! NSRegularExpression(
+        pattern: #"<head(?:\s[^>]*)?>"#,
+        options: [.caseInsensitive]
+    )
+    private static let htmlOpenTagRegex = try! NSRegularExpression(
+        pattern: #"<html(?:\s[^>]*)?>"#,
+        options: [.caseInsensitive]
+    )
+    private static let metaUTF8CharsetRegex = try! NSRegularExpression(
+        pattern: #"<meta\b[^>]*charset\s*=\s*["']?\s*utf-8\b"#,
+        options: [.caseInsensitive]
+    )
+    private static let anyCharsetValueRegex = try! NSRegularExpression(
+        pattern: #"(charset\s*=\s*["']?)[a-z0-9_\-]+"#,
+        options: [.caseInsensitive]
+    )
+    private static let xmlEncodingValueRegex = try! NSRegularExpression(
+        pattern: #"(<\?xml[^>]*encoding\s*=\s*["'])[a-z0-9_\-]+"#,
+        options: [.caseInsensitive]
+    )
+
+    static func normalizeExtractedHTMLCharsets(in rootDir: URL) {
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(
+            at: rootDir,
+            includingPropertiesForKeys: [.isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+
+        let targetExtensions: Set<String> = ["html", "htm", "xhtml"]
+        for case let fileURL as URL in enumerator {
+            guard targetExtensions.contains(fileURL.pathExtension.lowercased()),
+                  let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey]),
+                  values.isRegularFile == true else {
+                continue
+            }
+            guard let rawData = try? Data(contentsOf: fileURL),
+                  let normalized = normalizeHTMLDataToUTF8(rawData) else {
+                continue
+            }
+            try? normalized.write(to: fileURL, options: .atomic)
+        }
+    }
+
+    /// Ensures an EPUB HTML/XHTML document is UTF-8 encoded and carries an explicit `<meta charset="utf-8" />`.
+    /// Returns `nil` when the file is already valid UTF-8 with an explicit UTF-8 meta charset.
+    static func normalizeHTMLDataToUTF8(_ data: Data) -> Data? {
+        guard !data.isEmpty else { return nil }
+
+        let hasUTF8BOM = data.starts(with: [0xEF, 0xBB, 0xBF])
+        let wasOriginallyUTF8: Bool
+        var html: String
+
+        if hasUTF8BOM, let decoded = String(data: data.dropFirst(3), encoding: .utf8) {
+            wasOriginallyUTF8 = true
+            html = decoded
+        } else if !data.starts(with: [0xFF, 0xFE]),
+                  !data.starts(with: [0xFE, 0xFF]),
+                  let decoded = String(data: data, encoding: .utf8) {
+            wasOriginallyUTF8 = true
+            html = decoded
+        } else {
+            wasOriginallyUTF8 = false
+            html = TXTParser.decodeText(from: data)
+        }
+
+        let scanLength = min(html.utf16.count, 2048)
+        let scanRange = NSRange(location: 0, length: scanLength)
+
+        if !wasOriginallyUTF8 {
+            html = anyCharsetValueRegex.stringByReplacingMatches(
+                in: html,
+                options: [],
+                range: scanRange,
+                withTemplate: "$1utf-8"
+            )
+            let updatedRange = NSRange(location: 0, length: min(html.utf16.count, 2048))
+            html = xmlEncodingValueRegex.stringByReplacingMatches(
+                in: html,
+                options: [],
+                range: updatedRange,
+                withTemplate: "$1UTF-8"
+            )
+        }
+
+        let headCheckRange = NSRange(location: 0, length: min(html.utf16.count, 2048))
+        let hasMetaUTF8 = metaUTF8CharsetRegex.firstMatch(in: html, options: [], range: headCheckRange) != nil
+
+        if wasOriginallyUTF8 && hasMetaUTF8 {
+            return nil
+        }
+
+        if !hasMetaUTF8 {
+            let nsHTML = html as NSString
+            let searchRange = NSRange(location: 0, length: min(nsHTML.length, 4096))
+            if let headMatch = headOpenTagRegex.firstMatch(in: html, options: [], range: searchRange) {
+                let insertPos = headMatch.range.location + headMatch.range.length
+                html = nsHTML.substring(to: insertPos) + "\n<meta charset=\"utf-8\" />" + nsHTML.substring(from: insertPos)
+            } else if let htmlMatch = htmlOpenTagRegex.firstMatch(in: html, options: [], range: searchRange) {
+                let insertPos = htmlMatch.range.location + htmlMatch.range.length
+                html = nsHTML.substring(to: insertPos) + "\n<head><meta charset=\"utf-8\" /></head>" + nsHTML.substring(from: insertPos)
+            } else {
+                html = "<meta charset=\"utf-8\" />\n" + html
+            }
+        }
+
+        return Data(html.utf8)
     }
 
     private static func locateOPF(in rootDir: URL) throws -> URL {

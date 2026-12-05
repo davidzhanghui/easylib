@@ -12,6 +12,11 @@ struct ReaderTOCSheet: View {
     let book: Book
     let tocItems: [TOCItem]
     let currentChapterIndex: Int
+    var currentChapterProgress: Double = 0
+    var currentPageInChapter: Int = 1
+    var totalPagesInChapter: Int = 1
+    var isPaginated: Bool = true
+    var isArticleMode: Bool = false
     @State var selectedTab: ReaderPanelTab
 
     let onSelectTOC: (TOCItem) -> Void
@@ -19,10 +24,16 @@ struct ReaderTOCSheet: View {
     let onDeleteHighlight: (Highlight) -> Void
     let onSelectBookmark: (Bookmark) -> Void
     let onDeleteBookmark: (Bookmark) -> Void
+    var onDeleteBookmarks: (([Bookmark]) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var tocSearchText = ""
     @State private var isReversedOrder = false
+    @State private var bookmarkSearchText = ""
+    @State private var sortBookmarksByChapter = false
+    @State private var isManagingBookmarks = false
+    @State private var selectedBookmarkIDs: Set<UUID> = []
+    @State private var showClearAllBookmarksAlert = false
 
     private var displayedTOCItems: [TOCItem] {
         let base = tocSearchText.isEmpty
@@ -41,30 +52,78 @@ struct ReaderTOCSheet: View {
     }
 
     private var sortedBookmarks: [Bookmark] {
-        book.bookmarks.sorted { $0.createdAt > $1.createdAt }
+        let filtered: [Bookmark]
+        if bookmarkSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            filtered = book.bookmarks
+        } else {
+            let q = bookmarkSearchText.lowercased()
+            filtered = book.bookmarks.filter {
+                $0.chapterTitle.lowercased().contains(q)
+                    || $0.excerpt.lowercased().contains(q)
+            }
+        }
+        if sortBookmarksByChapter {
+            return filtered.sorted { lhs, rhs in
+                if lhs.chapterIndex != rhs.chapterIndex {
+                    return lhs.chapterIndex < rhs.chapterIndex
+                }
+                if abs(lhs.chapterProgress - rhs.chapterProgress) > 0.0001 {
+                    return lhs.chapterProgress < rhs.chapterProgress
+                }
+                return lhs.createdAt < rhs.createdAt
+            }
+        }
+        return filtered.sorted { $0.createdAt > $1.createdAt }
+    }
+
+    private func isBookmarkAtCurrentSpot(_ bm: Bookmark) -> Bool {
+        ReaderPaginationHelper.bookmarkMatchesCurrentSpot(
+            bookmarkChapterIndex: bm.chapterIndex,
+            bookmarkProgress: bm.chapterProgress,
+            currentChapterIndex: currentChapterIndex,
+            currentChapterProgress: currentChapterProgress,
+            currentPageInChapter: currentPageInChapter,
+            totalPagesInChapter: totalPagesInChapter,
+            isPDF: book.format == .pdf,
+            isPaginated: isPaginated
+        )
+    }
+
+    private func deleteBookmarkBatch(_ items: [Bookmark]) {
+        if let onDeleteBookmarks {
+            onDeleteBookmarks(items)
+        } else {
+            for item in items {
+                onDeleteBookmark(item)
+            }
+        }
     }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("面板", selection: $selectedTab) {
-                    ForEach(ReaderPanelTab.allCases) { tab in
-                        Text(tabTitle(tab)).tag(tab)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-
-                Divider()
-
-                switch selectedTab {
-                case .toc:
+                if isArticleMode {
                     tocListView
-                case .notes:
-                    notesListView
-                case .bookmarks:
-                    bookmarksListView
+                } else {
+                    Picker("面板", selection: $selectedTab) {
+                        ForEach(ReaderPanelTab.allCases) { tab in
+                            Text(tabTitle(tab)).tag(tab)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+
+                    Divider()
+
+                    switch selectedTab {
+                    case .toc:
+                        tocListView
+                    case .notes:
+                        notesListView
+                    case .bookmarks:
+                        bookmarksListView
+                    }
                 }
             }
             .navigationTitle(book.title)
@@ -249,55 +308,207 @@ struct ReaderTOCSheet: View {
 
     private var bookmarksListView: some View {
         Group {
-            if sortedBookmarks.isEmpty {
+            if book.bookmarks.isEmpty {
                 ContentUnavailableView(
                     "还没有添加书签",
                     systemImage: "bookmark",
                     description: Text("在阅读页向下拉动即可快速添加或删除书签，也可以点右上角书签按钮")
                 )
             } else {
-                List {
-                    ForEach(sortedBookmarks) { bookmark in
-                        Button {
-                            onSelectBookmark(bookmark)
-                            dismiss()
-                        } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(bookmark.chapterTitle)
-                                        .font(.subheadline.weight(.medium))
-                                        .foregroundStyle(.primary)
-                                        .lineLimit(1)
-                                    Spacer()
-                                    Text(bookmark.progressText)
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(Color("AccentColor"))
-                                }
-
-                                if !bookmark.excerpt.isEmpty {
-                                    Text(bookmark.excerpt)
-                                        .font(.footnote)
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            TextField("搜索章节或书签摘录...", text: $bookmarkSearchText)
+                                .font(.subheadline)
+                                .textInputAutocapitalization(.never)
+                            if !bookmarkSearchText.isEmpty {
+                                Button {
+                                    bookmarkSearchText = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.caption)
                                         .foregroundStyle(.secondary)
-                                        .lineLimit(2)
                                 }
-
-                                Text(bookmark.createdAt, format: .dateTime.year().month().day().hour().minute())
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
                             }
-                            .padding(.vertical, 4)
                         }
-                        .buttonStyle(.plain)
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) {
-                                onDeleteBookmark(bookmark)
-                            } label: {
-                                Label("删除", systemImage: "trash")
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                sortBookmarksByChapter.toggle()
                             }
+                        } label: {
+                            Image(systemName: sortBookmarksByChapter ? "list.number" : "clock")
+                                .font(.subheadline)
+                                .foregroundStyle(sortBookmarksByChapter ? Color("AccentColor") : .secondary)
+                                .frame(width: 34, height: 34)
+                                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                        }
+                        .accessibilityLabel(sortBookmarksByChapter ? "按时间排序" : "按章节顺序排序")
+
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                isManagingBookmarks.toggle()
+                                if !isManagingBookmarks {
+                                    selectedBookmarkIDs.removeAll()
+                                }
+                            }
+                        } label: {
+                            Text(isManagingBookmarks ? "完成" : "管理")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(isManagingBookmarks ? .white : Color("AccentColor"))
+                                .padding(.horizontal, 10)
+                                .frame(height: 34)
+                                .background(
+                                    isManagingBookmarks ? Color("AccentColor") : Color("AccentColor").opacity(0.12),
+                                    in: RoundedRectangle(cornerRadius: 10)
+                                )
                         }
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+
+                    Divider()
+
+                    if sortedBookmarks.isEmpty {
+                        ContentUnavailableView.search(text: bookmarkSearchText)
+                    } else {
+                        List {
+                            ForEach(sortedBookmarks) { bookmark in
+                                let isSelected = selectedBookmarkIDs.contains(bookmark.id)
+                                let isCurrentSpot = isBookmarkAtCurrentSpot(bookmark)
+                                Button {
+                                    if isManagingBookmarks {
+                                        if isSelected {
+                                            selectedBookmarkIDs.remove(bookmark.id)
+                                        } else {
+                                            selectedBookmarkIDs.insert(bookmark.id)
+                                        }
+                                    } else {
+                                        onSelectBookmark(bookmark)
+                                        dismiss()
+                                    }
+                                } label: {
+                                    HStack(alignment: .top, spacing: 10) {
+                                        if isManagingBookmarks {
+                                            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                                                .font(.title3)
+                                                .foregroundStyle(isSelected ? Color("AccentColor") : .secondary)
+                                                .padding(.top, 2)
+                                        } else {
+                                            Image(systemName: "bookmark.fill")
+                                                .font(.caption)
+                                                .foregroundStyle(Color(red: 0.72, green: 0.49, blue: 0.21))
+                                                .padding(.top, 3)
+                                        }
+
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            HStack(spacing: 6) {
+                                                Text(bookmark.chapterTitle)
+                                                    .font(.subheadline.weight(.medium))
+                                                    .foregroundStyle(.primary)
+                                                    .lineLimit(1)
+                                                if isCurrentSpot {
+                                                    Text("当前页")
+                                                        .font(.caption2.weight(.semibold))
+                                                        .foregroundStyle(Color("AccentColor"))
+                                                        .padding(.horizontal, 6)
+                                                        .padding(.vertical, 1.5)
+                                                        .background(Color("AccentColor").opacity(0.12), in: Capsule())
+                                                }
+                                                Spacer()
+                                                Text(bookmark.progressText)
+                                                    .font(.caption.weight(.medium).monospacedDigit())
+                                                    .foregroundStyle(Color("AccentColor"))
+                                            }
+
+                                            if !bookmark.excerpt.isEmpty {
+                                                Text(bookmark.excerpt)
+                                                    .font(.footnote)
+                                                    .foregroundStyle(.secondary)
+                                                    .lineLimit(2)
+                                            }
+
+                                            Text(bookmark.createdAt, format: .dateTime.year().month().day().hour().minute())
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                    }
+                                    .padding(.vertical, 4)
+                                }
+                                .buttonStyle(.plain)
+                                .swipeActions(edge: .trailing) {
+                                    if !isManagingBookmarks {
+                                        Button(role: .destructive) {
+                                            onDeleteBookmark(bookmark)
+                                        } label: {
+                                            Label("删除", systemImage: "trash")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        .listStyle(.plain)
+                    }
+
+                    if isManagingBookmarks {
+                        Divider()
+                        HStack(spacing: 12) {
+                            Button {
+                                if selectedBookmarkIDs.count == sortedBookmarks.count {
+                                    selectedBookmarkIDs.removeAll()
+                                } else {
+                                    selectedBookmarkIDs = Set(sortedBookmarks.map(\.id))
+                                }
+                            } label: {
+                                Text(selectedBookmarkIDs.count == sortedBookmarks.count ? "取消全选" : "全选")
+                                    .font(.subheadline)
+                            }
+
+                            Spacer()
+
+                            Button(role: .destructive) {
+                                showClearAllBookmarksAlert = true
+                            } label: {
+                                Text("清空本书")
+                                    .font(.subheadline)
+                            }
+
+                            Button(role: .destructive) {
+                                let targets = book.bookmarks.filter { selectedBookmarkIDs.contains($0.id) }
+                                deleteBookmarkBatch(targets)
+                                selectedBookmarkIDs.removeAll()
+                                if book.bookmarks.isEmpty {
+                                    isManagingBookmarks = false
+                                }
+                            } label: {
+                                Text("删除所选 (\(selectedBookmarkIDs.count))")
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                            .disabled(selectedBookmarkIDs.isEmpty)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .background(.bar)
+                    }
                 }
-                .listStyle(.plain)
+                .confirmationDialog(
+                    "清空《\(book.title)》的全部 \(book.bookmarks.count) 个书签？",
+                    isPresented: $showClearAllBookmarksAlert,
+                    titleVisibility: .visible
+                ) {
+                    Button("清空全部书签", role: .destructive) {
+                        deleteBookmarkBatch(Array(book.bookmarks))
+                        selectedBookmarkIDs.removeAll()
+                        isManagingBookmarks = false
+                    }
+                    Button("取消", role: .cancel) {}
+                }
             }
         }
     }

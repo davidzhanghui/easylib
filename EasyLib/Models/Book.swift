@@ -20,6 +20,8 @@ final class Book {
     var currentChapterProgress: Double
     var totalChapters: Int
     var readingSeconds: Int
+    var sourceFeedURL: String?
+    var sourceArticleID: String?
 
     @Relationship(deleteRule: .cascade, inverse: \Highlight.book)
     var highlights: [Highlight] = []
@@ -44,7 +46,9 @@ final class Book {
         currentChapterIndex: Int = 0,
         currentChapterProgress: Double = 0,
         totalChapters: Int = 1,
-        readingSeconds: Int = 0
+        readingSeconds: Int = 0,
+        sourceFeedURL: String? = nil,
+        sourceArticleID: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -63,10 +67,22 @@ final class Book {
         self.currentChapterProgress = currentChapterProgress
         self.totalChapters = max(totalChapters, 1)
         self.readingSeconds = readingSeconds
+        self.sourceFeedURL = sourceFeedURL
+        self.sourceArticleID = sourceArticleID
     }
 
     var format: BookFormat {
         BookFormat(rawValue: formatRaw) ?? .txt
+    }
+
+    var isLibraryArticle: Bool {
+        if let sourceArticleID, !sourceArticleID.isEmpty {
+            return true
+        }
+        if let sourceFeedURL, !sourceFeedURL.isEmpty {
+            return true
+        }
+        return false
     }
 
     var fileURL: URL {

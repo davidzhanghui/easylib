@@ -20,17 +20,35 @@ struct MainTabView: View {
                     }
                     .tag(0)
 
+                OnlineLibraryView(toastMessage: $toastMessage)
+                    .tabItem {
+                        Label("文库", systemImage: "magazine")
+                    }
+                    .tag(1)
+
+                AgentChatView(toastMessage: $toastMessage)
+                    .tabItem {
+                        Label("聊天", systemImage: "sparkles")
+                    }
+                    .tag(2)
+
+                QuickNotesView(toastMessage: $toastMessage)
+                    .tabItem {
+                        Label("速记", systemImage: "square.and.pencil")
+                    }
+                    .tag(3)
+
                 AllNotesView()
                     .tabItem {
                         Label("笔记", systemImage: "quote.bubble")
                     }
-                    .tag(1)
+                    .tag(4)
 
                 ProfileSettingsView(toastMessage: $toastMessage)
                     .tabItem {
                         Label("我的", systemImage: "person.crop.circle")
                     }
-                    .tag(2)
+                    .tag(5)
             }
             .tint(Color("AccentColor"))
 
@@ -67,7 +85,7 @@ struct MainTabView: View {
         if url.pathExtension.lowercased() == "json" {
             do {
                 let summary = try BackupService.restoreBackup(from: url, modelContext: modelContext)
-                selectedTab = 2
+                selectedTab = 5
                 showToast(summary.summaryText)
             } catch {
                 showToast("恢复备份失败：\(error.localizedDescription)")
@@ -109,10 +127,23 @@ struct ProfileSettingsView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(ReaderSettings.self) private var settings
 
-    @Query private var books: [Book]
-    @Query private var highlights: [Highlight]
-    @Query private var bookmarks: [Bookmark]
+    @Query private var rawBooks: [Book]
+    @Query private var rawHighlights: [Highlight]
+    @Query private var rawBookmarks: [Bookmark]
+    @Query private var quickNotes: [QuickNote]
     @Query(sort: \ReadingSession.startedAt, order: .reverse) private var sessions: [ReadingSession]
+
+    private var books: [Book] {
+        rawBooks.filter { !$0.isLibraryArticle }
+    }
+
+    private var highlights: [Highlight] {
+        rawHighlights.filter { !($0.book?.isLibraryArticle ?? false) }
+    }
+
+    private var bookmarks: [Bookmark] {
+        rawBookmarks.filter { !($0.book?.isLibraryArticle ?? false) }
+    }
 
     @State private var showWiFiSheet = false
 
@@ -246,9 +277,9 @@ struct ProfileSettingsView: View {
                         }
                     }
                 } header: {
-                    Text("阅读数据备份与恢复")
+                    Text("数据备份与恢复")
                 } footer: {
-                    Text("仅备份阅读进度、划线想法、书签与每次阅读时长（几十 KB，不含原书）。也可在电脑打开「Wi-Fi 传书」页面直接下载或拖入 .json 备份文件恢复。")
+                    Text("备份阅读进度、划线想法、书签、每次阅读时长与速记（几十 KB，不含原书）。也可在电脑打开「Wi-Fi 传书」页面直接下载或拖入 .json 备份文件恢复。")
                 }
 
                 Section("导入与同步") {
@@ -296,10 +327,21 @@ struct ProfileSettingsView: View {
                 }
 
                 Section("存储与维护") {
+                    NavigationLink {
+                        AllBookmarksManagementView()
+                    } label: {
+                        HStack {
+                            Label("书签管理", systemImage: "bookmark")
+                            Spacer()
+                            Text("\(bookmarks.count) 个")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
                     HStack {
-                        Text("已保存书签")
+                        Text("已保存速记")
                         Spacer()
-                        Text("\(bookmarks.count) 个")
+                        Text("\(quickNotes.count) 条")
                             .foregroundStyle(.secondary)
                     }
 

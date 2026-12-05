@@ -14,7 +14,9 @@ struct EasyLibApp: App {
             Book.self,
             Highlight.self,
             Bookmark.self,
-            ReadingSession.self
+            ReadingSession.self,
+            QuickNote.self,
+            LibraryFeed.self
         ])
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
         do {

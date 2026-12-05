@@ -14,6 +14,20 @@ struct EasyLibBackup: Codable {
     let exportedAt: Date
     let books: [BookBackupRecord]
     let readingSessions: [ReadingSessionBackupRecord]
+    let quickNotes: [QuickNoteBackupRecord]?
+}
+
+struct QuickNoteBackupRecord: Codable {
+    let id: UUID
+    let content: String
+    let kindRaw: String
+    let isCompleted: Bool
+    let completedAt: Date?
+    let isPinned: Bool
+    let tagsRaw: String
+    let inputMethodRaw: String
+    let createdAt: Date
+    let updatedAt: Date
 }
 
 struct BookBackupRecord: Codable {
@@ -76,6 +90,7 @@ struct BackupRestoreSummary {
     let restoredHighlightsCount: Int
     let restoredBookmarksCount: Int
     let restoredSessionsCount: Int
+    let restoredQuickNotesCount: Int
 
     var summaryText: String {
         var parts: [String] = []
@@ -90,6 +105,9 @@ struct BackupRestoreSummary {
         }
         if restoredSessionsCount > 0 {
             parts.append("\(restoredSessionsCount) 次阅读记录")
+        }
+        if restoredQuickNotesCount > 0 {
+            parts.append("\(restoredQuickNotesCount) 条速记")
         }
 
         var message = parts.isEmpty ? "备份数据已是最新，无需重复恢复" : "已" + parts.joined(separator: "、")
@@ -169,6 +187,7 @@ enum BackupService {
     static func exportBackupData(modelContext: ModelContext) throws -> Data {
         let books = try modelContext.fetch(FetchDescriptor<Book>(sortBy: [SortDescriptor(\.addedAt)]))
         let sessions = try modelContext.fetch(FetchDescriptor<ReadingSession>(sortBy: [SortDescriptor(\.startedAt)]))
+        let quickNotes = try modelContext.fetch(FetchDescriptor<QuickNote>(sortBy: [SortDescriptor(\.createdAt)]))
 
         let bookRecords: [BookBackupRecord] = books.map { book in
             BookBackupRecord(
@@ -228,12 +247,28 @@ enum BackupService {
             )
         }
 
+        let quickNoteRecords: [QuickNoteBackupRecord] = quickNotes.map { qn in
+            QuickNoteBackupRecord(
+                id: qn.id,
+                content: qn.content,
+                kindRaw: qn.kindRaw,
+                isCompleted: qn.isCompleted,
+                completedAt: qn.completedAt,
+                isPinned: qn.isPinned,
+                tagsRaw: qn.tagsRaw,
+                inputMethodRaw: qn.inputMethodRaw,
+                createdAt: qn.createdAt,
+                updatedAt: qn.updatedAt
+            )
+        }
+
         let backup = EasyLibBackup(
             schemaVersion: EasyLibBackup.currentSchemaVersion,
             appName: EasyLibBackup.expectedAppName,
             exportedAt: Date(),
             books: bookRecords,
-            readingSessions: sessionRecords
+            readingSessions: sessionRecords,
+            quickNotes: quickNoteRecords
         )
 
         let encoder = JSONEncoder()
@@ -343,6 +378,35 @@ enum BackupService {
             restoredSessions += 1
         }
 
+        // Merge quick notes (backward-compatible with older backups without quickNotes)
+        let existingQuickNotes = try modelContext.fetch(FetchDescriptor<QuickNote>())
+        let existingQuickNoteIDs = Set(existingQuickNotes.map(\.id))
+        var restoredQuickNotes = 0
+
+        for qnRec in backup.quickNotes ?? [] {
+            if existingQuickNoteIDs.contains(qnRec.id) { continue }
+            let nearDuplicate = existingQuickNotes.contains { existing in
+                existing.content == qnRec.content
+                    && abs(existing.createdAt.timeIntervalSince(qnRec.createdAt)) < 2
+            }
+            if nearDuplicate { continue }
+
+            let model = QuickNote(
+                id: qnRec.id,
+                content: qnRec.content,
+                kind: QuickNoteKind(rawValue: qnRec.kindRaw) ?? .idea,
+                isCompleted: qnRec.isCompleted,
+                completedAt: qnRec.completedAt,
+                isPinned: qnRec.isPinned,
+                tags: QuickNote.parseTags(from: qnRec.tagsRaw),
+                inputMethod: QuickNoteInputMethod(rawValue: qnRec.inputMethodRaw) ?? .text,
+                createdAt: qnRec.createdAt,
+                updatedAt: qnRec.updatedAt
+            )
+            modelContext.insert(model)
+            restoredQuickNotes += 1
+        }
+
         try modelContext.save()
 
         return BackupRestoreSummary(
@@ -350,7 +414,8 @@ enum BackupService {
             pendingBooksCount: pendingBooks,
             restoredHighlightsCount: totalRestoredHighlights,
             restoredBookmarksCount: totalRestoredBookmarks,
-            restoredSessionsCount: restoredSessions
+            restoredSessionsCount: restoredSessions,
+            restoredQuickNotesCount: restoredQuickNotes
         )
     }
 

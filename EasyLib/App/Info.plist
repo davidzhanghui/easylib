@@ -28,6 +28,15 @@
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>用于开启局域网 Wi-Fi 传书服务，方便从电脑浏览器向手机导入电子书。</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+	</dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>用于通过语音快速记录日常灵感与个人任务，录音仅用于实时转写为文字，不会上传至第三方服务器。</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>用于将你的语音实时转写为速记文字，方便随时记录灵感与个人任务。</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_http._tcp</string>

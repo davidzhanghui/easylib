@@ -6,6 +6,23 @@ import UIKit
 
 struct ReaderContainerView: View {
     let book: Book
+    var initialChapterIndex: Int? = nil
+    var initialChapterProgress: Double? = nil
+    var preserveReadingProgress: Bool = false
+    var isArticleMode: Bool = false
+    var sourceFeed: LibraryFeed? = nil
+
+    private let favoritesStore = LibraryFavoritesStore.shared
+
+    private var isArticleReader: Bool {
+        isArticleMode || book.isLibraryArticle
+    }
+
+    private struct SavedReadingSpot {
+        let chapterIndex: Int
+        let chapterProgress: Double
+        let overallProgress: Double
+    }
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
@@ -45,6 +62,13 @@ struct ReaderContainerView: View {
     // Pull-down bookmark gesture state (WeRead style)
     @State private var pullBookmarkOffset: CGFloat = 0
     private let pullTriggerThreshold: CGFloat = 64
+
+    // Bookmark preview state (keeps original reading progress untouched when viewing a bookmark)
+    @State private var savedReadingSpot: SavedReadingSpot?
+
+    private var isBookmarkPreviewMode: Bool {
+        savedReadingSpot != nil
+    }
 
     // Selection & Highlights
     @State private var pendingSelection: PendingTextSelection?
@@ -95,17 +119,29 @@ struct ReaderContainerView: View {
         }
     }
 
-    private var activeBookmarkAtCurrentSpot: Bookmark? {
-        book.bookmarks.first { bm in
-            guard bm.chapterIndex == currentChapterIndex else { return false }
-            if book.format == .pdf { return true }
-            return abs(bm.chapterProgress - currentChapterProgress) < 0.08
+    private var matchingBookmarksAtCurrentSpot: [Bookmark] {
+        book.bookmarks.filter { bm in
+            ReaderPaginationHelper.bookmarkMatchesCurrentSpot(
+                bookmarkChapterIndex: bm.chapterIndex,
+                bookmarkProgress: bm.chapterProgress,
+                currentChapterIndex: currentChapterIndex,
+                currentChapterProgress: currentChapterProgress,
+                currentPageInChapter: currentPageInChapter,
+                totalPagesInChapter: totalPagesInChapter,
+                isPDF: book.format == .pdf,
+                isPaginated: settings.pageTurnMode == .paginated
+            )
         }
     }
 
-    private var currentChapterHighlightsPayload: [HighlightRenderPayload] {
-        book.highlights
-            .filter { $0.chapterIndex == currentChapterIndex }
+    private var activeBookmarkAtCurrentSpot: Bookmark? {
+        matchingBookmarksAtCurrentSpot.first
+    }
+
+    private func highlightsPayload(forChapter chapterIdx: Int) -> [HighlightRenderPayload] {
+        guard !isArticleReader, chapterIdx >= 0 && chapterIdx < totalUnits else { return [] }
+        return book.highlights
+            .filter { $0.chapterIndex == chapterIdx }
             .map { hl in
                 HighlightRenderPayload(
                     id: hl.id.uuidString,
@@ -118,6 +154,24 @@ struct ReaderContainerView: View {
                     hasNote: hl.hasNote
                 )
             }
+    }
+
+    private var currentChapterHighlightsPayload: [HighlightRenderPayload] {
+        highlightsPayload(forChapter: currentChapterIndex)
+    }
+
+    private func epubSource(at index: Int, in epub: EPUBBookData) -> ReflowableContentSource? {
+        guard epub.spine.indices.contains(index) else { return nil }
+        return .epubFile(fileURL: epub.spine[index].fileURL, readAccessURL: epub.rootDirectory)
+    }
+
+    private func txtSource(at index: Int, in txt: TXTBookData) -> ReflowableContentSource? {
+        guard txt.chapters.indices.contains(index) else { return nil }
+        let chapter = txt.chapters[index]
+        return .htmlString(
+            html: TXTParser.renderChapterHTML(chapter),
+            identifier: "\(book.id.uuidString)-ch-\(chapter.index)"
+        )
     }
 
     private var allPDFHighlightsPayload: [PDFHighlightPayload] {
@@ -165,7 +219,7 @@ struct ReaderContainerView: View {
                 }
             } else {
                 // Pull-down bookmark header revealed behind the pulled page (WeRead style, Screenshot 1)
-                if pullBookmarkOffset > 1 {
+                if !isArticleReader && pullBookmarkOffset > 1 {
                     PullBookmarkBanner(
                         offset: pullBookmarkOffset,
                         threshold: pullTriggerThreshold,
@@ -182,11 +236,11 @@ struct ReaderContainerView: View {
 
                     minimalHUD
                 }
-                .offset(y: pullBookmarkOffset)
+                .offset(y: isArticleReader ? 0 : pullBookmarkOffset)
                 .animation(.interactiveSpring(response: 0.28, dampingFraction: 0.85), value: pullBookmarkOffset == 0)
 
                 // Floating text selection toolbar (WeRead style)
-                if let selection = pendingSelection {
+                if !isArticleReader, let selection = pendingSelection {
                     VStack {
                         Spacer()
                         HighlightActionBar(
@@ -212,6 +266,18 @@ struct ReaderContainerView: View {
                     }
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .zIndex(20)
+                }
+
+                // Bookmark preview floating bar (keeps original reading progress untouched)
+                if isBookmarkPreviewMode && pendingSelection == nil {
+                    VStack {
+                        Spacer()
+                        bookmarkPreviewBar
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, showChrome ? 136 : 36)
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .zIndex(25)
                 }
 
                 // Top & Bottom immersive toolbars
@@ -281,7 +347,12 @@ struct ReaderContainerView: View {
                 book: book,
                 tocItems: tocItems,
                 currentChapterIndex: currentChapterIndex,
-                selectedTab: initialPanelTab,
+                currentChapterProgress: currentChapterProgress,
+                currentPageInChapter: currentPageInChapter,
+                totalPagesInChapter: totalPagesInChapter,
+                isPaginated: settings.pageTurnMode == .paginated,
+                isArticleMode: isArticleReader,
+                selectedTab: isArticleReader ? .toc : initialPanelTab,
                 onSelectTOC: { item in
                     jumpToChapter(item.chapterIndex, progress: 0, anchor: item.anchor)
                 },
@@ -292,15 +363,36 @@ struct ReaderContainerView: View {
                     }
                 },
                 onDeleteHighlight: { hl in
+                    book.highlights.removeAll { $0.id == hl.id }
                     modelContext.delete(hl)
                     try? modelContext.save()
                 },
                 onSelectBookmark: { bm in
+                    let alreadyOnBookmarkSpot = ReaderPaginationHelper.bookmarkMatchesCurrentSpot(
+                        bookmarkChapterIndex: bm.chapterIndex,
+                        bookmarkProgress: bm.chapterProgress,
+                        currentChapterIndex: currentChapterIndex,
+                        currentChapterProgress: currentChapterProgress,
+                        currentPageInChapter: currentPageInChapter,
+                        totalPagesInChapter: totalPagesInChapter,
+                        isPDF: book.format == .pdf,
+                        isPaginated: settings.pageTurnMode == .paginated
+                    )
+                    if !alreadyOnBookmarkSpot && savedReadingSpot == nil {
+                        persistReadingProgress()
+                        savedReadingSpot = SavedReadingSpot(
+                            chapterIndex: currentChapterIndex,
+                            chapterProgress: currentChapterProgress,
+                            overallProgress: overallProgress
+                        )
+                    }
                     jumpToChapter(bm.chapterIndex, progress: bm.chapterProgress, anchor: nil)
                 },
                 onDeleteBookmark: { bm in
-                    modelContext.delete(bm)
-                    try? modelContext.save()
+                    deleteBookmarks([bm])
+                },
+                onDeleteBookmarks: { items in
+                    deleteBookmarks(items)
                 }
             )
             .presentationDetents([.large])
@@ -361,11 +453,15 @@ struct ReaderContainerView: View {
                 let spineItem = epub.spine[currentChapterIndex]
                 ReflowableWebReaderView(
                     source: .epubFile(fileURL: spineItem.fileURL, readAccessURL: epub.rootDirectory),
+                    previousSource: epubSource(at: currentChapterIndex - 1, in: epub),
+                    nextSource: epubSource(at: currentChapterIndex + 1, in: epub),
                     chapterIndex: currentChapterIndex,
                     chapterTitle: spineItem.title,
                     initialProgress: currentChapterProgress,
                     initialAnchor: pendingAnchor,
                     highlights: currentChapterHighlightsPayload,
+                    previousHighlights: highlightsPayload(forChapter: currentChapterIndex - 1),
+                    nextHighlights: highlightsPayload(forChapter: currentChapterIndex + 1),
                     theme: settings.theme,
                     fontSize: settings.fontSize,
                     lineHeight: settings.lineHeight,
@@ -377,12 +473,14 @@ struct ReaderContainerView: View {
                     onToggleChrome: { showChrome.toggle() },
                     onRequestNextChapter: goToNextChapter,
                     onRequestPreviousChapter: goToPreviousChapterAtEnd,
-                    onSelectionChanged: { pendingSelection = $0 },
-                    onHighlightTapped: handleHighlightTap,
-                    onPullBookmarkOffsetChanged: { pullBookmarkOffset = $0 },
+                    onSelectionChanged: { if !isArticleReader { pendingSelection = $0 } },
+                    onHighlightTapped: { if !isArticleReader { handleHighlightTap($0) } },
+                    onPullBookmarkOffsetChanged: { if !isArticleReader { pullBookmarkOffset = $0 } },
                     onPullBookmarkReleased: { shouldToggle in
-                        if shouldToggle { toggleBookmark() }
-                    }
+                        if !isArticleReader && shouldToggle { toggleBookmark() }
+                    },
+                    enablePullBookmark: !isArticleReader,
+                    enableHighlights: !isArticleReader
                 )
             }
 
@@ -394,11 +492,15 @@ struct ReaderContainerView: View {
                         html: TXTParser.renderChapterHTML(chapter),
                         identifier: "\(book.id.uuidString)-ch-\(chapter.index)"
                     ),
+                    previousSource: txtSource(at: currentChapterIndex - 1, in: txt),
+                    nextSource: txtSource(at: currentChapterIndex + 1, in: txt),
                     chapterIndex: currentChapterIndex,
                     chapterTitle: chapter.title,
                     initialProgress: currentChapterProgress,
                     initialAnchor: nil,
                     highlights: currentChapterHighlightsPayload,
+                    previousHighlights: highlightsPayload(forChapter: currentChapterIndex - 1),
+                    nextHighlights: highlightsPayload(forChapter: currentChapterIndex + 1),
                     theme: settings.theme,
                     fontSize: settings.fontSize,
                     lineHeight: settings.lineHeight,
@@ -410,12 +512,14 @@ struct ReaderContainerView: View {
                     onToggleChrome: { showChrome.toggle() },
                     onRequestNextChapter: goToNextChapter,
                     onRequestPreviousChapter: goToPreviousChapterAtEnd,
-                    onSelectionChanged: { pendingSelection = $0 },
-                    onHighlightTapped: handleHighlightTap,
-                    onPullBookmarkOffsetChanged: { pullBookmarkOffset = $0 },
+                    onSelectionChanged: { if !isArticleReader { pendingSelection = $0 } },
+                    onHighlightTapped: { if !isArticleReader { handleHighlightTap($0) } },
+                    onPullBookmarkOffsetChanged: { if !isArticleReader { pullBookmarkOffset = $0 } },
                     onPullBookmarkReleased: { shouldToggle in
-                        if shouldToggle { toggleBookmark() }
-                    }
+                        if !isArticleReader && shouldToggle { toggleBookmark() }
+                    },
+                    enablePullBookmark: !isArticleReader,
+                    enableHighlights: !isArticleReader
                 )
             }
 
@@ -439,11 +543,11 @@ struct ReaderContainerView: View {
                         persistReadingProgress()
                     },
                     onToggleChrome: { showChrome.toggle() },
-                    onSelectionChanged: { pendingSelection = $0 },
-                    onHighlightTapped: handleHighlightTap,
-                    onPullBookmarkOffsetChanged: { pullBookmarkOffset = $0 },
+                    onSelectionChanged: { if !isArticleReader { pendingSelection = $0 } },
+                    onHighlightTapped: { if !isArticleReader { handleHighlightTap($0) } },
+                    onPullBookmarkOffsetChanged: { if !isArticleReader { pullBookmarkOffset = $0 } },
                     onPullBookmarkReleased: { shouldToggle in
-                        if shouldToggle { toggleBookmark() }
+                        if !isArticleReader && shouldToggle { toggleBookmark() }
                     }
                 )
             }
@@ -460,7 +564,8 @@ struct ReaderContainerView: View {
                         .lineLimit(1)
                     Spacer()
                 }
-                .padding(.horizontal, 20)
+                .padding(.leading, 20)
+                .padding(.trailing, !isArticleReader && activeBookmarkAtCurrentSpot != nil && pullBookmarkOffset <= 1 ? 46 : 20)
                 .padding(.top, 8)
 
                 Spacer()
@@ -480,13 +585,13 @@ struct ReaderContainerView: View {
                 .padding(.bottom, 10)
             }
 
-            // Subtle physical bookmark ribbon tucked at top-right corner when current page is bookmarked
-            if activeBookmarkAtCurrentSpot != nil && pullBookmarkOffset <= 1 {
+            // Subtle physical bookmark ribbon tucked inside top-right safe area when current page is bookmarked
+            if !isArticleReader && activeBookmarkAtCurrentSpot != nil && pullBookmarkOffset <= 1 {
                 BookmarkRibbonShape()
                     .fill(Color(red: 0.72, green: 0.49, blue: 0.21))
-                    .frame(width: 14, height: 26)
+                    .frame(width: 14, height: 22)
+                    .padding(.top, 4)
                     .padding(.trailing, 22)
-                    .ignoresSafeArea(edges: .top)
             }
         }
         .allowsHitTesting(false)
@@ -526,15 +631,30 @@ struct ReaderContainerView: View {
 
                 Spacer()
 
-                Button {
-                    toggleBookmark()
-                } label: {
-                    Image(systemName: activeBookmarkAtCurrentSpot != nil ? "bookmark.fill" : "bookmark")
-                        .font(.title3)
-                        .foregroundStyle(activeBookmarkAtCurrentSpot != nil ? Color(red: 0.78, green: 0.52, blue: 0.20) : .primary)
-                        .frame(width: 36, height: 36)
+                if isArticleReader {
+                    let isFav = favoritesStore.isFavorited(book: book)
+                    Button {
+                        let nowFavorited = favoritesStore.toggle(book: book, matchingFeed: sourceFeed)
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        showToast(nowFavorited ? "已收藏文章" : "已取消收藏")
+                    } label: {
+                        Image(systemName: isFav ? "star.fill" : "star")
+                            .font(.title3)
+                            .foregroundStyle(isFav ? Color.orange : .primary)
+                            .frame(width: 36, height: 36)
+                    }
+                    .accessibilityLabel(isFav ? "取消收藏文章" : "收藏文章")
+                } else {
+                    Button {
+                        toggleBookmark()
+                    } label: {
+                        Image(systemName: activeBookmarkAtCurrentSpot != nil ? "bookmark.fill" : "bookmark")
+                            .font(.title3)
+                            .foregroundStyle(activeBookmarkAtCurrentSpot != nil ? Color(red: 0.78, green: 0.52, blue: 0.20) : .primary)
+                            .frame(width: 36, height: 36)
+                    }
+                    .accessibilityLabel("添加或取消书签")
                 }
-                .accessibilityLabel("添加或取消书签")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -593,9 +713,16 @@ struct ReaderContainerView: View {
                         showTOCSheet = true
                     }
 
-                    bottomBarButton(icon: "quote.bubble", label: "笔记(\(book.highlights.count))") {
-                        initialPanelTab = .notes
-                        showTOCSheet = true
+                    if !isArticleReader {
+                        bottomBarButton(icon: "bookmark", label: "书签(\(book.bookmarks.count))") {
+                            initialPanelTab = .bookmarks
+                            showTOCSheet = true
+                        }
+
+                        bottomBarButton(icon: "quote.bubble", label: "笔记(\(book.highlights.count))") {
+                            initialPanelTab = .notes
+                            showTOCSheet = true
+                        }
                     }
 
                     bottomBarButton(
@@ -624,6 +751,66 @@ struct ReaderContainerView: View {
         .foregroundStyle(settings.theme.textColor)
     }
 
+    private var bookmarkPreviewBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "bookmark.fill")
+                .font(.caption)
+                .foregroundStyle(Color(red: 0.78, green: 0.52, blue: 0.20))
+
+            Text("书签浏览")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(settings.theme.textColor.opacity(0.85))
+                .lineLimit(1)
+
+            Spacer(minLength: 4)
+
+            Button {
+                commitCurrentSpotAsReadingProgress()
+            } label: {
+                Text("设为进度")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(settings.theme.textColor.opacity(0.8))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(settings.theme.textColor.opacity(0.1), in: Capsule())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                returnToSavedReadingProgress()
+            } label: {
+                Text("返回原进度")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color("AccentColor"), in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(settings.theme.chromeBackgroundColor.opacity(0.95), in: Capsule())
+        .overlay(
+            Capsule()
+                .stroke(settings.theme.textColor.opacity(0.12), lineWidth: 0.5)
+        )
+        .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+    }
+
+    private func returnToSavedReadingProgress() {
+        guard let spot = savedReadingSpot else { return }
+        savedReadingSpot = nil
+        jumpToChapter(spot.chapterIndex, progress: spot.chapterProgress, anchor: nil)
+        showToast("已返回原阅读进度")
+    }
+
+    private func commitCurrentSpotAsReadingProgress() {
+        savedReadingSpot = nil
+        persistReadingProgress()
+        showToast("已将当前页设为阅读进度")
+    }
+
     private func bottomBarButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 4) {
@@ -642,7 +829,7 @@ struct ReaderContainerView: View {
 
     private func beginReadingSession() {
         sessionStartDate = Date()
-        sessionStartProgress = overallProgress
+        sessionStartProgress = savedReadingSpot?.overallProgress ?? overallProgress
         sessionElapsedSeconds = 0
     }
 
@@ -661,7 +848,7 @@ struct ReaderContainerView: View {
             endedAt: Date(),
             durationSeconds: elapsed,
             startProgress: sessionStartProgress,
-            endProgress: overallProgress
+            endProgress: savedReadingSpot?.overallProgress ?? overallProgress
         )
         modelContext.insert(session)
         try? modelContext.save()
@@ -711,10 +898,23 @@ struct ReaderContainerView: View {
                 book.totalChapters = max(doc.pageCount, 1)
             }
 
-            currentChapterIndex = min(max(book.currentChapterIndex, 0), max(totalUnits - 1, 0))
-            currentChapterProgress = min(max(book.currentChapterProgress, 0), 1)
+            let savedChapter = min(max(book.currentChapterIndex, 0), max(totalUnits - 1, 0))
+            let savedProgress = min(max(book.currentChapterProgress, 0), 1)
+            if preserveReadingProgress {
+                savedReadingSpot = SavedReadingSpot(
+                    chapterIndex: savedChapter,
+                    chapterProgress: savedProgress,
+                    overallProgress: book.progress
+                )
+            }
+            let targetChapter = initialChapterIndex ?? savedChapter
+            let targetProgress = initialChapterProgress ?? savedProgress
+            currentChapterIndex = min(max(targetChapter, 0), max(totalUnits - 1, 0))
+            currentChapterProgress = min(max(targetProgress, 0), 1)
             scrubberValue = Double(currentChapterIndex)
-            book.lastOpenedAt = Date()
+            if !preserveReadingProgress {
+                book.lastOpenedAt = Date()
+            }
             try? modelContext.save()
             isLoading = false
             beginReadingSession()
@@ -783,6 +983,10 @@ struct ReaderContainerView: View {
     }
 
     private func persistReadingProgress() {
+        if isBookmarkPreviewMode {
+            try? modelContext.save()
+            return
+        }
         book.currentChapterIndex = currentChapterIndex
         book.currentChapterProgress = currentChapterProgress
         book.progress = overallProgress
@@ -833,10 +1037,20 @@ struct ReaderContainerView: View {
         }
     }
 
+    private func deleteBookmarks(_ items: [Bookmark]) {
+        guard !items.isEmpty else { return }
+        let ids = Set(items.map(\.id))
+        book.bookmarks.removeAll { ids.contains($0.id) }
+        for item in items {
+            modelContext.delete(item)
+        }
+        try? modelContext.save()
+    }
+
     private func toggleBookmark() {
-        if let existing = activeBookmarkAtCurrentSpot {
-            modelContext.delete(existing)
-            try? modelContext.save()
+        let existingList = matchingBookmarksAtCurrentSpot
+        if !existingList.isEmpty {
+            deleteBookmarks(existingList)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             showToast("已删除书签")
         } else {

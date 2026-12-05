@@ -52,17 +52,33 @@ struct WiFiTransferView: View {
                     }
 
                     if let transfer = server.activeTransfer {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) {
                                 Text(transfer.fileName)
                                     .font(.caption.weight(.semibold))
                                     .lineLimit(1)
                                 Spacer()
+                                if !transfer.formattedSpeed.isEmpty {
+                                    Text(transfer.formattedSpeed)
+                                        .font(.caption2.monospacedDigit().weight(.semibold))
+                                        .foregroundStyle(Color("AccentColor"))
+                                }
+                                if transfer.uploadId != nil {
+                                    Button("取消") {
+                                        server.cancelActiveTransfer()
+                                    }
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.red)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Color.red.opacity(0.12), in: Capsule())
+                                    .buttonStyle(.plain)
+                                }
                             }
                             ProgressView(value: transfer.fraction)
                                 .tint(Color("AccentColor"))
                             Text(transfer.summaryText)
-                                .font(.caption2)
+                                .font(.caption2.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
                         .padding(12)
@@ -70,7 +86,7 @@ struct WiFiTransferView: View {
                         .background(Color("AccentColor").opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                     }
 
-                    Text("请确保手机与电脑连接在同一个 Wi-Fi 下，在电脑浏览器打开上方地址即可拖拽上传 EPUB / PDF / TXT，也可拖入 .json 备份文件自动恢复数据或一键下载备份。")
+                    Text("请确保手机与电脑连接在同一个 Wi-Fi 下（电脑如有代理需绕过局域网），打开上方地址即可高速分片上传 EPUB / PDF / TXT（支持断点续传），或一键备份/恢复 JSON 数据。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)

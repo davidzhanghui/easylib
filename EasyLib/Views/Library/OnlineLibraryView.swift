@@ -1,0 +1,1358 @@
+import SwiftData
+import SwiftUI
+import UIKit
+
+private enum LibraryFilterMode: String, CaseIterable, Identifiable {
+    case all = "全部"
+    case pending = "未下载"
+    case downloaded = "已下载"
+    case favorited = "已收藏"
+
+    var id: String { rawValue }
+}
+
+private struct ArticleReaderSession: Identifiable {
+    let id = UUID()
+    let book: Book
+    let feed: LibraryFeed?
+}
+
+struct OnlineLibraryView: View {
+    @Binding var toastMessage: String?
+
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.openURL) private var openURL
+
+    @Query(sort: \LibraryFeed.createdAt, order: .forward) private var feeds: [LibraryFeed]
+    @Query(sort: \Book.addedAt, order: .reverse) private var allBooks: [Book]
+
+    private let favoritesStore = LibraryFavoritesStore.shared
+
+    @State private var selectedFeedID: UUID?
+    @State private var searchText = ""
+    @State private var filterMode: LibraryFilterMode = .all
+    @State private var selectedMonthKey: String?
+    @State private var collapsedMonths: Set<String> = []
+
+    @State private var isRefreshing = false
+    @State private var refreshError: String?
+    @State private var downloadingArticleIDs: Set<String> = []
+    @State private var batchSyncProgress: (current: Int, total: Int)?
+
+    @State private var showManageFeeds = false
+    @State private var activeReaderSession: ArticleReaderSession?
+    @State private var hasPerformedInitialLoad = false
+
+    private var activeFeed: LibraryFeed? {
+        if let selectedFeedID, let found = feeds.first(where: { $0.id == selectedFeedID }) {
+            return found
+        }
+        return feeds.first
+    }
+
+    private var activeCatalog: RemoteLibraryCatalog? {
+        activeFeed?.cachedCatalog
+    }
+
+    private var catalogItems: [RemoteLibraryArticle] {
+        activeCatalog?.items ?? []
+    }
+
+    private var favoritedCountInActiveFeed: Int {
+        guard let feed = activeFeed else { return 0 }
+        return catalogItems.filter { favoritesStore.isFavorited(articleID: $0.id, feedURL: feed.feedURL) }.count
+    }
+
+    private var baseFilteredItems: [RemoteLibraryArticle] {
+        guard let feed = activeFeed else { return [] }
+        return catalogItems.filter { article in
+            let state = LibraryFeedService.syncState(
+                for: article,
+                feedURL: feed.feedURL,
+                localBooks: allBooks
+            )
+            switch filterMode {
+            case .all:
+                break
+            case .pending:
+                if !state.needsSync { return false }
+            case .downloaded:
+                if state.localBook == nil { return false }
+            case .favorited:
+                if !favoritesStore.isFavorited(articleID: article.id, feedURL: feed.feedURL) {
+                    return false
+                }
+            }
+
+            if !searchText.isEmpty {
+                let q = searchText.lowercased()
+                let matchTitle = article.title.lowercased().contains(q)
+                let matchSub = (article.subtitle ?? "").lowercased().contains(q)
+                let matchAuthor = article.author.lowercased().contains(q)
+                let matchSummary = article.summary.lowercased().contains(q)
+                let matchDate = article.publishedAt.lowercased().contains(q)
+                return matchTitle || matchSub || matchAuthor || matchSummary || matchDate
+            }
+            return true
+        }
+    }
+
+    private var availableMonthGroups: [LibraryArticleMonthGroup] {
+        LibraryFeedService.groupArticlesByYearMonth(baseFilteredItems)
+    }
+
+    private var displayedMonthGroups: [LibraryArticleMonthGroup] {
+        guard let selectedMonthKey else { return availableMonthGroups }
+        let matched = availableMonthGroups.filter { $0.id == selectedMonthKey }
+        return matched.isEmpty ? availableMonthGroups : matched
+    }
+
+    private var filteredItems: [RemoteLibraryArticle] {
+        displayedMonthGroups.flatMap(\.articles)
+    }
+
+    private var pendingSyncItems: [(RemoteLibraryArticle, Book?)] {
+        guard let feed = activeFeed else { return [] }
+        return catalogItems.compactMap { article in
+            let state = LibraryFeedService.syncState(
+                for: article,
+                feedURL: feed.feedURL,
+                localBooks: allBooks
+            )
+            switch state {
+            case .notDownloaded:
+                return (article, nil)
+            case .updateAvailable(let book):
+                return (article, book)
+            case .downloaded:
+                return nil
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if feeds.isEmpty {
+                    emptyFeedsView
+                } else {
+                    feedContentView
+                }
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("文库")
+            .searchable(text: $searchText, prompt: "搜索标题、作者或摘要")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        LibraryFavoritesManagementView(toastMessage: $toastMessage)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: favoritesStore.items.isEmpty ? "star" : "star.fill")
+                                .foregroundStyle(favoritesStore.items.isEmpty ? Color.primary : Color.orange)
+                            Text(favoritesStore.items.isEmpty ? "收藏" : "收藏(\(favoritesStore.items.count))")
+                                .font(.subheadline.weight(.medium))
+                        }
+                    }
+                    .accessibilityLabel("文章收藏管理")
+                }
+
+                ToolbarItem(placement: .topBarTrailing) {
+                    if let feed = activeFeed {
+                        Button {
+                            Task { await refresh(feed: feed, showFeedback: true) }
+                        } label: {
+                            if isRefreshing {
+                                ProgressView()
+                            } else {
+                                Image(systemName: "arrow.clockwise")
+                            }
+                        }
+                        .disabled(isRefreshing)
+                        .accessibilityLabel("刷新订阅源")
+                    }
+                }
+
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showManageFeeds = true
+                    } label: {
+                        Image(systemName: "slider.horizontal.3")
+                    }
+                    .accessibilityLabel("管理订阅源")
+                }
+            }
+            .sheet(isPresented: $showManageFeeds) {
+                ManageFeedsSheet(
+                    selectedFeedID: $selectedFeedID,
+                    onFeedAdded: { newFeed in
+                        selectedFeedID = newFeed.id
+                        Task { await refresh(feed: newFeed, showFeedback: true) }
+                    }
+                )
+            }
+            .fullScreenCover(item: $activeReaderSession) { session in
+                ReaderContainerView(
+                    book: session.book,
+                    isArticleMode: true,
+                    sourceFeed: session.feed
+                )
+            }
+            .task {
+                guard !hasPerformedInitialLoad else { return }
+                hasPerformedInitialLoad = true
+                if let seeded = LibraryFeedService.ensureDefaultFeedIfNeeded(modelContext: modelContext) {
+                    selectedFeedID = seeded.id
+                }
+                if let feed = activeFeed {
+                    selectedFeedID = feed.id
+                    await refresh(feed: feed, showFeedback: false)
+                }
+            }
+        }
+    }
+
+    // MARK: - Subviews
+
+    private var emptyFeedsView: some View {
+        ContentUnavailableView {
+            Label("还没有文库订阅源", systemImage: "magazine")
+        } description: {
+            Text("添加一个支持 catalog.json 协议的静态文库地址，即可在文库中自动发现、离线同步并收藏好文章。")
+        } actions: {
+            Button("添加或恢复默认订阅源") {
+                showManageFeeds = true
+            }
+            .buttonStyle(.borderedProminent)
+        }
+    }
+
+    private var feedContentView: some View {
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                if feeds.count > 1 {
+                    feedPickerStrip
+                }
+
+                if let feed = activeFeed {
+                    feedHeaderCard(feed)
+                }
+
+                if let refreshError {
+                    errorBanner(refreshError)
+                }
+
+                if !pendingSyncItems.isEmpty {
+                    syncAllBanner
+                }
+
+                filterBar
+
+                if catalogItems.isEmpty {
+                    if isRefreshing {
+                        VStack(spacing: 12) {
+                            ProgressView()
+                            Text("正在拉取最新文库目录…")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 64)
+                    } else {
+                        ContentUnavailableView(
+                            "暂无文章目录",
+                            systemImage: "tray",
+                            description: Text("下拉刷新或点击右上角刷新按钮同步远端清单。")
+                        )
+                        .padding(.top, 36)
+                    }
+                } else if displayedMonthGroups.isEmpty {
+                    if filterMode == .favorited && searchText.isEmpty {
+                        ContentUnavailableView(
+                            "当前文库还没有收藏文章",
+                            systemImage: "star",
+                            description: Text("点击文章卡片右上角的星标，即可收藏喜欢的文章。")
+                        )
+                        .padding(.top, 36)
+                    } else {
+                        ContentUnavailableView(
+                            "没有匹配的文章",
+                            systemImage: "magnifyingglass",
+                            description: Text("尝试切换筛选条件或更换搜索关键词。")
+                        )
+                        .padding(.top, 36)
+                    }
+                } else if let feed = activeFeed {
+                    ForEach(displayedMonthGroups) { group in
+                        monthSectionHeader(group)
+                        if !collapsedMonths.contains(group.id) {
+                            ForEach(group.articles) { article in
+                                articleCard(article, feed: feed)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 28)
+        }
+        .refreshable {
+            if let feed = activeFeed {
+                await refresh(feed: feed, showFeedback: true)
+            }
+        }
+    }
+
+    private var feedPickerStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(feeds) { feed in
+                    let isSelected = feed.id == activeFeed?.id
+                    Button {
+                        selectedFeedID = feed.id
+                        selectedMonthKey = nil
+                        collapsedMonths.removeAll()
+                        refreshError = nil
+                        if feed.cachedCatalog == nil {
+                            Task { await refresh(feed: feed, showFeedback: false) }
+                        }
+                    } label: {
+                        Text(feed.title)
+                            .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 6)
+                            .background(
+                                isSelected ? Color("AccentColor").opacity(0.16) : Color(.secondarySystemGroupedBackground),
+                                in: Capsule()
+                            )
+                            .foregroundStyle(isSelected ? Color("AccentColor") : .secondary)
+                            .overlay(
+                                Capsule()
+                                    .stroke(
+                                        isSelected ? Color("AccentColor").opacity(0.28) : Color.clear,
+                                        lineWidth: 0.75
+                                    )
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func feedHeaderCard(_ feed: LibraryFeed) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "dot.radiowaves.left.and.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color("AccentColor"))
+                .frame(width: 26, height: 26)
+                .background(Color("AccentColor").opacity(0.10), in: Circle())
+
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(feed.title)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+
+                    Text("\(catalogItems.count) 篇")
+                        .font(.caption2.monospacedDigit().weight(.medium))
+                        .foregroundStyle(.secondary)
+
+                    Spacer(minLength: 0)
+                }
+
+                if !feed.subtitle.isEmpty {
+                    Text(feed.subtitle)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
+                HStack(spacing: 5) {
+                    Text(feedSyncTimeText(feed.lastSyncedAt))
+                    if let host = feed.catalogBaseURL?.host {
+                        Text("·")
+                        Text(host).lineLimit(1)
+                    }
+                }
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func errorBanner(_ message: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Button("切换镜像") {
+                showManageFeeds = true
+            }
+            .font(.caption.weight(.semibold))
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private var syncAllBanner: some View {
+        HStack(spacing: 8) {
+            if let progress = batchSyncProgress {
+                ProgressView()
+                    .controlSize(.mini)
+                Text("正在同步 \(progress.current)/\(progress.total)…")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.primary)
+            } else {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color("AccentColor"))
+                Text("\(pendingSyncItems.count) 篇可同步")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.primary)
+            }
+
+            Spacer(minLength: 4)
+
+            if batchSyncProgress == nil {
+                Button("全部同步") {
+                    Task { await syncAllPending() }
+                }
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.plain)
+                .foregroundStyle(Color("AccentColor"))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(Color("AccentColor").opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private var filterBar: some View {
+        HStack(spacing: 8) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(LibraryFilterMode.allCases) { mode in
+                        let isSelected = filterMode == mode
+                        let title: String = {
+                            if mode == .favorited && favoritedCountInActiveFeed > 0 {
+                                return "已收藏 \(favoritedCountInActiveFeed)"
+                            }
+                            return mode.rawValue
+                        }()
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.15)) {
+                                filterMode = mode
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                if mode == .favorited {
+                                    Image(systemName: isSelected ? "star.fill" : "star")
+                                        .font(.system(size: 9.5))
+                                }
+                                Text(title)
+                                    .font(.caption.weight(isSelected ? .semibold : .regular))
+                            }
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(
+                                isSelected ? Color("AccentColor").opacity(0.16) : Color(.secondarySystemGroupedBackground),
+                                in: Capsule()
+                            )
+                            .foregroundStyle(isSelected ? Color("AccentColor") : .secondary)
+                            .overlay(
+                                Capsule()
+                                    .stroke(
+                                        isSelected ? Color("AccentColor").opacity(0.28) : Color.clear,
+                                        lineWidth: 0.75
+                                    )
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if availableMonthGroups.count > 1 {
+                monthCompactMenu
+            }
+        }
+    }
+
+    /// 月份筛选收敛为右侧紧凑菜单，避免另起一排胶囊堆叠顶部层级
+    private var monthCompactMenu: some View {
+        let selectedTitle: String = {
+            guard let key = selectedMonthKey,
+                  let group = availableMonthGroups.first(where: { $0.id == key }) else {
+                return "全部月份"
+            }
+            return group.title
+        }()
+        let isFiltering = selectedMonthKey != nil
+
+        return Menu {
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { selectedMonthKey = nil }
+            } label: {
+                if !isFiltering {
+                    Label("全部月份", systemImage: "checkmark")
+                } else {
+                    Text("全部月份")
+                }
+            }
+
+            ForEach(availableMonthGroups) { group in
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        selectedMonthKey = group.id
+                        collapsedMonths.remove(group.id)
+                    }
+                } label: {
+                    if selectedMonthKey == group.id {
+                        Label("\(group.title) (\(group.articles.count))", systemImage: "checkmark")
+                    } else {
+                        Text("\(group.title) (\(group.articles.count))")
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "calendar")
+                    .font(.system(size: 9.5, weight: .semibold))
+                Text(selectedTitle)
+                    .font(.caption.weight(isFiltering ? .semibold : .regular))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+            }
+            .foregroundStyle(isFiltering ? Color("AccentColor") : .secondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                isFiltering ? Color("AccentColor").opacity(0.16) : Color(.secondarySystemGroupedBackground),
+                in: Capsule()
+            )
+            .overlay(
+                Capsule()
+                    .stroke(isFiltering ? Color("AccentColor").opacity(0.28) : Color.clear, lineWidth: 0.75)
+            )
+            .fixedSize()
+        }
+    }
+
+    private func monthSectionHeader(_ group: LibraryArticleMonthGroup) -> some View {
+        let isCollapsed = collapsedMonths.contains(group.id)
+        return Button {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                if isCollapsed {
+                    collapsedMonths.remove(group.id)
+                } else {
+                    collapsedMonths.insert(group.id)
+                }
+            }
+        } label: {
+            HStack(spacing: 7) {
+                Text(group.title)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                Text("\(group.articles.count)")
+                    .font(.caption2.monospacedDigit().weight(.medium))
+                    .foregroundStyle(.tertiary)
+
+                Spacer()
+
+                Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.top, 8)
+            .padding(.bottom, 1)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func articleCard(_ article: RemoteLibraryArticle, feed: LibraryFeed) -> some View {
+        let state = LibraryFeedService.syncState(
+            for: article,
+            feedURL: feed.feedURL,
+            localBooks: allBooks
+        )
+        let isDownloading = downloadingArticleIDs.contains(article.id)
+        let isFavorited = favoritesStore.isFavorited(articleID: article.id, feedURL: feed.feedURL)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 11) {
+                LibraryArticleCoverThumbnail(
+                    title: article.title,
+                    remoteCoverURL: feed.catalogBaseURL.flatMap { article.resolvedCoverURL(relativeTo: $0) },
+                    localCoverURL: state.localBook?.coverURL
+                )
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 5) {
+                        Text(article.publishedAt)
+                            .font(.caption2.monospacedDigit().weight(.medium))
+                            .foregroundStyle(.secondary)
+
+                        if let mins = article.estimatedMinutes {
+                            Text("·")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                            Text("\(mins) 分钟")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+
+                        Spacer(minLength: 0)
+
+                        if case .updateAvailable = state {
+                            Text("有更新")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.orange)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(Color.orange.opacity(0.14), in: Capsule())
+                        }
+
+                        Button {
+                            let nowFav = favoritesStore.toggle(article: article, feed: feed)
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            showToast(nowFav ? "已收藏文章" : "已取消收藏")
+                        } label: {
+                            Image(systemName: isFavorited ? "star.fill" : "star")
+                                .font(.system(size: 14))
+                                .foregroundStyle(isFavorited ? Color.orange : Color.secondary.opacity(0.7))
+                                .frame(width: 26, height: 26)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(isFavorited ? "取消收藏" : "收藏文章")
+                    }
+                    .padding(.top, -3)
+
+                    Text(article.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if let subtitle = article.subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    Text(article.author)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+            }
+
+            if !article.summary.isEmpty {
+                Text(article.summary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 1)
+            }
+
+            HStack(spacing: 8) {
+                if let book = state.localBook {
+                    Label(book.progressPercentageText, systemImage: "checkmark.circle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(book.progress >= 0.999 ? .green : .secondary)
+                } else {
+                    Text(article.formattedFileSize)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+
+                Spacer()
+
+                if isDownloading {
+                    HStack(spacing: 5) {
+                        ProgressView()
+                            .controlSize(.mini)
+                        Text("下载中")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    switch state {
+                    case .notDownloaded:
+                        Button {
+                            Task { await download(article, from: feed, existingBook: nil, openAfter: false) }
+                        } label: {
+                            Label("获取", systemImage: "arrow.down.circle")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+
+                    case .downloaded(let book):
+                        Button {
+                            activeReaderSession = ArticleReaderSession(book: book, feed: feed)
+                        } label: {
+                            Label("阅读", systemImage: "book.fill")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                    case .updateAvailable(let book):
+                        Button("阅读") {
+                            activeReaderSession = ArticleReaderSession(book: book, feed: feed)
+                        }
+                        .font(.caption.weight(.semibold))
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+
+                        Button {
+                            Task { await download(article, from: feed, existingBook: book, openAfter: false) }
+                        } label: {
+                            Label("更新", systemImage: "arrow.triangle.2.circlepath")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.orange)
+                        .controlSize(.small)
+                    }
+                }
+            }
+        }
+        .padding(13)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard !isDownloading else { return }
+            if let book = state.localBook {
+                activeReaderSession = ArticleReaderSession(book: book, feed: feed)
+            } else {
+                Task { await download(article, from: feed, existingBook: nil, openAfter: true) }
+            }
+        }
+        .contextMenu {
+            Button {
+                let nowFav = favoritesStore.toggle(article: article, feed: feed)
+                showToast(nowFav ? "已收藏文章" : "已取消收藏")
+            } label: {
+                Label(isFavorited ? "取消收藏" : "收藏文章", systemImage: isFavorited ? "star.slash" : "star")
+            }
+
+            if let book = state.localBook {
+                Button {
+                    activeReaderSession = ArticleReaderSession(book: book, feed: feed)
+                } label: {
+                    Label("打开阅读", systemImage: "book")
+                }
+
+                Button {
+                    Task { await download(article, from: feed, existingBook: book, openAfter: false) }
+                } label: {
+                    Label("重新下载最新文章", systemImage: "arrow.clockwise")
+                }
+
+                Button(role: .destructive) {
+                    BookImportService.deleteBook(book, modelContext: modelContext)
+                    showToast("已删除本地离线缓存")
+                } label: {
+                    Label("删除本地离线缓存", systemImage: "trash")
+                }
+            } else {
+                Button {
+                    Task { await download(article, from: feed, existingBook: nil, openAfter: true) }
+                } label: {
+                    Label("下载并立即阅读", systemImage: "arrow.down.doc")
+                }
+            }
+
+            if let base = feed.catalogBaseURL, let webURL = article.resolvedWebURL(relativeTo: base) {
+                Button {
+                    openURL(webURL)
+                } label: {
+                    Label("在浏览器打开网页版", systemImage: "safari")
+                }
+            }
+
+            if let sourceStr = article.sourceUrl, let sourceURL = URL(string: sourceStr) {
+                Button {
+                    openURL(sourceURL)
+                } label: {
+                    Label("查看 X 原帖", systemImage: "link")
+                }
+            }
+        }
+    }
+
+    // MARK: - Actions
+
+    @MainActor
+    private func refresh(feed: LibraryFeed, showFeedback: Bool) async {
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        refreshError = nil
+        defer { isRefreshing = false }
+
+        do {
+            let catalog = try await LibraryFeedService.refreshFeed(feed, modelContext: modelContext)
+            favoritesStore.refreshMetadata(from: catalog, feed: feed)
+            if showFeedback {
+                let pending = catalog.items.filter { article in
+                    LibraryFeedService.syncState(for: article, feedURL: feed.feedURL, localBooks: allBooks).needsSync
+                }.count
+                if pending > 0 {
+                    showToast("已刷新：发现 \(pending) 篇可同步文章")
+                } else {
+                    showToast("文库已是最新（共 \(catalog.items.count) 篇）")
+                }
+            }
+        } catch {
+            refreshError = error.localizedDescription
+            if showFeedback {
+                showToast("刷新失败，已显示本地缓存")
+            }
+        }
+    }
+
+    @MainActor
+    private func download(
+        _ article: RemoteLibraryArticle,
+        from feed: LibraryFeed,
+        existingBook: Book?,
+        openAfter: Bool
+    ) async {
+        guard !downloadingArticleIDs.contains(article.id) else { return }
+        downloadingArticleIDs.insert(article.id)
+        defer { downloadingArticleIDs.remove(article.id) }
+
+        do {
+            let book = try await LibraryFeedService.downloadAndSyncArticle(
+                article,
+                from: feed,
+                existingBook: existingBook,
+                modelContext: modelContext
+            )
+            if openAfter {
+                activeReaderSession = ArticleReaderSession(book: book, feed: feed)
+            } else {
+                showToast(existingBook == nil ? "已缓存《\(book.title)》" : "已更新《\(book.title)》")
+            }
+        } catch {
+            showToast("下载失败：\(error.localizedDescription)")
+        }
+    }
+
+    @MainActor
+    private func syncAllPending() async {
+        guard let feed = activeFeed, batchSyncProgress == nil else { return }
+        let queue = pendingSyncItems
+        guard !queue.isEmpty else { return }
+
+        var successCount = 0
+        var failCount = 0
+
+        for (index, item) in queue.enumerated() {
+            batchSyncProgress = (index + 1, queue.count)
+            downloadingArticleIDs.insert(item.0.id)
+            do {
+                _ = try await LibraryFeedService.downloadAndSyncArticle(
+                    item.0,
+                    from: feed,
+                    existingBook: item.1,
+                    modelContext: modelContext
+                )
+                successCount += 1
+            } catch {
+                failCount += 1
+            }
+            downloadingArticleIDs.remove(item.0.id)
+        }
+
+        batchSyncProgress = nil
+        if failCount == 0 {
+            showToast("同步完成：已更新 \(successCount) 篇文章")
+        } else {
+            showToast("已同步 \(successCount) 篇，\(failCount) 篇失败")
+        }
+    }
+
+    private func feedSyncTimeText(_ date: Date?) -> String {
+        guard let date else { return "尚未同步" }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.unitsStyle = .short
+        return "更新于 \(formatter.localizedString(for: date, relativeTo: Date()))"
+    }
+
+    private func showToast(_ text: String) {
+        toastMessage = text
+        Task {
+            try? await Task.sleep(for: .seconds(2.4))
+            if toastMessage == text {
+                toastMessage = nil
+            }
+        }
+    }
+}
+
+// MARK: - Library Favorites Management View (Lives inside 文库 Tab)
+
+struct LibraryFavoritesManagementView: View {
+    @Binding var toastMessage: String?
+
+    @Environment(\.modelContext) private var modelContext
+    @Environment(\.openURL) private var openURL
+
+    @Query(sort: \LibraryFeed.createdAt, order: .forward) private var feeds: [LibraryFeed]
+    @Query(sort: \Book.addedAt, order: .reverse) private var allBooks: [Book]
+
+    private let favoritesStore = LibraryFavoritesStore.shared
+
+    @State private var searchText = ""
+    @State private var sortByPublishDate = false
+    @State private var isManaging = false
+    @State private var selectedIDs: Set<String> = []
+    @State private var showClearAllConfirm = false
+    @State private var downloadingIDs: Set<String> = []
+    @State private var activeReaderSession: ArticleReaderSession?
+
+    private var filteredFavorites: [LibraryFavoriteRecord] {
+        let base: [LibraryFavoriteRecord]
+        if searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            base = favoritesStore.items
+        } else {
+            let q = searchText.lowercased()
+            base = favoritesStore.items.filter { item in
+                item.title.lowercased().contains(q)
+                    || (item.subtitle ?? "").lowercased().contains(q)
+                    || item.author.lowercased().contains(q)
+                    || item.summary.lowercased().contains(q)
+                    || item.feedTitle.lowercased().contains(q)
+            }
+        }
+        if sortByPublishDate {
+            return base.sorted { $0.publishedAt > $1.publishedAt }
+        }
+        return base.sorted { $0.favoritedAt > $1.favoritedAt }
+    }
+
+    private var markdownExportText: String {
+        var lines: [String] = ["# 轻阅 EasyLib 文库收藏", ""]
+        for item in filteredFavorites {
+            lines.append("- **\(item.title)** · \(item.author)")
+            if !item.summary.isEmpty {
+                lines.append("  > \(item.summary)")
+            }
+            if let source = item.sourceUrl, !source.isEmpty {
+                lines.append("  - 原文：\(source)")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    var body: some View {
+        Group {
+            if favoritesStore.items.isEmpty {
+                ContentUnavailableView(
+                    "暂无收藏文章",
+                    systemImage: "star",
+                    description: Text("在文库列表或文章阅读页点击星标，即可把喜欢的文章收进这里集中管理。")
+                )
+            } else if filteredFavorites.isEmpty {
+                ContentUnavailableView.search(text: searchText)
+            } else {
+                VStack(spacing: 0) {
+                    List {
+                        ForEach(filteredFavorites) { record in
+                            favoriteRow(record)
+                                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                                .swipeActions(edge: .trailing) {
+                                    if !isManaging {
+                                        Button(role: .destructive) {
+                                            favoritesStore.remove(ids: [record.id])
+                                            showToast("已取消收藏")
+                                        } label: {
+                                            Label("取消收藏", systemImage: "star.slash")
+                                        }
+                                    }
+                                }
+                        }
+                    }
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+
+                    if isManaging {
+                        Divider()
+                        HStack(spacing: 12) {
+                            let allSelected = !filteredFavorites.isEmpty && selectedIDs.count == filteredFavorites.count
+                            Button(allSelected ? "取消全选" : "全选") {
+                                if allSelected {
+                                    selectedIDs.removeAll()
+                                } else {
+                                    selectedIDs = Set(filteredFavorites.map(\.id))
+                                }
+                            }
+                            .font(.subheadline)
+
+                            Spacer()
+
+                            Button("清空全部", role: .destructive) {
+                                showClearAllConfirm = true
+                            }
+                            .font(.subheadline)
+
+                            Button(role: .destructive) {
+                                let count = selectedIDs.count
+                                favoritesStore.remove(ids: selectedIDs)
+                                selectedIDs.removeAll()
+                                if favoritesStore.items.isEmpty {
+                                    isManaging = false
+                                }
+                                showToast("已取消收藏 \(count) 篇文章")
+                            } label: {
+                                Text("取消收藏 (\(selectedIDs.count))")
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                            .disabled(selectedIDs.isEmpty)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .background(.bar)
+                    }
+                }
+            }
+        }
+        .background(Color(.systemGroupedBackground))
+        .navigationTitle("收藏管理 (\(favoritesStore.items.count))")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, prompt: "搜索标题、作者、摘要或来源")
+        .toolbar {
+            if !favoritesStore.items.isEmpty {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            sortByPublishDate.toggle()
+                        }
+                    } label: {
+                        Image(systemName: sortByPublishDate ? "calendar" : "clock")
+                    }
+                    .accessibilityLabel(sortByPublishDate ? "按收藏时间排序" : "按发布日期排序")
+
+                    if !isManaging && !filteredFavorites.isEmpty {
+                        ShareLink(item: markdownExportText, subject: Text("轻阅文库收藏")) {
+                            Image(systemName: "square.and.arrow.up")
+                        }
+                    }
+
+                    Button(isManaging ? "完成" : "管理") {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            isManaging.toggle()
+                            if !isManaging {
+                                selectedIDs.removeAll()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .fullScreenCover(item: $activeReaderSession) { session in
+            ReaderContainerView(
+                book: session.book,
+                isArticleMode: true,
+                sourceFeed: session.feed
+            )
+        }
+        .confirmationDialog(
+            "清空全部 \(favoritesStore.items.count) 篇收藏文章？",
+            isPresented: $showClearAllConfirm,
+            titleVisibility: .visible
+        ) {
+            Button("清空全部收藏", role: .destructive) {
+                favoritesStore.removeAll()
+                selectedIDs.removeAll()
+                isManaging = false
+                showToast("已清空全部收藏")
+            }
+            Button("取消", role: .cancel) {}
+        }
+    }
+
+    private func matchingFeed(for record: LibraryFavoriteRecord) -> LibraryFeed? {
+        feeds.first(where: { $0.feedURL == record.feedURL }) ?? feeds.first
+    }
+
+    private func matchingLocalBook(for record: LibraryFavoriteRecord) -> Book? {
+        let state = LibraryFeedService.syncState(
+            for: record.asRemoteArticle,
+            feedURL: record.feedURL,
+            localBooks: allBooks
+        )
+        return state.localBook
+    }
+
+    private func favoriteRow(_ record: LibraryFavoriteRecord) -> some View {
+        let localBook = matchingLocalBook(for: record)
+        let feed = matchingFeed(for: record)
+        let isSelected = selectedIDs.contains(record.id)
+        let isDownloading = downloadingIDs.contains(record.id)
+        let remoteCover = URL(string: record.feedURL).flatMap { record.asRemoteArticle.resolvedCoverURL(relativeTo: $0) }
+
+        return HStack(alignment: .top, spacing: 12) {
+            if isManaging {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(isSelected ? Color("AccentColor") : .secondary)
+                    .padding(.top, 36)
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top, spacing: 12) {
+                    LibraryArticleCoverThumbnail(
+                        title: record.title,
+                        remoteCoverURL: remoteCover,
+                        localCoverURL: localBook?.coverURL
+                    )
+
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 6) {
+                            if !record.publishedAt.isEmpty {
+                                Text(record.publishedAt)
+                                    .font(.caption2.monospacedDigit().weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color(.tertiarySystemFill), in: Capsule())
+                            }
+                            if !record.feedTitle.isEmpty {
+                                Text(record.feedTitle)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                            if !isManaging {
+                                Button {
+                                    favoritesStore.remove(ids: [record.id])
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    showToast("已取消收藏")
+                                } label: {
+                                    Image(systemName: "star.fill")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.orange)
+                                        .frame(width: 28, height: 28)
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("取消收藏")
+                            }
+                        }
+
+                        Text(record.title)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(2)
+
+                        Text(record.author)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+
+                        Text("收藏于 \(record.favoritedAt.formatted(.dateTime.year().month().day()))")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+
+                if !record.summary.isEmpty {
+                    Text(record.summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+
+                if !isManaging {
+                    HStack {
+                        if let localBook {
+                            Label(localBook.progressPercentageText, systemImage: "checkmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(localBook.progress >= 0.999 ? .green : .secondary)
+                        } else {
+                            Text("点击在线下载并阅读")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                        Spacer()
+                        if isDownloading {
+                            HStack(spacing: 6) {
+                                ProgressView().controlSize(.small)
+                                Text("下载中")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        } else {
+                            Button {
+                                openOrDownloadFavorite(record, localBook: localBook, feed: feed)
+                            } label: {
+                                Label(localBook != nil ? "阅读" : "获取并阅读", systemImage: localBook != nil ? "book.fill" : "arrow.down.circle")
+                                    .font(.caption.weight(.semibold))
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if isManaging {
+                if isSelected {
+                    selectedIDs.remove(record.id)
+                } else {
+                    selectedIDs.insert(record.id)
+                }
+            } else if !isDownloading {
+                openOrDownloadFavorite(record, localBook: localBook, feed: feed)
+            }
+        }
+        .contextMenu {
+            Button {
+                openOrDownloadFavorite(record, localBook: localBook, feed: feed)
+            } label: {
+                Label(localBook != nil ? "打开阅读" : "下载并阅读", systemImage: "book")
+            }
+
+            if let base = URL(string: record.feedURL), let webURL = record.asRemoteArticle.resolvedWebURL(relativeTo: base) {
+                Button {
+                    openURL(webURL)
+                } label: {
+                    Label("在浏览器打开网页版", systemImage: "safari")
+                }
+            }
+
+            if let sourceStr = record.sourceUrl, let sourceURL = URL(string: sourceStr) {
+                Button {
+                    openURL(sourceURL)
+                } label: {
+                    Label("查看 X 原帖", systemImage: "link")
+                }
+            }
+
+            Button(role: .destructive) {
+                favoritesStore.remove(ids: [record.id])
+                showToast("已取消收藏")
+            } label: {
+                Label("取消收藏", systemImage: "star.slash")
+            }
+        }
+    }
+
+    private func openOrDownloadFavorite(_ record: LibraryFavoriteRecord, localBook: Book?, feed: LibraryFeed?) {
+        if let localBook {
+            activeReaderSession = ArticleReaderSession(book: localBook, feed: feed)
+            return
+        }
+        guard !downloadingIDs.contains(record.id) else { return }
+        let targetFeed = feed ?? LibraryFeed(title: record.feedTitle, feedURL: record.feedURL)
+        downloadingIDs.insert(record.id)
+        Task {
+            defer { downloadingIDs.remove(record.id) }
+            do {
+                let book = try await LibraryFeedService.downloadAndSyncArticle(
+                    record.asRemoteArticle,
+                    from: targetFeed,
+                    existingBook: nil,
+                    modelContext: modelContext
+                )
+                activeReaderSession = ArticleReaderSession(book: book, feed: feed)
+            } catch {
+                showToast("下载失败：\(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func showToast(_ text: String) {
+        toastMessage = text
+        Task {
+            try? await Task.sleep(for: .seconds(2.4))
+            if toastMessage == text {
+                toastMessage = nil
+            }
+        }
+    }
+}
+
+// MARK: - Shared Article Cover Thumbnail
+
+private struct LibraryArticleCoverThumbnail: View {
+    let title: String
+    let remoteCoverURL: URL?
+    let localCoverURL: URL?
+
+    private let size = CGSize(width: 72, height: 96)
+
+    var body: some View {
+        Group {
+            if let coverURL = localCoverURL,
+               let uiImage = UIImage(contentsOfFile: coverURL.path) {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size.width, height: size.height)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            } else if let remoteCoverURL {
+                AsyncImage(url: remoteCoverURL) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image
+                            .resizable()
+                            .scaledToFill()
+                    default:
+                        fallbackCover
+                    }
+                }
+                .frame(width: size.width, height: size.height)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            } else {
+                fallbackCover
+                    .frame(width: size.width, height: size.height)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
+    }
+
+    private var fallbackCover: some View {
+        ZStack(alignment: .bottomLeading) {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.85, green: 0.47, blue: 0.34),
+                    Color(red: 0.42, green: 0.25, blue: 0.22)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            Text(title)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.95))
+                .lineLimit(3)
+                .padding(7)
+        }
+    }
+}

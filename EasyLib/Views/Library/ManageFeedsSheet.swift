@@ -1,0 +1,257 @@
+import SwiftData
+import SwiftUI
+
+struct ManageFeedsSheet: View {
+    @Binding var selectedFeedID: UUID?
+    let onFeedAdded: (LibraryFeed) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.modelContext) private var modelContext
+
+    @Query(sort: \LibraryFeed.createdAt, order: .forward) private var feeds: [LibraryFeed]
+    @Query(sort: \Book.addedAt, order: .reverse) private var allBooks: [Book]
+
+    @State private var inputURL = ""
+    @State private var isAdding = false
+    @State private var errorMessage: String?
+    @State private var pendingDeleteOffsets: IndexSet?
+    @State private var showDeleteConfirmation = false
+    @State private var deleteConfirmationMessage = ""
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack(spacing: 8) {
+                        ScrollableTextField(
+                            text: $inputURL,
+                            placeholder: "粘贴站点或 catalog.json 地址",
+                            keyboardType: .URL
+                        )
+                        .frame(height: 22)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                        if isAdding {
+                            ProgressView()
+                        } else {
+                            Button("添加") {
+                                Task { await addFeed(rawURL: inputURL) }
+                            }
+                            .disabled(inputURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+                    }
+
+                    if let errorMessage {
+                        Text(errorMessage)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                } header: {
+                    Text("添加自定义文库源")
+                } footer: {
+                    Text("支持任意符合 EasyLib catalog.json 协议的静态站点，直接粘贴站点首页地址即可自动补全 /catalog.json。")
+                }
+
+                if !feeds.isEmpty {
+                    Section("已订阅源（\(feeds.count)）") {
+                        ForEach(feeds) { feed in
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 6) {
+                                        Text(feed.title)
+                                            .font(.subheadline.weight(.medium))
+                                        if feed.id == selectedFeedID {
+                                            Text("当前")
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(Color("AccentColor"))
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(Color("AccentColor").opacity(0.12), in: Capsule())
+                                        }
+                                    }
+                                    Text(feed.feedURL)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                            }
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                selectedFeedID = feed.id
+                                dismiss()
+                            }
+                        }
+                        .onDelete(perform: requestDeleteFeeds)
+                    }
+                }
+
+                Section {
+                    ForEach(LibraryFeedService.presets) { preset in
+                        let alreadyAdded = feeds.contains(where: { $0.feedURL == preset.url })
+                        Button {
+                            Task { await applyPreset(preset) }
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(preset.title)
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                    Text(preset.note)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if alreadyAdded {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(.green)
+                                } else {
+                                    Text("添加")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(Color("AccentColor"))
+                                }
+                            }
+                        }
+                        .disabled(isAdding)
+                    }
+                } header: {
+                    Text("X 长文库官方镜像")
+                } footer: {
+                    Text("如某一镜像访问较慢，可一键添加或切换到备用镜像；同篇文章通过文章 ID 自动去重，不会重复下载。")
+                }
+            }
+            .navigationTitle("管理订阅源")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
+            }
+            .alert("删除订阅源？", isPresented: $showDeleteConfirmation) {
+                Button("取消", role: .cancel) {
+                    pendingDeleteOffsets = nil
+                }
+                Button("删除", role: .destructive) {
+                    if let offsets = pendingDeleteOffsets {
+                        performDeleteFeeds(at: offsets)
+                    }
+                    pendingDeleteOffsets = nil
+                }
+            } message: {
+                Text(deleteConfirmationMessage)
+            }
+        }
+    }
+
+    @MainActor
+    private func addFeed(rawURL: String) async {
+        errorMessage = nil
+        guard let normalized = LibraryFeedService.normalizeFeedURL(rawURL) else {
+            errorMessage = LibraryFeedError.invalidURL.localizedDescription
+            return
+        }
+
+        if let existing = feeds.first(where: { $0.feedURL == normalized }) {
+            selectedFeedID = existing.id
+            dismiss()
+            return
+        }
+
+        isAdding = true
+        defer { isAdding = false }
+
+        do {
+            let fetched = try await LibraryFeedService.fetchRemoteCatalog(feedURLString: normalized)
+            let feed = LibraryFeed(
+                title: fetched.catalog.title,
+                feedURL: normalized,
+                subtitle: fetched.catalog.description ?? "",
+                categoryName: fetched.catalog.category ?? "订阅文库",
+                etag: fetched.etag,
+                lastSyncedAt: Date(),
+                cachedCatalogData: fetched.rawData
+            )
+            modelContext.insert(feed)
+            try modelContext.save()
+            inputURL = ""
+            onFeedAdded(feed)
+            dismiss()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func applyPreset(_ preset: LibraryFeedPreset) async {
+        if let existing = feeds.first(where: { $0.feedURL == preset.url }) {
+            selectedFeedID = existing.id
+            dismiss()
+            return
+        }
+        await addFeed(rawURL: preset.url)
+    }
+
+    private func requestDeleteFeeds(at offsets: IndexSet) {
+        let targets = offsets.compactMap { index in
+            feeds.indices.contains(index) ? feeds[index] : nil
+        }
+        guard !targets.isEmpty else { return }
+
+        let (bookCount, favoriteCount) = affectedCounts(for: targets)
+        if bookCount == 0 && favoriteCount == 0 {
+            performDeleteFeeds(at: offsets)
+            return
+        }
+
+        pendingDeleteOffsets = offsets
+        deleteConfirmationMessage = "将同时删除 \(bookCount) 篇已下载文章和 \(favoriteCount) 条收藏记录，且无法撤销。"
+        showDeleteConfirmation = true
+    }
+
+    private func affectedCounts(for targets: [LibraryFeed]) -> (books: Int, favorites: Int) {
+        let urls = Set(targets.map(\.feedURL))
+        let bookCount = allBooks.filter { book in
+            guard let feedURL = book.sourceFeedURL else { return false }
+            return urls.contains(feedURL)
+        }.count
+        let favoriteCount = LibraryFavoritesStore.shared.items.filter {
+            urls.contains($0.feedURL)
+        }.count
+        return (bookCount, favoriteCount)
+    }
+
+    private func performDeleteFeeds(at offsets: IndexSet) {
+        let targets = offsets.compactMap { index in
+            feeds.indices.contains(index) ? feeds[index] : nil
+        }
+        guard !targets.isEmpty else { return }
+
+        let targetIDs = Set(targets.map(\.id))
+        let targetURLs = Set(targets.map(\.feedURL))
+        let remainingFeedID = feeds.first(where: { !targetIDs.contains($0.id) })?.id
+
+        let downloadedBooks = allBooks.filter { book in
+            guard let feedURL = book.sourceFeedURL else { return false }
+            return targetURLs.contains(feedURL)
+        }
+        for book in downloadedBooks {
+            BookImportService.deleteBook(book, modelContext: modelContext)
+        }
+
+        for feedURL in targetURLs {
+            LibraryFavoritesStore.shared.removeAll(feedURL: feedURL)
+        }
+
+        for target in targets {
+            if selectedFeedID == target.id {
+                selectedFeedID = nil
+            }
+            modelContext.delete(target)
+        }
+        try? modelContext.save()
+
+        if selectedFeedID == nil {
+            selectedFeedID = remainingFeedID
+        }
+    }
+}
