@@ -147,22 +147,68 @@ enum BookStoragePaths {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     }
 
+    static var applicationSupportDirectory: URL {
+        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        prepareProtectedDirectory(url, excludeFromBackup: false)
+        return url
+    }
+
     static var booksDirectory: URL {
         let url = documentsDirectory.appendingPathComponent("Books", isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        prepareProtectedDirectory(url, excludeFromBackup: false)
         return url
     }
 
     static var coversDirectory: URL {
         let url = documentsDirectory.appendingPathComponent("Covers", isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        prepareProtectedDirectory(url, excludeFromBackup: false)
         return url
     }
 
     static var epubCacheDirectory: URL {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         let url = caches.appendingPathComponent("EPUBExtracted", isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        prepareProtectedDirectory(url, excludeFromBackup: true)
         return url
+    }
+
+    /// Private directory for AI chat conversations, configs, and attachments (outside file-shared Documents).
+    static var agentChatDirectory: URL {
+        let url = applicationSupportDirectory.appendingPathComponent("AgentChat", isDirectory: true)
+        prepareProtectedDirectory(url, excludeFromBackup: false)
+        return url
+    }
+
+    /// Legacy AgentChat path under Documents (kept only for one-time automatic migration).
+    static var legacyAgentChatDirectory: URL {
+        documentsDirectory.appendingPathComponent("AgentChat", isDirectory: true)
+    }
+
+    /// Creates a directory (if needed), sets `completeUntilFirstUserAuthentication` data protection,
+    /// and optionally marks it excluded from iCloud backups.
+    static func prepareProtectedDirectory(_ url: URL, excludeFromBackup: Bool) {
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: url.path) {
+            try? fm.createDirectory(
+                at: url,
+                withIntermediateDirectories: true,
+                attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
+            )
+        } else {
+            try? fm.setAttributes(
+                [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                ofItemAtPath: url.path
+            )
+        }
+        if excludeFromBackup {
+            setExcludedFromBackup(url, excluded: true)
+        }
+    }
+
+    static func setExcludedFromBackup(_ url: URL, excluded: Bool) {
+        var mutableURL = url
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = excluded
+        try? mutableURL.setResourceValues(values)
     }
 }

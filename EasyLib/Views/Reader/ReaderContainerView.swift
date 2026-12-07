@@ -79,6 +79,7 @@ struct ReaderContainerView: View {
     @State private var sessionStartDate: Date?
     @State private var sessionStartProgress: Double = 0
     @State private var sessionElapsedSeconds: Int = 0
+    @State private var progressSaveTask: Task<Void, Never>?
 
     // Tick every 1 second for accurate per-session duration tracking
     private let readingTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
@@ -931,7 +932,7 @@ struct ReaderContainerView: View {
         if !excerpt.isEmpty {
             currentExcerpt = excerpt
         }
-        persistReadingProgress()
+        scheduleDebouncedProgressSave()
     }
 
     private func jumpToChapter(_ index: Int, progress: Double, anchor: String?) {
@@ -982,7 +983,24 @@ struct ReaderContainerView: View {
         jumpToChapter(currentChapterIndex - 1, progress: 1.0, anchor: nil)
     }
 
+    private func scheduleDebouncedProgressSave() {
+        if !isBookmarkPreviewMode {
+            book.currentChapterIndex = currentChapterIndex
+            book.currentChapterProgress = currentChapterProgress
+            book.progress = overallProgress
+            book.lastOpenedAt = Date()
+        }
+        progressSaveTask?.cancel()
+        progressSaveTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1.0))
+            guard !Task.isCancelled else { return }
+            try? modelContext.save()
+        }
+    }
+
     private func persistReadingProgress() {
+        progressSaveTask?.cancel()
+        progressSaveTask = nil
         if isBookmarkPreviewMode {
             try? modelContext.save()
             return

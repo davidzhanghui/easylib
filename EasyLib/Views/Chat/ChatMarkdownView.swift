@@ -32,6 +32,29 @@ enum ChatMarkdownBlock: Identifiable, Equatable {
 }
 
 enum ChatMarkdownParser {
+    private final class CachedBlocksBox: NSObject {
+        let blocks: [ChatMarkdownBlock]
+        init(_ blocks: [ChatMarkdownBlock]) {
+            self.blocks = blocks
+        }
+    }
+
+    private static let cache: NSCache<NSString, CachedBlocksBox> = {
+        let c = NSCache<NSString, CachedBlocksBox>()
+        c.countLimit = 200
+        return c
+    }()
+
+    static func parseCached(_ source: String) -> [ChatMarkdownBlock] {
+        let key = source as NSString
+        if let hit = cache.object(forKey: key) {
+            return hit.blocks
+        }
+        let parsed = parse(source)
+        cache.setObject(CachedBlocksBox(parsed), forKey: key)
+        return parsed
+    }
+
     static func parse(_ source: String) -> [ChatMarkdownBlock] {
         let normalized = source
             .replacingOccurrences(of: "\r\n", with: "\n")
@@ -371,7 +394,7 @@ struct ChatMarkdownView: View {
     @State private var fullscreenMermaidCode: MermaidPreviewPayload?
 
     private var blocks: [ChatMarkdownBlock] {
-        ChatMarkdownParser.parse(text)
+        isStreaming ? ChatMarkdownParser.parse(text) : ChatMarkdownParser.parseCached(text)
     }
 
     var body: some View {

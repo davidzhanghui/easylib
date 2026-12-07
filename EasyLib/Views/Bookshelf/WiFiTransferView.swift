@@ -21,28 +21,44 @@ struct WiFiTransferView: View {
                         .font(.headline)
 
                     if !server.serverURLString.isEmpty {
-                        HStack(spacing: 10) {
-                            Text(server.serverURLString)
-                                .font(.system(.headline, design: .monospaced).weight(.semibold))
-                                .foregroundStyle(Color("AccentColor"))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
+                        VStack(spacing: 8) {
+                            HStack(spacing: 10) {
+                                Text(server.serverURLString)
+                                    .font(.system(.subheadline, design: .monospaced).weight(.semibold))
+                                    .foregroundStyle(Color("AccentColor"))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.65)
 
-                            Button {
-                                UIPasteboard.general.string = server.serverURLString
-                                copied = true
-                                Task {
-                                    try? await Task.sleep(for: .seconds(1.5))
-                                    copied = false
+                                Button {
+                                    UIPasteboard.general.string = server.serverURLString
+                                    copied = true
+                                    Task {
+                                        try? await Task.sleep(for: .seconds(1.5))
+                                        copied = false
+                                    }
+                                } label: {
+                                    Image(systemName: copied ? "checkmark.circle.fill" : "doc.on.doc")
+                                        .foregroundStyle(copied ? .green : Color("AccentColor"))
                                 }
-                            } label: {
-                                Image(systemName: copied ? "checkmark.circle.fill" : "doc.on.doc")
-                                    .foregroundStyle(copied ? .green : Color("AccentColor"))
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+
+                            if !server.authToken.isEmpty {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "lock.shield.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Text("一次性访问码：")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Text(server.authToken)
+                                        .font(.system(.subheadline, design: .monospaced).weight(.bold))
+                                        .foregroundStyle(.primary)
+                                }
                             }
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
                     }
 
                     if let error = server.statusError {

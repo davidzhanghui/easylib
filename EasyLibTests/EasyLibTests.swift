@@ -179,11 +179,16 @@ final class EasyLibTests: XCTestCase {
         var receivedName = ""
         var receivedContent = ""
 
-        server.start { tempURL, fileName in
-            receivedName = fileName
-            receivedContent = (try? String(contentsOf: tempURL, encoding: .utf8)) ?? ""
-            return (true, "已导入测试文件")
-        }
+        server.start(
+            onFileReceived: { tempURL, fileName in
+                receivedName = fileName
+                receivedContent = (try? String(contentsOf: tempURL, encoding: .utf8)) ?? ""
+                return (true, "已导入测试文件")
+            },
+            onBackupRequested: {
+                ("easylib-backup.json", Data(#"{"ok":true}"#.utf8))
+            }
+        )
         defer { server.stop() }
 
         // Wait until listener transitions to ready
@@ -192,19 +197,50 @@ final class EasyLibTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertTrue(server.isRunning, "WiFiTransferServer failed to start: \(server.statusError ?? "unknown")")
+        let token = server.authToken
+        XCTAssertEqual(token.count, 6, "One-time PIN token must be 6 digits")
+        XCTAssertTrue(server.serverURLString.contains("?token=\(token)"))
 
-        // 1. Test GET / upload webpage
+        // 0. Unauthenticated requests must be rejected with 401 and MUST NOT expose wildcard CORS
+        let (_, unauthHealthResp) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:8089/health")!)
+        let httpUnauthHealth = try XCTUnwrap(unauthHealthResp as? HTTPURLResponse)
+        XCTAssertEqual(httpUnauthHealth.statusCode, 401)
+        XCTAssertNil(httpUnauthHealth.value(forHTTPHeaderField: "Access-Control-Allow-Origin"))
+        XCTAssertEqual(httpUnauthHealth.value(forHTTPHeaderField: "X-Content-Type-Options"), "nosniff")
+        XCTAssertEqual(httpUnauthHealth.value(forHTTPHeaderField: "X-Frame-Options"), "DENY")
+
+        let (_, unauthBackupResp) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:8089/backup")!)
+        XCTAssertEqual((unauthBackupResp as? HTTPURLResponse)?.statusCode, 401)
+
+        var badTokenUploadReq = URLRequest(url: URL(string: "http://127.0.0.1:8089/upload")!)
+        badTokenUploadReq.httpMethod = "POST"
+        badTokenUploadReq.setValue("000000-wrong", forHTTPHeaderField: "X-Auth-Token")
+        badTokenUploadReq.httpBody = Data("test".utf8)
+        let (_, badTokenResp) = try await URLSession.shared.data(for: badTokenUploadReq)
+        XCTAssertEqual((badTokenResp as? HTTPURLResponse)?.statusCode, 401)
+
+        // Authorized backup download works
+        let (backupData, authBackupResp) = try await URLSession.shared.data(
+            from: URL(string: "http://127.0.0.1:8089/backup?token=\(token)")!
+        )
+        XCTAssertEqual((authBackupResp as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(String(decoding: backupData, as: UTF8.self), #"{"ok":true}"#)
+
+        // 1. Test GET / upload webpage (bundled wifi_transfer.html)
         let getURL = URL(string: "http://127.0.0.1:8089/")!
         let (getData, getResp) = try await URLSession.shared.data(from: getURL)
         let httpGet = try XCTUnwrap(getResp as? HTTPURLResponse)
         XCTAssertEqual(httpGet.statusCode, 200)
+        XCTAssertNil(httpGet.value(forHTTPHeaderField: "Access-Control-Allow-Origin"))
         let html = String(decoding: getData, as: UTF8.self)
         XCTAssertTrue(html.contains("轻阅 EasyLib · Wi-Fi 传书"))
+        XCTAssertFalse(html.contains(".innerHTML"), "Web UI should avoid dynamic innerHTML assignments")
 
-        // 2. Test POST /upload with Chinese filename
+        // 2. Test POST /upload with Chinese filename + auth token
         let uploadURL = URL(string: "http://127.0.0.1:8089/upload")!
         var req = URLRequest(url: uploadURL)
         req.httpMethod = "POST"
+        req.setValue(token, forHTTPHeaderField: "X-Auth-Token")
         let encodedName = "三体测试.txt".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
         req.setValue(encodedName, forHTTPHeaderField: "X-Filename")
         let payload = "第一章 科学边界\n测试正文内容。".data(using: .utf8)!
@@ -226,6 +262,7 @@ final class EasyLibTests: XCTestCase {
 
         var largeReq = URLRequest(url: uploadURL)
         largeReq.httpMethod = "POST"
+        largeReq.setValue(token, forHTTPHeaderField: "X-Auth-Token")
         let largeName = "e-book-《落榜神仙》作者：冰临神下.txt".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!
         largeReq.setValue(largeName, forHTTPHeaderField: "X-Filename")
         largeReq.httpBody = largePayload
@@ -240,6 +277,7 @@ final class EasyLibTests: XCTestCase {
         // 4. Test 0-byte empty file rejection returns 400 with clear reason
         var emptyReq = URLRequest(url: uploadURL)
         emptyReq.httpMethod = "POST"
+        emptyReq.setValue(token, forHTTPHeaderField: "X-Auth-Token")
         emptyReq.setValue("empty.txt", forHTTPHeaderField: "X-Filename")
         emptyReq.httpBody = Data()
         let (emptyData, emptyResp) = try await URLSession.shared.data(for: emptyReq)
@@ -1042,6 +1080,7 @@ final class EasyLibTests: XCTestCase {
         XCTAssertTrue(server.isRunning)
 
         let base = "http://127.0.0.1:\(testPort)"
+        let token = server.authToken
         let chunkA = Data(repeating: 0x41, count: 600_000)
         let chunkB = Data(repeating: 0x42, count: 450_000)
         var fullPayload = Data()
@@ -1051,6 +1090,7 @@ final class EasyLibTests: XCTestCase {
         // 1. Init chunked upload
         var initReq = URLRequest(url: URL(string: "\(base)/api/uploads/init")!)
         initReq.httpMethod = "POST"
+        initReq.setValue(token, forHTTPHeaderField: "X-Auth-Token")
         initReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
         initReq.httpBody = try JSONSerialization.data(withJSONObject: [
             "fileName": "图解密码技术.pdf",
@@ -1067,6 +1107,7 @@ final class EasyLibTests: XCTestCase {
         // 2. Upload chunk 1
         var put1 = URLRequest(url: URL(string: "\(base)/api/uploads/\(uploadId)/chunk?offset=0")!)
         put1.httpMethod = "PUT"
+        put1.setValue(token, forHTTPHeaderField: "X-Auth-Token")
         put1.httpBody = chunkA
         let (_, put1Resp) = try await URLSession.shared.data(for: put1)
         XCTAssertEqual((put1Resp as? HTTPURLResponse)?.statusCode, 200)
@@ -1082,6 +1123,7 @@ final class EasyLibTests: XCTestCase {
         // 4. Upload chunk 2 at resumed offset
         var put2 = URLRequest(url: URL(string: "\(base)/api/uploads/\(uploadId)/chunk?offset=\(chunkA.count)")!)
         put2.httpMethod = "PUT"
+        put2.setValue(token, forHTTPHeaderField: "X-Auth-Token")
         put2.httpBody = chunkB
         let (_, put2Resp) = try await URLSession.shared.data(for: put2)
         XCTAssertEqual((put2Resp as? HTTPURLResponse)?.statusCode, 200)
@@ -1089,6 +1131,7 @@ final class EasyLibTests: XCTestCase {
         // 5. Complete upload and verify byte-exact assembly
         var completeReq = URLRequest(url: URL(string: "\(base)/api/uploads/\(uploadId)/complete")!)
         completeReq.httpMethod = "POST"
+        completeReq.setValue(token, forHTTPHeaderField: "X-Auth-Token")
         let (doneData, doneResp) = try await URLSession.shared.data(for: completeReq)
         XCTAssertEqual((doneResp as? HTTPURLResponse)?.statusCode, 200)
         XCTAssertTrue(String(decoding: doneData, as: UTF8.self).contains("已分片导入"))
@@ -1098,6 +1141,7 @@ final class EasyLibTests: XCTestCase {
         // 6. Test cancel cleans up session immediately
         var cancelInitReq = URLRequest(url: URL(string: "\(base)/api/uploads/init")!)
         cancelInitReq.httpMethod = "POST"
+        cancelInitReq.setValue(token, forHTTPHeaderField: "X-Auth-Token")
         cancelInitReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
         cancelInitReq.httpBody = try JSONSerialization.data(withJSONObject: [
             "fileName": "cancel-me.pdf",
@@ -1110,10 +1154,13 @@ final class EasyLibTests: XCTestCase {
 
         var delReq = URLRequest(url: URL(string: "\(base)/api/uploads/\(cancelID)")!)
         delReq.httpMethod = "DELETE"
+        delReq.setValue(token, forHTTPHeaderField: "X-Auth-Token")
         let (_, delResp) = try await URLSession.shared.data(for: delReq)
         XCTAssertEqual((delResp as? HTTPURLResponse)?.statusCode, 200)
 
-        let (_, statusResp) = try await URLSession.shared.data(from: URL(string: "\(base)/api/uploads/\(cancelID)/status")!)
+        var statusReq = URLRequest(url: URL(string: "\(base)/api/uploads/\(cancelID)/status")!)
+        statusReq.setValue(token, forHTTPHeaderField: "X-Auth-Token")
+        let (_, statusResp) = try await URLSession.shared.data(for: statusReq)
         XCTAssertEqual((statusResp as? HTTPURLResponse)?.statusCode, 404)
     }
 
@@ -2082,6 +2129,201 @@ final class EasyLibTests: XCTestCase {
             )) as? String
             XCTAssertEqual(innerHTML, "", "KaTeX DOM #math must be cleared after render completes")
         }
+    }
+
+    // MARK: - Security, Architecture & Performance Hardening Tests
+
+    func testChatStoreKeychainSecretScrubbingLegacyMigrationAndDebouncedSave() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("easylib-sec-chat-\(UUID().uuidString)", isDirectory: true)
+        let legacyDir = root.appendingPathComponent("LegacyDocs/AgentChat", isDirectory: true)
+        let targetDir = root.appendingPathComponent("AppSupport/AgentChat", isDirectory: true)
+        let scopedKeychain = KeychainStore.scoped(for: targetDir)
+        defer {
+            scopedKeychain.deleteAll()
+            try? fm.removeItem(at: root)
+        }
+
+        try fm.createDirectory(at: legacyDir, withIntermediateDirectories: true)
+
+        // 1. Seed legacy plaintext JSON files (simulating pre-upgrade install under Documents/AgentChat)
+        let legacyProvider = LLMProviderConfig(
+            name: "LegacyProvider",
+            apiProtocol: .openAIChatCompletions,
+            baseURL: "https://api.deepseek.com/v1",
+            model: "deepseek-chat",
+            apiKey: "sk-legacy-plaintext-secret-999"
+        )
+        let legacyTools = DeepSeekToolsConfig(apiKey: "sk-tools-plaintext-secret-777")
+        try JSONEncoder().encode([legacyProvider]).write(to: legacyDir.appendingPathComponent("llm_providers.json"))
+        try JSONEncoder().encode(legacyTools).write(to: legacyDir.appendingPathComponent("deepseek_tools.json"))
+
+        // 2. Migrate directory from Documents -> Application Support
+        ChatStore.migrateLegacyDocumentsDirectoryIfNeeded(from: legacyDir, to: targetDir)
+        XCTAssertFalse(fm.fileExists(atPath: legacyDir.path), "Legacy Documents/AgentChat directory must be removed after migration")
+        XCTAssertTrue(fm.fileExists(atPath: targetDir.appendingPathComponent("llm_providers.json").path))
+
+        // 3. Loading ChatStore migrates plaintext keys into Keychain and scrubs JSON on disk
+        let store = ChatStore(baseDirectory: targetDir, keychain: scopedKeychain)
+        XCTAssertEqual(store.providers.first?.apiKey, "sk-legacy-plaintext-secret-999")
+        XCTAssertEqual(store.deepSeekToolsConfig.apiKey, "sk-tools-plaintext-secret-777")
+
+        let providersJSONText = try String(contentsOf: targetDir.appendingPathComponent("llm_providers.json"), encoding: .utf8)
+        let toolsJSONText = try String(contentsOf: targetDir.appendingPathComponent("deepseek_tools.json"), encoding: .utf8)
+        XCTAssertFalse(providersJSONText.contains("sk-legacy-plaintext-secret-999"), "API key must NOT remain in llm_providers.json")
+        XCTAssertFalse(toolsJSONText.contains("sk-tools-plaintext-secret-777"), "Tools API key must NOT remain in deepseek_tools.json")
+
+        // 4. Reloading restores secrets transparently from Keychain
+        let reloaded = ChatStore(baseDirectory: targetDir, keychain: scopedKeychain)
+        XCTAssertEqual(reloaded.providers.first?.apiKey, "sk-legacy-plaintext-secret-999")
+        XCTAssertEqual(reloaded.deepSeekToolsConfig.apiKey, "sk-tools-plaintext-secret-777")
+
+        // 5. Verify sortedConversations cache & debounced save + flush
+        let c1 = reloaded.createConversation(title: "第一会话")
+        let c2 = reloaded.createConversation(title: "第二会话")
+        reloaded.togglePinConversation(id: c1.id)
+        XCTAssertEqual(reloaded.sortedConversations.first?.id, c1.id)
+        XCTAssertEqual(reloaded.sortedConversations.last?.id, c2.id)
+
+        let msg = ChatMessage(role: .assistant, content: "初始内容")
+        reloaded.appendMessage(msg, to: c1.id)
+        reloaded.updateMessage(
+            id: msg.id,
+            in: c1.id,
+            content: "流式防抖更新最终内容",
+            reasoningContent: "",
+            persist: false,
+            debouncedPersist: true
+        )
+        reloaded.flushPendingSaves()
+
+        let afterFlush = ChatStore(baseDirectory: targetDir, keychain: scopedKeychain)
+        let persistedContent = afterFlush.conversations.first(where: { $0.id == c1.id })?.messages.last?.content
+        XCTAssertEqual(persistedContent, "流式防抖更新最终内容")
+
+        // 6. Deleting provider removes its secret from Keychain
+        afterFlush.deleteProvider(id: legacyProvider.id)
+        XCTAssertNil(scopedKeychain.get(account: "provider.\(legacyProvider.id.uuidString)"))
+    }
+
+    func testZipArchiveSecurityLimitsAndPrefixBoundary() throws {
+        // 1. Sibling directory with matching prefix must NOT pass boundary check
+        XCTAssertTrue(ZipArchive.isPath("/tmp/epub_dest/chapter1.xhtml", insideCanonicalDirectory: "/tmp/epub_dest"))
+        XCTAssertFalse(ZipArchive.isPath("/tmp/epub_dest_evil/pwn.xhtml", insideCanonicalDirectory: "/tmp/epub_dest"))
+        XCTAssertFalse(ZipArchive.isPath("/tmp/epub_dest2/a.txt", insideCanonicalDirectory: "/tmp/epub_dest"))
+
+        let fm = FileManager.default
+        let workDir = fm.temporaryDirectory.appendingPathComponent("easylib-zip-sec-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: workDir) }
+        try fm.createDirectory(at: workDir, withIntermediateDirectories: true)
+
+        // 2. Entry containing ".." path traversal segment must throw invalidEntryPath
+        let traversalZip = TestZipBuilder.buildZip(files: [
+            ("../escape.txt", Data("evil".utf8), false)
+        ])
+        let traversalURL = workDir.appendingPathComponent("traversal.zip")
+        try traversalZip.write(to: traversalURL)
+        XCTAssertThrowsError(
+            try ZipArchive.extract(from: traversalURL, to: workDir.appendingPathComponent("out1", isDirectory: true))
+        ) { error in
+            guard case ZipArchiveError.invalidEntryPath = error else {
+                XCTFail("Expected invalidEntryPath, got \(error)")
+                return
+            }
+        }
+
+        // 3. Entry count limit enforcement
+        let manyZip = TestZipBuilder.buildZip(files: [
+            ("a.txt", Data("1".utf8), false),
+            ("b.txt", Data("2".utf8), false),
+            ("c.txt", Data("3".utf8), false)
+        ])
+        let manyURL = workDir.appendingPathComponent("many.zip")
+        try manyZip.write(to: manyURL)
+        XCTAssertThrowsError(
+            try ZipArchive.extract(
+                from: manyURL,
+                to: workDir.appendingPathComponent("out2", isDirectory: true),
+                maxEntries: 2,
+                maxTotalBytes: 1024 * 1024,
+                maxSingleEntryBytes: 1024 * 1024,
+                maxRatio: 200
+            )
+        ) { error in
+            guard case ZipArchiveError.archiveLimitExceeded = error else {
+                XCTFail("Expected archiveLimitExceeded for maxEntries, got \(error)")
+                return
+            }
+        }
+
+        // 4. Uncompressed size limit enforcement (deflated repetitive payload)
+        let bigPayload = Data(repeating: 0x41, count: 64 * 1024)
+        let bombZip = TestZipBuilder.buildZip(files: [
+            ("bomb.txt", bigPayload, true)
+        ])
+        let bombURL = workDir.appendingPathComponent("bomb.zip")
+        try bombZip.write(to: bombURL)
+        XCTAssertThrowsError(
+            try ZipArchive.extract(
+                from: bombURL,
+                to: workDir.appendingPathComponent("out3", isDirectory: true),
+                maxEntries: 100,
+                maxTotalBytes: 8 * 1024,
+                maxSingleEntryBytes: 8 * 1024,
+                maxRatio: 200
+            )
+        ) { error in
+            guard case ZipArchiveError.archiveLimitExceeded = error else {
+                XCTFail("Expected archiveLimitExceeded for size cap, got \(error)")
+                return
+            }
+        }
+    }
+
+    func testCoverImageCacheMarkdownCacheAndBundledAssets() throws {
+        // 1. Verify extracted bundle resources load cleanly
+        XCTAssertFalse(ReflowableWebReaderView.bridgeJavaScript.isEmpty, "reader_bridge.js must be bundled and non-empty")
+        XCTAssertTrue(ReflowableWebReaderView.bridgeJavaScript.contains("window.EasyLib"))
+
+        // 2. Verify CoverImageCache downsampling and invalidation
+        let fm = FileManager.default
+        let imgURL = fm.temporaryDirectory.appendingPathComponent("easylib-cover-\(UUID().uuidString).png")
+        defer {
+            CoverImageCache.shared.invalidate(url: imgURL)
+            try? fm.removeItem(at: imgURL)
+        }
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 900, height: 1200))
+        let largeImg = renderer.image { ctx in
+            UIColor.systemBlue.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 900, height: 1200))
+        }
+        try XCTUnwrap(largeImg.pngData()).write(to: imgURL)
+
+        let cached1 = try XCTUnwrap(CoverImageCache.shared.image(for: imgURL, maxPixelSize: 300))
+        XCTAssertLessThanOrEqual(max(cached1.size.width * cached1.scale, cached1.size.height * cached1.scale), 305)
+        let cached2 = try XCTUnwrap(CoverImageCache.shared.image(for: imgURL, maxPixelSize: 300))
+        XCTAssertTrue(cached1 === cached2, "Second lookup must hit NSCache instance")
+        CoverImageCache.shared.invalidate(url: imgURL, maxPixelSize: 300)
+
+        // 3. Verify ChatMarkdownParser cached result equals direct parse
+        let sampleMD = "# 标题\n\n一段正文，包含 **加粗** 和 `code`。\n\n- 列表一\n- 列表二"
+        let direct = ChatMarkdownParser.parse(sampleMD)
+        let cached = ChatMarkdownParser.parseCached(sampleMD)
+        XCTAssertEqual(direct, cached)
+    }
+
+    func testModelContainerFactoryRecoversCorruptedStoreWithBackup() throws {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent("easylib-store-recovery-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: tempDir) }
+        try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+
+        let corruptedURL = tempDir.appendingPathComponent("corrupted.store")
+        try Data("NOT_A_VALID_SQLITE_DATABASE_HEADER_1234567890".utf8).write(to: corruptedURL)
+
+        let result = ModelContainerFactory.makeContainer(storeURL: corruptedURL)
+        XCTAssertNotNil(result.recoveryNotice, "Corrupted store should trigger recovery backup and user notice")
+        XCTAssertTrue(result.recoveryNotice?.contains("备份") == true)
     }
 }
 

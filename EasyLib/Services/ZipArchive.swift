@@ -6,6 +6,7 @@ enum ZipArchiveError: LocalizedError {
     case unsupportedCompression(UInt16)
     case decompressionFailed
     case invalidEntryPath
+    case archiveLimitExceeded(String)
 
     var errorDescription: String? {
         switch self {
@@ -17,6 +18,8 @@ enum ZipArchiveError: LocalizedError {
             return "EPUB 内容解压失败"
         case .invalidEntryPath:
             return "压缩包内包含非法文件路径"
+        case .archiveLimitExceeded(let reason):
+            return "压缩包超出安全限制：\(reason)"
         }
     }
 }
@@ -35,12 +38,43 @@ enum ZipArchive {
     private static let centralHeaderSignature: UInt32 = 0x02014b50
     private static let localHeaderSignature: UInt32 = 0x04034b50
 
+    /// Defensive extraction limits to prevent zip-bomb memory/disk exhaustion.
+    static let maxEntryCount: Int = 20_000
+    static let maxTotalUncompressedBytes: Int64 = 2 * 1024 * 1024 * 1024 // 2 GB
+    static let maxSingleEntryUncompressedBytes: Int64 = 512 * 1024 * 1024 // 512 MB
+    static let maxCompressionRatio: Double = 200.0
+    /// Compression-ratio check is only applied above this threshold so tiny sparse HTML/CSS files never false-positive.
+    static let compressionRatioMinBytes: Int = 1 * 1024 * 1024 // 1 MB
+
     static func extract(from archiveURL: URL, to destinationURL: URL) throws {
+        try extract(
+            from: archiveURL,
+            to: destinationURL,
+            maxEntries: maxEntryCount,
+            maxTotalBytes: maxTotalUncompressedBytes,
+            maxSingleEntryBytes: maxSingleEntryUncompressedBytes,
+            maxRatio: maxCompressionRatio
+        )
+    }
+
+    static func extract(
+        from archiveURL: URL,
+        to destinationURL: URL,
+        maxEntries: Int,
+        maxTotalBytes: Int64,
+        maxSingleEntryBytes: Int64,
+        maxRatio: Double
+    ) throws {
         let data = try Data(contentsOf: archiveURL, options: .mappedIfSafe)
-        let entries = try parseEntries(in: data)
+        let entries = try parseEntries(in: data, maxEntries: maxEntries)
         let fm = FileManager.default
         try fm.createDirectory(at: destinationURL, withIntermediateDirectories: true)
         let canonicalDestination = destinationURL.standardizedFileURL.path
+        let canonicalPrefix = canonicalDestination.hasSuffix("/")
+            ? canonicalDestination
+            : canonicalDestination + "/"
+
+        var totalExtractedBytes: Int64 = 0
 
         for entry in entries {
             let cleanRelative = entry.path
@@ -48,10 +82,13 @@ enum ZipArchive {
                 .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
 
             guard !cleanRelative.isEmpty else { continue }
-            guard !cleanRelative.contains("..") else { continue }
+            let pathSegments = cleanRelative.split(separator: "/", omittingEmptySubsequences: false)
+            guard !pathSegments.contains("..") else {
+                throw ZipArchiveError.invalidEntryPath
+            }
 
             let targetURL = destinationURL.appendingPathComponent(cleanRelative).standardizedFileURL
-            guard targetURL.path.hasPrefix(canonicalDestination) else {
+            guard isPath(targetURL.path, insideCanonicalDirectory: canonicalDestination, canonicalPrefix: canonicalPrefix) else {
                 throw ZipArchiveError.invalidEntryPath
             }
 
@@ -60,18 +97,52 @@ enum ZipArchive {
                 continue
             }
 
+            let remainingBudget = maxTotalBytes - totalExtractedBytes
+            guard remainingBudget >= 0 else {
+                throw ZipArchiveError.archiveLimitExceeded("总解压大小超出上限")
+            }
+            let entryHardLimit = min(maxSingleEntryBytes, remainingBudget)
+
+            if Int64(entry.uncompressedSize) > entryHardLimit {
+                throw ZipArchiveError.archiveLimitExceeded("单文件或总解压大小超出上限")
+            }
+            if entry.uncompressedSize > compressionRatioMinBytes, entry.compressedSize > 0 {
+                let declaredRatio = Double(entry.uncompressedSize) / Double(entry.compressedSize)
+                if declaredRatio > maxRatio {
+                    throw ZipArchiveError.archiveLimitExceeded("压缩比异常 (\(Int(declaredRatio))x)")
+                }
+            }
+
             try fm.createDirectory(at: targetURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let fileData = try extractEntryData(entry, from: data)
+            let fileData = try extractEntryData(
+                entry,
+                from: data,
+                maxOutputBytes: Int(min(entryHardLimit, Int64(Int.max))),
+                maxRatio: maxRatio
+            )
+            totalExtractedBytes += Int64(fileData.count)
+            if totalExtractedBytes > maxTotalBytes {
+                throw ZipArchiveError.archiveLimitExceeded("总解压大小超出上限")
+            }
             try fileData.write(to: targetURL, options: .atomic)
         }
     }
 
-    static func listEntries(in archiveURL: URL) throws -> [ZipEntry] {
-        let data = try Data(contentsOf: archiveURL, options: .mappedIfSafe)
-        return try parseEntries(in: data)
+    static func isPath(
+        _ candidatePath: String,
+        insideCanonicalDirectory canonicalDestination: String,
+        canonicalPrefix: String? = nil
+    ) -> Bool {
+        let prefix = canonicalPrefix ?? (canonicalDestination.hasSuffix("/") ? canonicalDestination : canonicalDestination + "/")
+        return candidatePath == canonicalDestination || candidatePath.hasPrefix(prefix)
     }
 
-    private static func parseEntries(in data: Data) throws -> [ZipEntry] {
+    static func listEntries(in archiveURL: URL) throws -> [ZipEntry] {
+        let data = try Data(contentsOf: archiveURL, options: .mappedIfSafe)
+        return try parseEntries(in: data, maxEntries: maxEntryCount)
+    }
+
+    private static func parseEntries(in data: Data, maxEntries: Int) throws -> [ZipEntry] {
         guard data.count >= 22 else {
             throw ZipArchiveError.invalidArchive
         }
@@ -94,6 +165,9 @@ enum ZipArchive {
         }
 
         let entryCount = Int(readUInt16LE(data, at: eocd + 10))
+        guard entryCount <= maxEntries else {
+            throw ZipArchiveError.archiveLimitExceeded("条目数量过多 (\(entryCount))")
+        }
         let centralDirSize = Int(readUInt32LE(data, at: eocd + 12))
         let centralDirOffset = Int(readUInt32LE(data, at: eocd + 16))
 
@@ -148,7 +222,12 @@ enum ZipArchive {
         return entries
     }
 
-    private static func extractEntryData(_ entry: ZipEntry, from data: Data) throws -> Data {
+    private static func extractEntryData(
+        _ entry: ZipEntry,
+        from data: Data,
+        maxOutputBytes: Int,
+        maxRatio: Double
+    ) throws -> Data {
         let localOffset = entry.localHeaderOffset
         guard localOffset + 30 <= data.count,
               readUInt32LE(data, at: localOffset) == localHeaderSignature else {
@@ -168,18 +247,36 @@ enum ZipArchive {
 
         switch entry.compressionMethod {
         case 0:
+            guard payload.count <= maxOutputBytes else {
+                throw ZipArchiveError.archiveLimitExceeded("文件大小超出上限")
+            }
             return payload
         case 8:
             if entry.uncompressedSize == 0 && payload.isEmpty {
                 return Data()
             }
-            return try decompressRawDeflate(payload, expectedSize: entry.uncompressedSize)
+            let output = try decompressRawDeflate(
+                payload,
+                expectedSize: entry.uncompressedSize,
+                maxOutputBytes: maxOutputBytes
+            )
+            if output.count > compressionRatioMinBytes, payload.count > 0 {
+                let actualRatio = Double(output.count) / Double(payload.count)
+                if actualRatio > maxRatio {
+                    throw ZipArchiveError.archiveLimitExceeded("解压膨胀比异常 (\(Int(actualRatio))x)")
+                }
+            }
+            return output
         default:
             throw ZipArchiveError.unsupportedCompression(entry.compressionMethod)
         }
     }
 
-    static func decompressRawDeflate(_ compressed: Data, expectedSize: Int = 0) throws -> Data {
+    static func decompressRawDeflate(
+        _ compressed: Data,
+        expectedSize: Int = 0,
+        maxOutputBytes: Int = Int(maxSingleEntryUncompressedBytes)
+    ) throws -> Data {
         if compressed.isEmpty { return Data() }
 
         let dummyPointer = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
@@ -204,7 +301,7 @@ enum ZipArchive {
 
         var output = Data()
         if expectedSize > 0 {
-            output.reserveCapacity(min(expectedSize, 16 * 1024 * 1024))
+            output.reserveCapacity(min(min(expectedSize, maxOutputBytes), 16 * 1024 * 1024))
         }
 
         try compressed.withUnsafeBytes { rawBuffer in
@@ -222,6 +319,9 @@ enum ZipArchive {
                 let status = compression_stream_process(&stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
                 let produced = chunkSize - stream.dst_size
                 if produced > 0 {
+                    if output.count + produced > maxOutputBytes {
+                        throw ZipArchiveError.archiveLimitExceeded("解压输出超出单文件上限")
+                    }
                     output.append(dstBuffer, count: produced)
                 }
 

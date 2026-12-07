@@ -170,6 +170,7 @@ enum BookImportService {
 
         if let coverData = metadata.coverData, !coverData.isEmpty {
             if let oldCover = existingBook.coverURL {
+                CoverImageCache.shared.invalidate(url: oldCover)
                 try? fm.removeItem(at: oldCover)
             }
             existingBook.coverFileName = persistCoverImage(coverData, bookId: existingBook.id)
@@ -210,12 +211,15 @@ enum BookImportService {
     private static func persistCoverImage(_ coverData: Data, bookId: UUID) -> String? {
         let name = "\(bookId.uuidString).jpg"
         let coverURL = BookStoragePaths.coversDirectory.appendingPathComponent(name)
+        let writeOptions: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
         if let uiImage = UIImage(data: coverData),
            let jpeg = uiImage.jpegData(compressionQuality: 0.85) {
-            try? jpeg.write(to: coverURL, options: .atomic)
+            try? jpeg.write(to: coverURL, options: writeOptions)
+            CoverImageCache.shared.invalidate(url: coverURL)
             return name
         } else {
-            try? coverData.write(to: coverURL, options: .atomic)
+            try? coverData.write(to: coverURL, options: writeOptions)
+            CoverImageCache.shared.invalidate(url: coverURL)
             return name
         }
     }
@@ -261,6 +265,7 @@ enum BookImportService {
         let fm = FileManager.default
         try? fm.removeItem(at: book.fileURL)
         if let coverURL = book.coverURL {
+            CoverImageCache.shared.invalidate(url: coverURL)
             try? fm.removeItem(at: coverURL)
         }
         if book.format == .epub {
@@ -296,6 +301,10 @@ enum BookImportService {
 
         do {
             try fm.copyItem(at: sourceURL, to: storedFileURL)
+            try? fm.setAttributes(
+                [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication],
+                ofItemAtPath: storedFileURL.path
+            )
         } catch {
             throw BookImportError.storageWriteFailed(error.localizedDescription)
         }

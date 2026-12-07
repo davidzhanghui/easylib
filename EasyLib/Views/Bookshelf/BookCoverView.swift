@@ -11,7 +11,7 @@ struct BookCoverView: View {
             .overlay {
                 GeometryReader { geo in
                     ZStack(alignment: .topTrailing) {
-                        if let url = book.coverURL, let image = UIImage(contentsOfFile: url.path) {
+                        if let url = book.coverURL, let image = CoverImageCache.shared.image(for: url) {
                             Image(uiImage: image)
                                 .resizable()
                                 .scaledToFill()
