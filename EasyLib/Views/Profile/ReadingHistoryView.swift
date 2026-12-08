@@ -81,37 +81,62 @@ struct WeeklyReadingChartView: View {
     }
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            ForEach(stats) { item in
-                VStack(spacing: 6) {
-                    Text(item.minutes > 0 ? "\(item.minutes)" : "")
-                        .font(.system(size: 10, weight: .medium).monospacedDigit())
-                        .foregroundStyle(item.isToday ? Color("AccentColor") : .secondary)
-                        .frame(height: 14)
+        VStack(spacing: 6) {
+            HStack(alignment: .bottom, spacing: 10) {
+                ForEach(stats) { item in
+                    VStack(spacing: 5) {
+                        Text(item.minutes > 0 ? "\(item.minutes)" : "")
+                            .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                            .foregroundStyle(item.isToday ? WeReadColors.accent : .secondary)
+                            .frame(height: 14)
 
-                    GeometryReader { geo in
-                        let ratio = CGFloat(item.minutes) / CGFloat(maxMinutes)
-                        let barHeight = item.minutes > 0 ? max(ratio * geo.size.height, 8) : 4
-                        VStack {
-                            Spacer(minLength: 0)
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .fill(
-                                    item.minutes == 0
-                                        ? Color.primary.opacity(0.08)
-                                        : (item.isToday
-                                            ? Color("AccentColor")
-                                            : Color("AccentColor").opacity(0.45))
-                                )
-                                .frame(height: barHeight)
+                        GeometryReader { geo in
+                            let ratio = CGFloat(item.minutes) / CGFloat(maxMinutes)
+                            let barHeight = item.minutes > 0 ? max(ratio * geo.size.height, 8) : 4
+                            VStack {
+                                Spacer(minLength: 0)
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .fill(
+                                        item.minutes == 0
+                                            ? AnyShapeStyle(Color.primary.opacity(0.08))
+                                            : (item.isToday
+                                                ? AnyShapeStyle(
+                                                    LinearGradient(
+                                                        colors: [WeReadColors.accent, WeReadColors.accent.opacity(0.75)],
+                                                        startPoint: .top,
+                                                        endPoint: .bottom
+                                                    )
+                                                )
+                                                : AnyShapeStyle(WeReadColors.accent.opacity(0.38)))
+                                    )
+                                    .frame(height: barHeight)
+                            }
                         }
-                    }
-                    .frame(height: 68)
+                        .frame(height: 68)
 
-                    Text(item.label)
-                        .font(.caption2.weight(item.isToday ? .semibold : .regular))
-                        .foregroundStyle(item.isToday ? Color("AccentColor") : .secondary)
+                        Text(item.label)
+                            .font(.caption2.weight(item.isToday ? .semibold : .regular))
+                            .foregroundStyle(item.isToday ? WeReadColors.accent : .secondary)
+                            .padding(.horizontal, item.isToday ? 5 : 0)
+                            .padding(.vertical, 1.5)
+                            .background(
+                                item.isToday ? WeReadColors.accent.opacity(0.12) : Color.clear,
+                                in: Capsule()
+                            )
+                    }
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: .infinity)
+            }
+            .background(alignment: .bottom) {
+                VStack(spacing: 28) {
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.04))
+                        .frame(height: 0.5)
+                    Rectangle()
+                        .fill(Color.primary.opacity(0.04))
+                        .frame(height: 0.5)
+                }
+                .padding(.bottom, 22)
             }
         }
         .padding(.top, 4)
@@ -190,8 +215,11 @@ struct ReadingHistoryView: View {
                     }
                 }
                 .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
+                .background(WeReadColors.pageBackground)
             }
         }
+        .background(WeReadColors.pageBackground)
         .navigationTitle("每次阅读记录")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -201,8 +229,12 @@ struct ReadingSessionRow: View {
     let session: ReadingSession
 
     var body: some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 11) {
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(WeReadColors.accent.opacity(0.45))
+                .frame(width: 3, height: 34)
+
+            VStack(alignment: .leading, spacing: 3) {
                 Text(session.bookTitle)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
@@ -228,10 +260,10 @@ struct ReadingSessionRow: View {
 
             Text(session.formattedDuration)
                 .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(Color("AccentColor"))
+                .foregroundStyle(WeReadColors.accent)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(Color("AccentColor").opacity(0.12), in: Capsule())
+                .background(WeReadColors.accent.opacity(0.11), in: Capsule())
         }
         .padding(.vertical, 2)
     }

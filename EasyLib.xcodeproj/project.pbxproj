@@ -11,6 +11,7 @@
 		076321BE7045CC77950405AF /* TXTParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64908DE1ED26437CE2086AD3 /* TXTParser.swift */; };
 		07A5019A84ADC6B44ED76518 /* BookshelfView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28A8E5E8F5D31B43333F6F14 /* BookshelfView.swift */; };
 		0AF5CAA41D6D37D1FC7C5E2D /* KaTeX_Script-Regular.woff2 in Resources */ = {isa = PBXBuildFile; fileRef = 64CFFBDE18994903435D65FC /* KaTeX_Script-Regular.woff2 */; };
+		0B5A2B97C6896152CF3A9D69 /* ProfileSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23755F4F83AB664D6F8F7F7B /* ProfileSettingsView.swift */; };
 		0F5EB323294AD8A822679175 /* chat_mascot.gif in Resources */ = {isa = PBXBuildFile; fileRef = 4E1F9F9FE6CF76636670F23F /* chat_mascot.gif */; };
 		0FE30E7006CB147B24C6FE78 /* ReaderSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 040C2B8368795A6A0B51DDAC /* ReaderSettingsSheet.swift */; };
 		1333DF53DBD5092F7EF8E27A /* katex.min.js in Resources */ = {isa = PBXBuildFile; fileRef = 6D3F456D93AA42E7449509F0 /* katex.min.js */; };
@@ -75,6 +76,7 @@
 		C90D2C9298E7C2CE6A4CAC2F /* KaTeX_Size2-Regular.woff2 in Resources */ = {isa = PBXBuildFile; fileRef = 4284800384C8799387EFE051 /* KaTeX_Size2-Regular.woff2 */; };
 		C9266E46D32123299B704B30 /* KaTeX_Size1-Regular.woff2 in Resources */ = {isa = PBXBuildFile; fileRef = ED85E4FFFD73D2C16B753204 /* KaTeX_Size1-Regular.woff2 */; };
 		CAE4B6280B11633299C46FDB /* AgentChatView+Actions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 101656858DCFD9EAEB31CAA6 /* AgentChatView+Actions.swift */; };
+		CE6392CADA5B6BB4E65E650A /* WeReadTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2457128018462EB29C95A65A /* WeReadTheme.swift */; };
 		D12FD3C8EA4ECEB4B389048E /* ScrollableTextField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A6F2E8C73D7CB4DD06DDF4A /* ScrollableTextField.swift */; };
 		D5C870685C804904B77004A6 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 65A525C70B72E1D19E1D0E6A /* Assets.xcassets */; };
 		D7DF283F4805FBE324312C53 /* KaTeX_SansSerif-Italic.woff2 in Resources */ = {isa = PBXBuildFile; fileRef = 081DAA1F147E6E0E74B982EB /* KaTeX_SansSerif-Italic.woff2 */; };
@@ -124,6 +126,8 @@
 		1A8F476A31A7FC60150ED6C9 /* KaTeX_Math-Italic.woff2 */ = {isa = PBXFileReference; path = "KaTeX_Math-Italic.woff2"; sourceTree = "<group>"; };
 		204AE666C507DC3B75E12229 /* BookContentTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookContentTypes.swift; sourceTree = "<group>"; };
 		216FE8A0C693CBB7F9B430E3 /* KaTeX_Size4-Regular.woff2 */ = {isa = PBXFileReference; path = "KaTeX_Size4-Regular.woff2"; sourceTree = "<group>"; };
+		23755F4F83AB664D6F8F7F7B /* ProfileSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileSettingsView.swift; sourceTree = "<group>"; };
+		2457128018462EB29C95A65A /* WeReadTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeReadTheme.swift; sourceTree = "<group>"; };
 		271E92A88AB004528D4BAF08 /* KaTeX_Typewriter-Regular.woff2 */ = {isa = PBXFileReference; path = "KaTeX_Typewriter-Regular.woff2"; sourceTree = "<group>"; };
 		2873E6DB5FD6AD86144E871F /* AgentChatView+Composer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AgentChatView+Composer.swift"; sourceTree = "<group>"; };
 		28A8E5E8F5D31B43333F6F14 /* BookshelfView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookshelfView.swift; sourceTree = "<group>"; };
@@ -210,6 +214,7 @@
 		15CA49925FDDC7BA86E9D6E7 /* Profile */ = {
 			isa = PBXGroup;
 			children = (
+				23755F4F83AB664D6F8F7F7B /* ProfileSettingsView.swift */,
 				09B496F19B8E6F18D4CD41DF /* ReadingHistoryView.swift */,
 			);
 			path = Profile;
@@ -351,6 +356,7 @@
 			isa = PBXGroup;
 			children = (
 				1A6F2E8C73D7CB4DD06DDF4A /* ScrollableTextField.swift */,
+				2457128018462EB29C95A65A /* WeReadTheme.swift */,
 			);
 			path = Common;
 			sourceTree = "<group>";
@@ -598,6 +604,7 @@
 				87FD521C86D60C4FB72C0E13 /* OnlineLibraryView.swift in Sources */,
 				849C9F6D7768EE5F4B1A5B3F /* PDFParser.swift in Sources */,
 				7BDD2CBB42A025952599D598 /* PDFReaderEngineView.swift in Sources */,
+				0B5A2B97C6896152CF3A9D69 /* ProfileSettingsView.swift in Sources */,
 				645A81F5AC48BFEEF685CFFB /* QuickNote.swift in Sources */,
 				9B70E290757CA3B0752CFFEA /* QuickNoteEditorSheet.swift in Sources */,
 				8B092042CCB0EFD7E4A4322E /* QuickNotesView.swift in Sources */,
@@ -613,6 +620,7 @@
 				D12FD3C8EA4ECEB4B389048E /* ScrollableTextField.swift in Sources */,
 				9F4D6D56344DD0A6046DC150 /* SpeechRecognizerService.swift in Sources */,
 				076321BE7045CC77950405AF /* TXTParser.swift in Sources */,
+				CE6392CADA5B6BB4E65E650A /* WeReadTheme.swift in Sources */,
 				8DCB2F0F2577ED7B8068B220 /* WiFiChunkedUploadManager.swift in Sources */,
 				7921488FCE39DEAD69E6FF70 /* WiFiHTTPConnectionSession.swift in Sources */,
 				A07E427A72A7D91E8EDC58E7 /* WiFiTransferServer.swift in Sources */,

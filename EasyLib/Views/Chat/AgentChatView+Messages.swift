@@ -159,12 +159,12 @@ extension AgentChatView {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 11)
                     .background(
-                        Color(.secondarySystemGroupedBackground),
+                        WeReadColors.cardBackground,
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.05), lineWidth: 0.6)
+                            .stroke(WeReadColors.cardBorder(for: colorScheme), lineWidth: 0.6)
                     )
                 } else if msg.isError {
                     Text(msg.content)
@@ -191,16 +191,22 @@ extension AgentChatView {
                         }
                     )
                     .textSelection(.enabled)
-                    .padding(.horizontal, 13)
-                    .padding(.vertical, 11)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(
-                        Color(.secondarySystemGroupedBackground),
+                        WeReadColors.cardBackground,
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .stroke(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.05), lineWidth: 0.6)
+                            .stroke(WeReadColors.cardBorder(for: colorScheme), lineWidth: 0.6)
+                    )
+                    .shadow(
+                        color: WeReadColors.cardShadow(for: colorScheme),
+                        radius: 8,
+                        x: 0,
+                        y: 2
                     )
                 }
 
@@ -208,7 +214,7 @@ extension AgentChatView {
                 if !msg.content.isEmpty && !isMessageStreaming {
                     let isCopied = copiedMessageID == msg.id
                     VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 14) {
+                        HStack(spacing: 8) {
                             Button {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                 UIPasteboard.general.string = msg.content
@@ -221,7 +227,10 @@ extension AgentChatView {
                                 }
                             } label: {
                                 Label(isCopied ? "已复制" : "复制", systemImage: isCopied ? "checkmark" : "doc.on.doc")
-                                    .foregroundStyle(isCopied ? .green : .secondary)
+                                    .foregroundStyle(isCopied ? WeReadColors.freshGreen : .secondary)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(WeReadColors.cardBackground, in: Capsule())
                             }
 
                             if !msg.isError {
@@ -231,30 +240,41 @@ extension AgentChatView {
                                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                     toggleTTSPlayback(for: msg)
                                 } label: {
-                                    if isTTSLoading {
-                                        HStack(spacing: 4) {
-                                            ProgressView().controlSize(.mini)
-                                            Text("合成中")
+                                    Group {
+                                        if isTTSLoading {
+                                            HStack(spacing: 4) {
+                                                ProgressView().controlSize(.mini)
+                                                Text("合成中")
+                                            }
+                                            .foregroundStyle(WeReadColors.accent)
+                                        } else if isTTSPlaying {
+                                            Label("停止", systemImage: "stop.circle.fill")
+                                                .foregroundStyle(WeReadColors.accent)
+                                        } else {
+                                            Label("朗读", systemImage: "speaker.wave.2")
                                         }
-                                        .foregroundStyle(Color("AccentColor"))
-                                    } else if isTTSPlaying {
-                                        Label("停止", systemImage: "stop.circle.fill")
-                                            .foregroundStyle(Color("AccentColor"))
-                                    } else {
-                                        Label("朗读", systemImage: "speaker.wave.2")
                                     }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(WeReadColors.cardBackground, in: Capsule())
                                 }
 
                                 Button {
                                     saveTextToQuickNote(msg.content, kind: .idea)
                                 } label: {
                                     Label("转灵感", systemImage: "lightbulb")
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(WeReadColors.cardBackground, in: Capsule())
                                 }
 
                                 Button {
                                     saveTextToQuickNote(msg.content, kind: .task)
                                 } label: {
                                     Label("转待办", systemImage: "checklist")
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(WeReadColors.cardBackground, in: Capsule())
                                 }
                             }
 
@@ -264,6 +284,9 @@ extension AgentChatView {
                                     regenerateLastReply()
                                 } label: {
                                     Label("重试", systemImage: "arrow.clockwise")
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(WeReadColors.cardBackground, in: Capsule())
                                 }
                             }
                         }

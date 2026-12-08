@@ -1,5 +1,6 @@
 import SwiftData
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 private enum BookshelfSortOrder: String, CaseIterable, Identifiable {
@@ -11,17 +12,43 @@ private enum BookshelfSortOrder: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+private enum BookshelfFilterOption: Hashable, Identifiable {
+    case all
+    case reading
+    case unread
+    case format(BookFormat)
+
+    var id: String {
+        switch self {
+        case .all: return "all"
+        case .reading: return "reading"
+        case .unread: return "unread"
+        case .format(let format): return "fmt-\(format.rawValue)"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .all: return "全部"
+        case .reading: return "在读"
+        case .unread: return "未读"
+        case .format(let format): return format.displayName
+        }
+    }
+}
+
 struct BookshelfView: View {
     @Binding var toastMessage: String?
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(ReaderSettings.self) private var settings
 
     @Query(sort: \Book.addedAt, order: .reverse) private var allBooks: [Book]
     @Query(sort: \ReadingSession.startedAt, order: .reverse) private var sessions: [ReadingSession]
 
     @State private var searchText = ""
-    @State private var selectedFormat: BookFormat?
+    @State private var selectedFilter: BookshelfFilterOption = .all
     @State private var sortOrder: BookshelfSortOrder = .recentRead
     @State private var showFileImporter = false
     @State private var showWiFiTransfer = false
@@ -45,12 +72,47 @@ struct BookshelfView: View {
         allBooks.filter { !$0.isLibraryArticle }
     }
 
+    private func isBookStarted(_ book: Book) -> Bool {
+        book.progress > 0.00001 || book.currentChapterIndex > 0 || book.currentChapterProgress > 0.01 || book.readingSeconds >= 5
+    }
+
+    private var filterOptions: [BookshelfFilterOption] {
+        var options: [BookshelfFilterOption] = [.all, .reading, .unread]
+        for format in BookFormat.allCases {
+            if shelfBooks.contains(where: { $0.format == format }) {
+                options.append(.format(format))
+            }
+        }
+        return options
+    }
+
+    private func filterBadgeCount(for option: BookshelfFilterOption) -> Int {
+        switch option {
+        case .all:
+            return shelfBooks.count
+        case .reading:
+            return shelfBooks.filter { isBookStarted($0) && $0.progress < 0.999 }.count
+        case .unread:
+            return shelfBooks.filter { !isBookStarted($0) }.count
+        case .format(let fmt):
+            return shelfBooks.filter { $0.format == fmt }.count
+        }
+    }
+
     private var filteredBooks: [Book] {
         shelfBooks
             .filter { book in
-                if let format = selectedFormat, book.format != format {
-                    return false
+                switch selectedFilter {
+                case .all:
+                    break
+                case .reading:
+                    if !isBookStarted(book) || book.progress >= 0.999 { return false }
+                case .unread:
+                    if isBookStarted(book) { return false }
+                case .format(let format):
+                    if book.format != format { return false }
                 }
+
                 if !searchText.isEmpty {
                     let q = searchText.lowercased()
                     return book.title.lowercased().contains(q) || book.author.lowercased().contains(q)
@@ -82,7 +144,7 @@ struct BookshelfView: View {
     }
 
     private let gridColumns = [
-        GridItem(.adaptive(minimum: 104, maximum: 132), spacing: 18, alignment: .top)
+        GridItem(.adaptive(minimum: 98, maximum: 132), spacing: 18, alignment: .top)
     ]
 
     var body: some View {
@@ -94,18 +156,25 @@ struct BookshelfView: View {
                     shelfContentView
                 }
             }
-            .background(Color(.systemGroupedBackground))
+            .background(WeReadColors.pageBackground)
             .navigationTitle(isManaging ? "已选 \(selectedBookIDs.count) 本" : "书架")
             .searchable(text: $searchText, prompt: "搜索书名或作者")
             .toolbar {
                 if !shelfBooks.isEmpty {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button(isManaging ? "完成" : "管理") {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                isManaging.toggle()
-                                if !isManaging {
-                                    selectedBookIDs.removeAll()
+                        HStack(spacing: 10) {
+                            Button(isManaging ? "完成" : "管理") {
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
+                                    isManaging.toggle()
+                                    if !isManaging {
+                                        selectedBookIDs.removeAll()
+                                    }
                                 }
+                            }
+                            .fontWeight(isManaging ? .semibold : .regular)
+
+                            if !isManaging {
+                                todayReadingPill
                             }
                         }
                     }
@@ -125,6 +194,7 @@ struct BookshelfView: View {
                 } else {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             withAnimation(.easeInOut(duration: 0.2)) {
                                 settings.isGridMode.toggle()
                             }
@@ -243,15 +313,52 @@ struct BookshelfView: View {
                                 .font(.subheadline.weight(.medium))
                         }
                         .padding(24)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
                 }
             }
         }
     }
 
+    private var todayReadingPill: some View {
+        let hasReadToday = todayReadingSeconds > 0
+        return HStack(spacing: 4) {
+            Image(systemName: hasReadToday ? "flame.fill" : "book.fill")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(hasReadToday ? WeReadColors.accent : .secondary)
+            Text(hasReadToday ? "今日 \(ReadingStatsHelper.formatShortDuration(todayReadingSeconds))" : "今日未读")
+                .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                .foregroundStyle(hasReadToday ? WeReadColors.accent : .secondary)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(
+            hasReadToday ? WeReadColors.accent.opacity(0.11) : WeReadColors.secondaryCardBackground,
+            in: Capsule()
+        )
+    }
+
     private var manageBottomBar: some View {
-        HStack {
+        let selectedTargets = shelfBooks.filter { selectedBookIDs.contains($0.id) }
+        let allSelectedPinned = !selectedTargets.isEmpty && selectedTargets.allSatisfy(\.isPinned)
+
+        return HStack(spacing: 12) {
+            Button {
+                batchTogglePin(pin: !allSelectedPinned)
+            } label: {
+                Label(
+                    allSelectedPinned ? "取消置顶" : "置顶 (\(selectedBookIDs.count))",
+                    systemImage: allSelectedPinned ? "pin.slash" : "pin.fill"
+                )
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(WeReadColors.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .foregroundStyle(WeReadColors.accent)
+            }
+            .buttonStyle(.plain)
+            .disabled(selectedBookIDs.isEmpty)
+
             Button(role: .destructive) {
                 showBatchDeleteConfirm = true
             } label: {
@@ -259,58 +366,79 @@ struct BookshelfView: View {
                     .font(.subheadline.weight(.semibold))
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
+                    .background(
+                        selectedBookIDs.isEmpty ? Color.red.opacity(0.35) : Color.red,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                    .foregroundStyle(.white)
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.red)
+            .buttonStyle(.plain)
             .disabled(selectedBookIDs.isEmpty)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .background(.ultraThinMaterial)
+        .overlay(alignment: .top) { Divider() }
     }
 
     private var emptyShelfView: some View {
         ScrollView {
             VStack(spacing: 22) {
-                Spacer(minLength: 80)
+                Spacer(minLength: 48)
 
-                Image(systemName: "book.closed.fill")
-                    .font(.system(size: 56))
-                    .foregroundStyle(Color("AccentColor").opacity(0.85))
+                VStack(spacing: 14) {
+                    ZStack {
+                        Circle()
+                            .fill(WeReadColors.accent.opacity(0.11))
+                            .frame(width: 82, height: 82)
+                        Image(systemName: "books.vertical.fill")
+                            .font(.system(size: 36))
+                            .foregroundStyle(WeReadColors.accent)
+                    }
 
-                VStack(spacing: 8) {
                     Text("书架还是空的")
                         .font(.title3.weight(.semibold))
-                    Text("支持导入 EPUB、PDF、TXT 电子书\n可通过系统文件、AirDrop、Wi-Fi 传书或 Mac Finder 添加")
+
+                    Text("支持 EPUB、PDF、TXT 电子书\n可通过系统文件、Wi-Fi 传书或 Mac Finder 添加")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 28)
+                        .lineSpacing(3)
                 }
+                .padding(.horizontal, 24)
 
-                HStack(spacing: 12) {
-                    Button {
+                VStack(spacing: 10) {
+                    emptyImportOptionCard(
+                        icon: "folder.badge.plus",
+                        color: WeReadColors.accent,
+                        title: "从「文件」/ iCloud 导入",
+                        subtitle: "选择手机本地或 iCloud Drive 中的电子书"
+                    ) {
                         showFileImporter = true
-                    } label: {
-                        Label("从文件导入", systemImage: "folder.badge.plus")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 11)
                     }
-                    .buttonStyle(.borderedProminent)
 
-                    Button {
+                    emptyImportOptionCard(
+                        icon: "wifi",
+                        color: WeReadColors.freshGreen,
+                        title: "Wi-Fi 电脑网页传书",
+                        subtitle: "同一局域网拖拽上传，支持大文件断点续传"
+                    ) {
                         showWiFiTransfer = true
-                    } label: {
-                        Label("Wi-Fi 传书", systemImage: "wifi")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 11)
                     }
-                    .buttonStyle(.bordered)
+
+                    emptyImportOptionCard(
+                        icon: "arrow.triangle.2.circlepath",
+                        color: WeReadColors.warmOrange,
+                        title: "扫描 Finder / AirDrop 文件",
+                        subtitle: "自动扫描应用文档共享目录中的新书"
+                    ) {
+                        Task {
+                            let count = await BookImportService.scanSharedFolders(modelContext: modelContext)
+                            showToast(count > 0 ? "已导入 \(count) 本新书" : "共享目录暂无新文件")
+                        }
+                    }
                 }
-                .padding(.top, 4)
+                .padding(.horizontal, 16)
 
                 Spacer(minLength: 40)
             }
@@ -318,10 +446,38 @@ struct BookshelfView: View {
         }
     }
 
+    private func emptyImportOptionCard(
+        icon: String,
+        color: Color,
+        title: String,
+        subtitle: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                WeReadIconBadge(systemName: icon, color: color, size: 38, cornerRadius: 10)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .weReadCard(cornerRadius: 16, padding: 14)
+        }
+        .buttonStyle(.plain)
+    }
+
     private var shelfContentView: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if !isManaging, searchText.isEmpty, selectedFormat == nil, let recent = recentBook {
+                if !isManaging, searchText.isEmpty, selectedFilter == .all, let recent = recentBook {
                     recentReadingCard(recent)
                         .padding(.horizontal, 16)
                 }
@@ -330,11 +486,17 @@ struct BookshelfView: View {
                 HStack(spacing: 8) {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
-                            filterPill(title: "全部 (\(shelfBooks.count))", format: nil)
-                            ForEach(BookFormat.allCases) { format in
-                                let count = shelfBooks.filter { $0.format == format }.count
-                                if count > 0 {
-                                    filterPill(title: "\(format.displayName) (\(count))", format: format)
+                            ForEach(filterOptions) { option in
+                                let count = filterBadgeCount(for: option)
+                                if option == .all || count > 0 {
+                                    WeReadFilterChip(
+                                        title: "\(option.title) \(count)",
+                                        isSelected: selectedFilter == option
+                                    ) {
+                                        withAnimation(.easeInOut(duration: 0.18)) {
+                                            selectedFilter = option
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -356,22 +518,27 @@ struct BookshelfView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "arrow.up.arrow.down")
+                                .font(.system(size: 10, weight: .semibold))
                             Text(sortOrder.rawValue)
+                                .font(.caption.weight(.medium))
                         }
-                        .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(Color(.secondarySystemGroupedBackground), in: Capsule())
+                        .padding(.vertical, 6.5)
+                        .background(WeReadColors.cardBackground, in: Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(WeReadColors.cardBorder(for: colorScheme), lineWidth: 0.75)
+                        )
                     }
                     .padding(.trailing, 16)
                 }
 
                 if filteredBooks.isEmpty {
-                    ContentUnavailableView.search(text: searchText)
+                    ContentUnavailableView.search(text: searchText.isEmpty ? selectedFilter.title : searchText)
                         .padding(.top, 40)
                 } else if settings.isGridMode {
-                    LazyVGrid(columns: gridColumns, spacing: 22) {
+                    LazyVGrid(columns: gridColumns, spacing: 24) {
                         ForEach(filteredBooks) { book in
                             gridBookCell(book)
                         }
@@ -395,76 +562,55 @@ struct BookshelfView: View {
         Button {
             openBook(book)
         } label: {
-            VStack(spacing: 12) {
-                HStack(spacing: 14) {
-                    BookCoverView(book: book, cornerRadius: 6)
-                        .frame(width: 58)
+            HStack(spacing: 14) {
+                BookCoverView(book: book, cornerRadius: 5, showFormatBadge: false)
+                    .frame(width: 60)
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("继续阅读")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color("AccentColor"))
-                            Spacer()
-                            if todayReadingSeconds > 0 {
-                                Label("今日 \(ReadingStatsHelper.formatShortDuration(todayReadingSeconds))", systemImage: "clock")
-                                    .font(.caption2.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-
-                        Text(book.title)
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-
-                        HStack(spacing: 6) {
-                            Text(book.progressPercentageText)
-                            Text("·")
-                            Text(book.currentLocationSummary)
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(book.title)
+                        .font(.system(size: 16.5, weight: .semibold))
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
 
-                        ProgressView(value: min(max(book.progress, 0), 1))
-                            .tint(Color("AccentColor"))
+                    HStack(spacing: 5) {
+                        Text(book.author)
+                            .lineLimit(1)
+                        Text("·")
+                        Text(book.currentLocationSummary)
+                            .lineLimit(1)
                     }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
+                    HStack(spacing: 8) {
+                        ProgressView(value: min(max(book.progress, 0), 1))
+                            .tint(WeReadColors.accent)
+                            .scaleEffect(x: 1, y: 0.72, anchor: .center)
+
+                        Text(book.progressPercentageText)
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                    }
                 }
-            }
-            .padding(14)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .shadow(color: .black.opacity(0.04), radius: 8, x: 0, y: 2)
-        }
-        .buttonStyle(.plain)
-    }
 
-    private func filterPill(title: String, format: BookFormat?) -> some View {
-        let isSelected = selectedFormat == format
-        return Button {
-            withAnimation(.easeInOut(duration: 0.18)) {
-                selectedFormat = format
+                Text("继续阅读")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(WeReadColors.accent, in: Capsule())
+                    .fixedSize()
             }
-        } label: {
-            Text(title)
-                .font(.footnote.weight(isSelected ? .semibold : .regular))
-                .foregroundStyle(isSelected ? .white : .primary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(
-                    isSelected ? Color("AccentColor") : Color(.secondarySystemGroupedBackground),
-                    in: Capsule()
-                )
+            .weReadCard(cornerRadius: 18, padding: 14, shadowOpacity: 0.045)
         }
         .buttonStyle(.plain)
     }
 
     private func gridBookCell(_ book: Book) -> some View {
         let isSelected = selectedBookIDs.contains(book.id)
+        let started = isBookStarted(book)
+
         return Button {
             if isManaging {
                 toggleSelection(book)
@@ -472,42 +618,56 @@ struct BookshelfView: View {
                 openBook(book)
             }
         } label: {
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 8) {
                 ZStack(alignment: .bottomTrailing) {
                     BookCoverView(book: book)
-                        .opacity(isManaging && isSelected ? 0.78 : 1.0)
+                        .opacity(isManaging && isSelected ? 0.75 : 1.0)
 
                     if isManaging {
                         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                             .font(.title3)
-                            .foregroundStyle(isSelected ? Color("AccentColor") : .white)
-                            .padding(6)
-                            .background(Color.black.opacity(0.35), in: Circle())
+                            .foregroundStyle(isSelected ? WeReadColors.accent : .white)
+                            .padding(5)
+                            .background(Color.black.opacity(0.38), in: Circle())
                             .padding(6)
                     }
                 }
 
-                Text(book.title)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2, reservesSpace: true)
-                    .multilineTextAlignment(.leading)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(book.title)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2, reservesSpace: true)
+                        .multilineTextAlignment(.leading)
 
-                ProgressView(value: min(max(book.progress, 0), 1))
-                    .tint(Color("AccentColor"))
-                    .scaleEffect(x: 1, y: 0.65, anchor: .center)
-                    .opacity(book.progress > 0.0001 ? 1 : 0.25)
+                    HStack(spacing: 4) {
+                        if !started {
+                            Circle()
+                                .fill(WeReadColors.accent)
+                                .frame(width: 5, height: 5)
+                            Text("未读")
+                                .foregroundStyle(WeReadColors.accent)
+                        } else if book.progress >= 0.999 {
+                            Text("读完")
+                                .foregroundStyle(WeReadColors.freshGreen)
+                        } else {
+                            Text(book.progressPercentageText)
+                                .foregroundStyle(.secondary)
+                        }
 
-                HStack {
-                    Text(book.progressPercentageText)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    if !book.highlights.isEmpty {
-                        Label("\(book.highlights.count)", systemImage: "highlighter")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 2)
+
+                        if !book.highlights.isEmpty {
+                            HStack(spacing: 2) {
+                                Image(systemName: "highlighter")
+                                    .font(.system(size: 9))
+                                Text("\(book.highlights.count)")
+                            }
+                            .foregroundStyle(.tertiary)
+                        }
                     }
+                    .font(.caption2.monospacedDigit())
+                    .lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -524,7 +684,7 @@ struct BookshelfView: View {
             if isManaging {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(isSelected ? Color("AccentColor") : .secondary)
+                    .foregroundStyle(isSelected ? WeReadColors.accent : .secondary)
             }
 
             Button {
@@ -535,12 +695,12 @@ struct BookshelfView: View {
                 }
             } label: {
                 HStack(spacing: 14) {
-                    BookCoverView(book: book, cornerRadius: 6)
+                    BookCoverView(book: book, cornerRadius: 5)
                         .frame(width: 52)
 
                     VStack(alignment: .leading, spacing: 5) {
                         Text(book.title)
-                            .font(.body.weight(.medium))
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
 
@@ -551,10 +711,10 @@ struct BookshelfView: View {
 
                         HStack(spacing: 8) {
                             ProgressView(value: min(max(book.progress, 0), 1))
-                                .tint(Color("AccentColor"))
+                                .tint(WeReadColors.accent)
                                 .frame(maxWidth: 110)
                             Text(book.progressPercentageText)
-                                .font(.caption2)
+                                .font(.caption2.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -574,8 +734,7 @@ struct BookshelfView: View {
                 }
             }
         }
-        .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .weReadCard(cornerRadius: 16, padding: 12)
         .contextMenu {
             bookContextMenu(book)
         }
@@ -608,11 +767,23 @@ struct BookshelfView: View {
     }
 
     private func toggleSelection(_ book: Book) {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
         if selectedBookIDs.contains(book.id) {
             selectedBookIDs.remove(book.id)
         } else {
             selectedBookIDs.insert(book.id)
         }
+    }
+
+    private func batchTogglePin(pin: Bool) {
+        let targets = shelfBooks.filter { selectedBookIDs.contains($0.id) }
+        for book in targets {
+            book.isPinned = pin
+        }
+        try? modelContext.save()
+        selectedBookIDs.removeAll()
+        isManaging = false
+        showToast(pin ? "已置顶 \(targets.count) 本书" : "已取消置顶")
     }
 
     private func deleteSelectedBooks() {

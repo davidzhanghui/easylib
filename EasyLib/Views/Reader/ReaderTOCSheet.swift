@@ -102,17 +102,32 @@ struct ReaderTOCSheet: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                if !isArticleMode {
+                    bookSummaryHeader
+                }
+
                 if isArticleMode {
                     tocListView
                 } else {
-                    Picker("面板", selection: $selectedTab) {
-                        ForEach(ReaderPanelTab.allCases) { tab in
-                            Text(tabTitle(tab)).tag(tab)
-                        }
+                    HStack {
+                        WeReadUnderlineTabs(
+                            tabs: ReaderPanelTab.allCases,
+                            selection: $selectedTab,
+                            title: { $0.rawValue },
+                            badge: { tab in
+                                switch tab {
+                                case .toc: return "\(tocItems.count)"
+                                case .notes: return book.highlights.isEmpty ? nil : "\(book.highlights.count)"
+                                case .bookmarks: return book.bookmarks.isEmpty ? nil : "\(book.bookmarks.count)"
+                                }
+                            },
+                            spacing: 28
+                        )
+                        Spacer()
                     }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
+                    .padding(.horizontal, 18)
+                    .padding(.top, 8)
+                    .padding(.bottom, 2)
 
                     Divider()
 
@@ -126,7 +141,8 @@ struct ReaderTOCSheet: View {
                     }
                 }
             }
-            .navigationTitle(book.title)
+            .background(WeReadColors.pageBackground)
+            .navigationTitle(isArticleMode ? book.title : "书籍目录")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -136,15 +152,37 @@ struct ReaderTOCSheet: View {
         }
     }
 
-    private func tabTitle(_ tab: ReaderPanelTab) -> String {
-        switch tab {
-        case .toc:
-            return "目录 (\(tocItems.count))"
-        case .notes:
-            return "笔记 (\(book.highlights.count))"
-        case .bookmarks:
-            return "书签 (\(book.bookmarks.count))"
+    private var bookSummaryHeader: some View {
+        HStack(spacing: 12) {
+            BookCoverView(book: book, cornerRadius: 4, showFormatBadge: false)
+                .frame(width: 42)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(book.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                HStack(spacing: 6) {
+                    Text(book.author)
+                        .lineLimit(1)
+                    Text("·")
+                    Text(book.progressPercentageText)
+                    if book.readingSeconds >= 60 {
+                        Text("·")
+                        Text(book.formattedReadingTime)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(WeReadColors.cardBackground)
+        .overlay(alignment: .bottom) { Divider() }
     }
 
     private var tocListView: some View {
@@ -210,20 +248,25 @@ struct ReaderTOCSheet: View {
                         onSelectTOC(item)
                         dismiss()
                     } label: {
-                        HStack {
+                        HStack(spacing: 8) {
+                            if isCurrent {
+                                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                                    .fill(WeReadColors.accent)
+                                    .frame(width: 3, height: 16)
+                            }
                             Text(item.title)
                                 .font(.subheadline.weight(isCurrent ? .semibold : .regular))
-                                .foregroundStyle(isCurrent ? Color("AccentColor") : .primary)
+                                .foregroundStyle(isCurrent ? WeReadColors.accent : (item.level > 0 ? .secondary : .primary))
                                 .padding(.leading, CGFloat(min(item.level, 3)) * 16)
                                 .lineLimit(2)
                             Spacer()
                             if isCurrent {
                                 Text("当前")
                                     .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(Color("AccentColor"))
+                                    .foregroundStyle(WeReadColors.accent)
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 2)
-                                    .background(Color("AccentColor").opacity(0.12), in: Capsule())
+                                    .background(WeReadColors.accent.opacity(0.12), in: Capsule())
                             }
                         }
                         .padding(.vertical, 2)

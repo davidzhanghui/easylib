@@ -291,17 +291,13 @@ struct ReaderContainerView: View {
                 // Subtle reader toast
                 if let toast = readerToast {
                     VStack {
-                        Text(toast)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(Color.black.opacity(0.78), in: Capsule())
-                            .padding(.top, 64)
+                        WeReadToastBanner(message: toast)
+                            .padding(.top, 60)
                         Spacer()
                     }
-                    .transition(.opacity)
+                    .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(50)
+                    .allowsHitTesting(false)
                 }
             }
         }
@@ -555,13 +551,36 @@ struct ReaderContainerView: View {
         }
     }
 
+    private static let hudTimeFormatter: DateFormatter = {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm"
+        return fmt
+    }()
+
+    private func titleForChapterUnit(at index: Int) -> String {
+        switch book.format {
+        case .epub:
+            if let spine = epubData?.spine, spine.indices.contains(index) {
+                return spine[index].title
+            }
+            return "第 \(index + 1) 章"
+        case .txt:
+            if let chapters = txtData?.chapters, chapters.indices.contains(index) {
+                return chapters[index].title
+            }
+            return "第 \(index + 1) 章"
+        case .pdf:
+            return "第 \(index + 1) / \(totalUnits) 页"
+        }
+    }
+
     private var minimalHUD: some View {
         ZStack(alignment: .topTrailing) {
             VStack {
                 HStack {
                     Text(currentChapterTitle)
                         .font(.system(size: 11))
-                        .foregroundStyle(settings.theme.textColor.opacity(0.48))
+                        .foregroundStyle(settings.theme.textColor.opacity(0.45))
                         .lineLimit(1)
                     Spacer()
                 }
@@ -578,10 +597,15 @@ struct ReaderContainerView: View {
                         Text("第 \(currentChapterIndex + 1)/\(totalUnits) 章 · 本章 \(currentPageInChapter)/\(totalPagesInChapter) 页")
                     }
                     Spacer()
-                    Text(String(format: "%.1f%%", overallProgress * 100))
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        HStack(spacing: 8) {
+                            Text(Self.hudTimeFormatter.string(from: context.date))
+                            Text(String(format: "%.1f%%", overallProgress * 100))
+                        }
+                    }
                 }
                 .font(.system(size: 11).monospacedDigit())
-                .foregroundStyle(settings.theme.textColor.opacity(0.48))
+                .foregroundStyle(settings.theme.textColor.opacity(0.45))
                 .padding(.horizontal, 20)
                 .padding(.bottom, 10)
             }
@@ -589,7 +613,7 @@ struct ReaderContainerView: View {
             // Subtle physical bookmark ribbon tucked inside top-right safe area when current page is bookmarked
             if !isArticleReader && activeBookmarkAtCurrentSpot != nil && pullBookmarkOffset <= 1 {
                 BookmarkRibbonShape()
-                    .fill(Color(red: 0.72, green: 0.49, blue: 0.21))
+                    .fill(WeReadColors.bookmarkGold)
                     .frame(width: 14, height: 22)
                     .padding(.top, 4)
                     .padding(.trailing, 22)
@@ -611,6 +635,7 @@ struct ReaderContainerView: View {
                     Image(systemName: "chevron.left")
                         .font(.title3.weight(.semibold))
                         .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -623,11 +648,11 @@ struct ReaderContainerView: View {
                         if sessionElapsedSeconds >= 60 {
                             Text("·")
                             Text("本次 \(sessionElapsedSeconds / 60) 分钟")
-                                .foregroundStyle(Color("AccentColor"))
+                                .foregroundStyle(WeReadColors.accent)
                         }
                     }
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(settings.theme.textColor.opacity(0.6))
                 }
 
                 Spacer()
@@ -641,8 +666,9 @@ struct ReaderContainerView: View {
                     } label: {
                         Image(systemName: isFav ? "star.fill" : "star")
                             .font(.title3)
-                            .foregroundStyle(isFav ? Color.orange : .primary)
+                            .foregroundStyle(isFav ? Color.orange : settings.theme.textColor)
                             .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel(isFav ? "取消收藏文章" : "收藏文章")
                 } else {
@@ -651,21 +677,52 @@ struct ReaderContainerView: View {
                     } label: {
                         Image(systemName: activeBookmarkAtCurrentSpot != nil ? "bookmark.fill" : "bookmark")
                             .font(.title3)
-                            .foregroundStyle(activeBookmarkAtCurrentSpot != nil ? Color(red: 0.78, green: 0.52, blue: 0.20) : .primary)
+                            .foregroundStyle(activeBookmarkAtCurrentSpot != nil ? WeReadColors.bookmarkGold : settings.theme.textColor)
                             .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityLabel("添加或取消书签")
                 }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
-            .background(settings.theme.chromeBackgroundColor.opacity(0.96))
-            .overlay(alignment: .bottom) { Divider() }
+            .background(settings.theme.chromeBackgroundColor.opacity(0.97))
+            .overlay(alignment: .bottom) {
+                Rectangle()
+                    .fill(settings.theme.textColor.opacity(0.08))
+                    .frame(height: 0.5)
+            }
+            .shadow(color: .black.opacity(0.06), radius: 8, y: 2)
 
             Spacer()
 
+            // Live chapter/page scrubbing preview bubble (WeRead style)
+            if isScrubbing {
+                let previewIdx = min(max(Int(scrubberValue.rounded()), 0), max(totalUnits - 1, 0))
+                VStack(spacing: 4) {
+                    Text(book.format == .pdf ? "跳转到第 \(previewIdx + 1) 页" : "第 \(previewIdx + 1) / \(totalUnits) 章")
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(WeReadColors.accent)
+                    Text(titleForChapterUnit(at: previewIdx))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(settings.theme.textColor)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 10)
+                .background(settings.theme.chromeBackgroundColor.opacity(0.96), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(settings.theme.textColor.opacity(0.10), lineWidth: 0.6)
+                )
+                .shadow(color: .black.opacity(0.12), radius: 10, y: 3)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 12)
+                .transition(.scale(scale: 0.94).combined(with: .opacity))
+            }
+
             // Bottom bar
-            VStack(spacing: 12) {
+            VStack(spacing: 14) {
                 HStack(spacing: 12) {
                     Button {
                         if book.format == .pdf {
@@ -676,6 +733,7 @@ struct ReaderContainerView: View {
                     } label: {
                         Text(book.format == .pdf ? "上一页" : "上一章")
                             .font(.caption.weight(.medium))
+                            .padding(.horizontal, 4)
                     }
                     .disabled(currentChapterIndex <= 0)
 
@@ -684,7 +742,9 @@ struct ReaderContainerView: View {
                         in: 0...Double(max(totalUnits - 1, 1)),
                         step: 1
                     ) { editing in
-                        isScrubbing = editing
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            isScrubbing = editing
+                        }
                         if !editing {
                             let target = Int(scrubberValue.rounded())
                             if target != currentChapterIndex {
@@ -692,7 +752,7 @@ struct ReaderContainerView: View {
                             }
                         }
                     }
-                    .tint(Color("AccentColor"))
+                    .tint(WeReadColors.accent)
 
                     Button {
                         if book.format == .pdf {
@@ -703,6 +763,7 @@ struct ReaderContainerView: View {
                     } label: {
                         Text(book.format == .pdf ? "下一页" : "下一章")
                             .font(.caption.weight(.medium))
+                            .padding(.horizontal, 4)
                     }
                     .disabled(currentChapterIndex >= totalUnits - 1)
                 }
@@ -715,12 +776,20 @@ struct ReaderContainerView: View {
                     }
 
                     if !isArticleReader {
-                        bottomBarButton(icon: "bookmark", label: "书签(\(book.bookmarks.count))") {
+                        bottomBarButton(
+                            icon: "bookmark",
+                            label: "书签",
+                            badgeCount: book.bookmarks.count
+                        ) {
                             initialPanelTab = .bookmarks
                             showTOCSheet = true
                         }
 
-                        bottomBarButton(icon: "quote.bubble", label: "笔记(\(book.highlights.count))") {
+                        bottomBarButton(
+                            icon: "quote.bubble",
+                            label: "笔记",
+                            badgeCount: book.highlights.count
+                        ) {
                             initialPanelTab = .notes
                             showTOCSheet = true
                         }
@@ -730,6 +799,7 @@ struct ReaderContainerView: View {
                         icon: settings.theme.isDark ? "sun.max" : "moon",
                         label: settings.theme.isDark ? "日间" : "夜间"
                     ) {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         if settings.theme.isDark {
                             settings.theme = lastLightTheme
                         } else {
@@ -744,10 +814,15 @@ struct ReaderContainerView: View {
                 }
                 .padding(.horizontal, 8)
             }
-            .padding(.top, 12)
+            .padding(.top, 14)
             .padding(.bottom, 16)
-            .background(settings.theme.chromeBackgroundColor.opacity(0.96))
-            .overlay(alignment: .top) { Divider() }
+            .background(settings.theme.chromeBackgroundColor.opacity(0.97))
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(settings.theme.textColor.opacity(0.08))
+                    .frame(height: 0.5)
+            }
+            .shadow(color: .black.opacity(0.06), radius: 8, y: -2)
         }
         .foregroundStyle(settings.theme.textColor)
     }
@@ -812,16 +887,30 @@ struct ReaderContainerView: View {
         showToast("已将当前页设为阅读进度")
     }
 
-    private func bottomBarButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
+    private func bottomBarButton(icon: String, label: String, badgeCount: Int = 0, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 18))
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: icon)
+                        .font(.system(size: 18))
+                        .frame(width: 28, height: 22)
+
+                    if badgeCount > 0 {
+                        Text(badgeCount > 99 ? "99+" : "\(badgeCount)")
+                            .font(.system(size: 9, weight: .bold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(WeReadColors.accent, in: Capsule())
+                            .offset(x: 9, y: -3)
+                    }
+                }
                 Text(label)
                     .font(.caption2)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 4)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

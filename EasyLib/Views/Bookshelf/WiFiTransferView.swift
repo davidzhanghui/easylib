@@ -7,145 +7,215 @@ struct WiFiTransferView: View {
     @Environment(\.modelContext) private var modelContext
 
     @State private var server = WiFiTransferServer()
-    @State private var copied = false
+    @State private var copiedURL = false
+    @State private var copiedPIN = false
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 16) {
-                VStack(spacing: 14) {
-                    Image(systemName: server.isRunning ? "wifi.circle.fill" : "wifi.slash")
-                        .font(.system(size: 50))
-                        .foregroundStyle(server.isRunning ? Color("AccentColor") : .secondary)
-
-                    Text(server.isRunning ? "Wi-Fi 传书服务已开启" : "正在启动局域网服务...")
-                        .font(.headline)
-
-                    if !server.serverURLString.isEmpty {
-                        VStack(spacing: 8) {
-                            HStack(spacing: 10) {
-                                Text(server.serverURLString)
-                                    .font(.system(.subheadline, design: .monospaced).weight(.semibold))
-                                    .foregroundStyle(Color("AccentColor"))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.65)
-
-                                Button {
-                                    UIPasteboard.general.string = server.serverURLString
-                                    copied = true
-                                    Task {
-                                        try? await Task.sleep(for: .seconds(1.5))
-                                        copied = false
-                                    }
-                                } label: {
-                                    Image(systemName: copied ? "checkmark.circle.fill" : "doc.on.doc")
-                                        .foregroundStyle(copied ? .green : Color("AccentColor"))
-                                }
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 12)
-                            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
-
-                            if !server.authToken.isEmpty {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "lock.shield.fill")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    Text("一次性访问码：")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    Text(server.authToken)
-                                        .font(.system(.subheadline, design: .monospaced).weight(.bold))
-                                        .foregroundStyle(.primary)
-                                }
-                            }
+            ScrollView {
+                VStack(spacing: 16) {
+                    // Main connection card
+                    VStack(spacing: 16) {
+                        ZStack {
+                            Circle()
+                                .fill((server.isRunning ? WeReadColors.accent : Color.secondary).opacity(0.11))
+                                .frame(width: 72, height: 72)
+                            Image(systemName: server.isRunning ? "wifi" : "wifi.slash")
+                                .font(.system(size: 30, weight: .semibold))
+                                .foregroundStyle(server.isRunning ? WeReadColors.accent : .secondary)
                         }
-                    }
 
-                    if let error = server.statusError {
-                        Text(error)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
+                        VStack(spacing: 4) {
+                            Text(server.isRunning ? "Wi-Fi 传书服务已开启" : "正在启动局域网服务…")
+                                .font(.headline)
+                            Text("确保手机与电脑处于同一 Wi-Fi（如有代理需绕过局域网）")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
 
-                    if let transfer = server.activeTransfer {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 8) {
-                                Text(transfer.fileName)
-                                    .font(.caption.weight(.semibold))
-                                    .lineLimit(1)
-                                Spacer()
-                                if !transfer.formattedSpeed.isEmpty {
-                                    Text(transfer.formattedSpeed)
-                                        .font(.caption2.monospacedDigit().weight(.semibold))
-                                        .foregroundStyle(Color("AccentColor"))
-                                }
-                                if transfer.uploadId != nil {
-                                    Button("取消") {
-                                        server.cancelActiveTransfer()
+                        if !server.serverURLString.isEmpty {
+                            VStack(spacing: 12) {
+                                // Server URL row
+                                HStack(spacing: 10) {
+                                    Text(server.serverURLString)
+                                        .font(.system(.subheadline, design: .monospaced).weight(.semibold))
+                                        .foregroundStyle(WeReadColors.accent)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.6)
+
+                                    Spacer(minLength: 4)
+
+                                    Button {
+                                        UIPasteboard.general.string = server.serverURLString
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        copiedURL = true
+                                        Task {
+                                            try? await Task.sleep(for: .seconds(1.5))
+                                            copiedURL = false
+                                        }
+                                    } label: {
+                                        Label(copiedURL ? "已复制" : "复制地址", systemImage: copiedURL ? "checkmark" : "doc.on.doc")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(copiedURL ? WeReadColors.freshGreen : WeReadColors.accent)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .background(
+                                                (copiedURL ? WeReadColors.freshGreen : WeReadColors.accent).opacity(0.12),
+                                                in: Capsule()
+                                            )
                                     }
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.red)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(Color.red.opacity(0.12), in: Capsule())
                                     .buttonStyle(.plain)
                                 }
-                            }
-                            ProgressView(value: transfer.fraction)
-                                .tint(Color("AccentColor"))
-                            Text(transfer.summaryText)
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(12)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color("AccentColor").opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-                    }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 11)
+                                .background(WeReadColors.secondaryCardBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
 
-                    Text("请确保手机与电脑连接在同一个 Wi-Fi 下（电脑如有代理需绕过局域网），打开上方地址即可高速分片上传 EPUB / PDF / TXT（支持断点续传），或一键备份/恢复 JSON 数据。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 8)
-                }
-                .padding(18)
-                .frame(maxWidth: .infinity)
-                .background(Color(.systemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
-                .padding(.horizontal, 16)
+                                // 6-digit PIN keycaps
+                                if !server.authToken.isEmpty {
+                                    VStack(spacing: 8) {
+                                        HStack(spacing: 6) {
+                                            Image(systemName: "lock.shield.fill")
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                            Text("一次性访问码")
+                                                .font(.caption.weight(.medium))
+                                                .foregroundStyle(.secondary)
+                                            Spacer()
+                                            Button {
+                                                UIPasteboard.general.string = server.authToken
+                                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                                copiedPIN = true
+                                                Task {
+                                                    try? await Task.sleep(for: .seconds(1.5))
+                                                    copiedPIN = false
+                                                }
+                                            } label: {
+                                                Text(copiedPIN ? "已复制" : "复制访问码")
+                                                    .font(.caption2.weight(.semibold))
+                                                    .foregroundStyle(copiedPIN ? WeReadColors.freshGreen : WeReadColors.accent)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
 
-                List {
-                    Section("本次传输记录") {
-                        if server.uploadedLogs.isEmpty {
-                            Text("等待电脑上传电子书...")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(server.uploadedLogs) { log in
-                                HStack(alignment: .top, spacing: 10) {
-                                    Image(systemName: log.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                                        .foregroundStyle(log.succeeded ? .green : .red)
-                                        .padding(.top, 2)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(log.fileName)
-                                            .font(.subheadline.weight(.medium))
-                                            .lineLimit(2)
-                                        Text(log.formattedFileSize)
-                                            .font(.caption2)
-                                            .foregroundStyle(.tertiary)
-                                        Text(log.statusMessage)
-                                            .font(.caption)
-                                            .foregroundStyle(log.succeeded ? Color.secondary : Color.red)
+                                        HStack(spacing: 8) {
+                                            ForEach(Array(server.authToken.enumerated()), id: \.offset) { _, ch in
+                                                Text(String(ch))
+                                                    .font(.system(size: 20, weight: .bold, design: .monospaced))
+                                                    .foregroundStyle(.primary)
+                                                    .frame(maxWidth: .infinity)
+                                                    .frame(height: 44)
+                                                    .background(WeReadColors.secondaryCardBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                            }
+                                        }
                                     }
                                 }
-                                .padding(.vertical, 2)
                             }
+                        }
+
+                        if let error = server.statusError {
+                            Text(error)
+                                .font(.footnote)
+                                .foregroundStyle(.red)
+                        }
+
+                        if let transfer = server.activeTransfer {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 8) {
+                                    Text(transfer.fileName)
+                                        .font(.caption.weight(.semibold))
+                                        .lineLimit(1)
+                                    Spacer()
+                                    if !transfer.formattedSpeed.isEmpty {
+                                        Text(transfer.formattedSpeed)
+                                            .font(.caption2.monospacedDigit().weight(.semibold))
+                                            .foregroundStyle(WeReadColors.accent)
+                                    }
+                                    if transfer.uploadId != nil {
+                                        Button("取消") {
+                                            server.cancelActiveTransfer()
+                                        }
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.red)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(Color.red.opacity(0.12), in: Capsule())
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                ProgressView(value: transfer.fraction)
+                                    .tint(WeReadColors.accent)
+                                Text(transfer.summaryText)
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(WeReadColors.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+
+                        Text("支持电脑浏览器高速分片上传 EPUB / PDF / TXT（含断点续传），也可一键下载或拖入 .json 备份恢复。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .weReadCard(cornerRadius: 18, padding: 18)
+
+                    // Transfer logs card
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("本次传输记录")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 4)
+
+                        if server.uploadedLogs.isEmpty {
+                            HStack(spacing: 10) {
+                                Image(systemName: "arrow.up.doc")
+                                    .foregroundStyle(.tertiary)
+                                Text("等待电脑上传电子书或备份文件…")
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .weReadCard(cornerRadius: 16, padding: 16)
+                        } else {
+                            VStack(spacing: 0) {
+                                ForEach(Array(server.uploadedLogs.enumerated()), id: \.element.id) { index, log in
+                                    HStack(alignment: .top, spacing: 10) {
+                                        Image(systemName: log.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                            .foregroundStyle(log.succeeded ? WeReadColors.freshGreen : .red)
+                                            .padding(.top, 2)
+
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(log.fileName)
+                                                .font(.subheadline.weight(.medium))
+                                                .lineLimit(2)
+                                            Text(log.formattedFileSize)
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                            Text(log.statusMessage)
+                                                .font(.caption)
+                                                .foregroundStyle(log.succeeded ? Color.secondary : Color.red)
+                                        }
+                                        Spacer()
+                                    }
+                                    .padding(14)
+
+                                    if index < server.uploadedLogs.count - 1 {
+                                        Divider().padding(.leading, 40)
+                                    }
+                                }
+                            }
+                            .weReadCard(cornerRadius: 16)
                         }
                     }
                 }
-                .listStyle(.insetGrouped)
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 28)
             }
-            .padding(.top, 10)
-            .background(Color(.systemGroupedBackground))
+            .background(WeReadColors.pageBackground)
             .navigationTitle("Wi-Fi 传书")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -153,6 +223,7 @@ struct WiFiTransferView: View {
                     Button("完成") {
                         dismiss()
                     }
+                    .fontWeight(.semibold)
                 }
             }
             .onAppear {

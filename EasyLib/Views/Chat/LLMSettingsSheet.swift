@@ -35,11 +35,10 @@ struct LLMSettingsSheet: View {
                         Label("添加模型配置", systemImage: "plus.circle.fill")
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .weReadCard(cornerRadius: 14, padding: 13)
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(Color("AccentColor"))
+                    .foregroundStyle(WeReadColors.accent)
 
                     deepSeekToolsSection
                         .padding(.top, 8)
@@ -47,7 +46,7 @@ struct LLMSettingsSheet: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(WeReadColors.pageBackground)
             .navigationTitle("模型配置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -210,7 +209,7 @@ struct LLMSettingsSheet: View {
                     .padding(.bottom, 12)
                 }
             }
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .weReadCard(cornerRadius: 16)
 
             // Group 2: Web Search Settings
             VStack(spacing: 0) {
@@ -278,7 +277,7 @@ struct LLMSettingsSheet: View {
                     .padding(.vertical, 9)
                 }
             }
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .weReadCard(cornerRadius: 16)
 
             Text(searchModeFootnote(for: cfg.searchMode))
                 .font(.caption2)
@@ -359,7 +358,7 @@ struct LLMSettingsSheet: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
             }
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .weReadCard(cornerRadius: 16)
         }
     }
 
@@ -438,7 +437,7 @@ struct LLMSettingsSheet: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32)
         .padding(.horizontal, 20)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .weReadCard(cornerRadius: 16)
     }
 
     private func providerCard(provider: LLMProviderConfig, isFirst: Bool, isLast: Bool) -> some View {
@@ -458,7 +457,7 @@ struct LLMSettingsSheet: View {
                     }
                 ))
                 .labelsHidden()
-                .tint(Color(red: 0.88, green: 0.36, blue: 0.12))
+                .tint(WeReadColors.accent)
 
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
@@ -740,11 +739,7 @@ struct LLMSettingsSheet: View {
                 .background(Color(.secondarySystemGroupedBackground).opacity(0.6))
             }
         }
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.primary.opacity(0.06), lineWidth: 0.6)
-        )
+        .weReadCard(cornerRadius: 16)
     }
 
     private func labeledRow<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {

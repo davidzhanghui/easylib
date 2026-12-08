@@ -10,6 +10,7 @@ private struct BookmarkLaunchTarget: Identifiable {
 
 struct AllNotesView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.colorScheme) private var colorScheme
     @Query(sort: \Highlight.createdAt, order: .reverse) private var rawHighlights: [Highlight]
     @Query(sort: \Bookmark.createdAt, order: .reverse) private var rawBookmarks: [Bookmark]
 
@@ -43,7 +44,7 @@ struct AllNotesView: View {
 
     enum NoteFilter: String, CaseIterable, Identifiable {
         case all = "全部"
-        case withThoughts = "有想法"
+        case withThoughts = "想法"
         case highlightsOnly = "纯划线"
 
         var id: String { rawValue }
@@ -80,10 +81,25 @@ struct AllNotesView: View {
         }
     }
 
-    private var groupedByBook: [(bookTitle: String, items: [Highlight])] {
-        let grouped = Dictionary(grouping: filteredHighlights) { $0.book?.title ?? "未知书籍" }
+    private struct HighlightBookGroup: Identifiable {
+        let id: String
+        let book: Book?
+        let bookTitle: String
+        let items: [Highlight]
+    }
+
+    private var groupedByBook: [HighlightBookGroup] {
+        let grouped = Dictionary(grouping: filteredHighlights) { $0.book?.id.uuidString ?? "unknown" }
         return grouped
-            .map { (bookTitle: $0.key, items: $0.value) }
+            .map { key, items in
+                let book = items.first?.book
+                return HighlightBookGroup(
+                    id: key,
+                    book: book,
+                    bookTitle: book?.title ?? "未知书籍",
+                    items: items
+                )
+            }
             .sorted {
                 ($0.items.first?.createdAt ?? .distantPast) > ($1.items.first?.createdAt ?? .distantPast)
             }
@@ -116,10 +132,25 @@ struct AllNotesView: View {
         return base.sorted { $0.createdAt > $1.createdAt }
     }
 
-    private var groupedBookmarksByBook: [(bookTitle: String, book: Book?, items: [Bookmark])] {
-        let grouped = Dictionary(grouping: filteredBookmarks) { $0.book?.title ?? "未知书籍" }
+    private struct BookmarkBookGroup: Identifiable {
+        let id: String
+        let bookTitle: String
+        let book: Book?
+        let items: [Bookmark]
+    }
+
+    private var groupedBookmarksByBook: [BookmarkBookGroup] {
+        let grouped = Dictionary(grouping: filteredBookmarks) { $0.book?.id.uuidString ?? "unknown" }
         return grouped
-            .map { (bookTitle: $0.key, book: $0.value.first?.book, items: $0.value) }
+            .map { key, items in
+                let book = items.first?.book
+                return BookmarkBookGroup(
+                    id: key,
+                    bookTitle: book?.title ?? "未知书籍",
+                    book: book,
+                    items: items
+                )
+            }
             .sorted {
                 ($0.items.first?.createdAt ?? .distantPast) > ($1.items.first?.createdAt ?? .distantPast)
             }
@@ -127,7 +158,9 @@ struct AllNotesView: View {
 
     private var markdownExportText: String {
         if contentMode == .bookmarks {
-            return BookmarkMarkdownExporter.export(groups: groupedBookmarksByBook)
+            return BookmarkMarkdownExporter.export(
+                groups: groupedBookmarksByBook.map { ($0.bookTitle, $0.book, $0.items) }
+            )
         }
         var lines: [String] = ["# 轻阅 EasyLib 读书笔记", ""]
         for group in groupedByBook {
@@ -152,40 +185,100 @@ struct AllNotesView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    summaryPill(value: "\(highlights.count)", label: "划线", isActive: contentMode == .notes) {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            contentMode = .notes
-                            isManagingBookmarks = false
-                            selectedBookmarkIDs.removeAll()
-                        }
-                    }
-                    summaryPill(value: "\(highlights.filter(\.hasNote).count)", label: "想法", isActive: false) {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            contentMode = .notes
-                            filterMode = .withThoughts
-                            isManagingBookmarks = false
-                            selectedBookmarkIDs.removeAll()
-                        }
-                    }
-                    summaryPill(value: "\(bookmarks.count)", label: "书签", isActive: contentMode == .bookmarks) {
-                        withAnimation(.easeInOut(duration: 0.18)) {
-                            contentMode = .bookmarks
-                        }
-                    }
-                    summaryPill(value: "\(involvedBookCount)", label: "涉及书籍", isActive: false) {}
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 6)
+                overviewCard
+                    .padding(.horizontal, 16)
+                    .padding(.top, 6)
+                    .padding(.bottom, 10)
 
-                Picker("内容类型", selection: $contentMode) {
-                    Text("笔记 (\(highlights.count))").tag(ContentMode.notes)
-                    Text("书签 (\(bookmarks.count))").tag(ContentMode.bookmarks)
+                // Underline tabs + inline filter bar (single unified control row)
+                HStack(alignment: .bottom, spacing: 10) {
+                    WeReadUnderlineTabs(
+                        tabs: ContentMode.allCases,
+                        selection: $contentMode,
+                        title: { $0.rawValue },
+                        badge: { mode in
+                            switch mode {
+                            case .notes: return "\(highlights.count)"
+                            case .bookmarks: return "\(bookmarks.count)"
+                            }
+                        },
+                        spacing: 22
+                    )
+
+                    Spacer(minLength: 4)
+
+                    if contentMode == .notes {
+                        if !highlights.isEmpty {
+                            Menu {
+                                ForEach(NoteFilter.allCases) { mode in
+                                    Button {
+                                        withAnimation(.easeInOut(duration: 0.15)) {
+                                            filterMode = mode
+                                        }
+                                    } label: {
+                                        if filterMode == mode {
+                                            Label(mode.rawValue, systemImage: "checkmark")
+                                        } else {
+                                            Text(mode.rawValue)
+                                        }
+                                    }
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(filterMode.rawValue)
+                                        .font(.caption.weight(filterMode == .all ? .medium : .semibold))
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 8.5, weight: .bold))
+                                }
+                                .foregroundStyle(filterMode == .all ? .secondary : WeReadColors.accent)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5.5)
+                                .background(
+                                    filterMode == .all ? WeReadColors.cardBackground : WeReadColors.accent.opacity(0.12),
+                                    in: Capsule()
+                                )
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(
+                                            filterMode == .all ? WeReadColors.cardBorder(for: colorScheme) : WeReadColors.accent.opacity(0.3),
+                                            lineWidth: 0.75
+                                        )
+                                )
+                            }
+                            .padding(.bottom, 4)
+                        }
+                    } else if !bookmarks.isEmpty {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                sortBookmarksByChapter.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: sortBookmarksByChapter ? "list.number" : "clock")
+                                    .font(.system(size: 10, weight: .semibold))
+                                Text(sortBookmarksByChapter ? "按章节" : "按时间")
+                                    .font(.caption.weight(.medium))
+                            }
+                            .foregroundStyle(sortBookmarksByChapter ? WeReadColors.accent : .secondary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5.5)
+                            .background(
+                                sortBookmarksByChapter ? WeReadColors.accent.opacity(0.12) : WeReadColors.cardBackground,
+                                in: Capsule()
+                            )
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(
+                                        sortBookmarksByChapter ? WeReadColors.accent.opacity(0.3) : WeReadColors.cardBorder(for: colorScheme),
+                                        lineWidth: 0.75
+                                    )
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.bottom, 4)
+                    }
                 }
-                .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
-                .padding(.bottom, 8)
                 .onChange(of: contentMode) { _, newMode in
                     if newMode != .bookmarks {
                         isManagingBookmarks = false
@@ -193,12 +286,15 @@ struct AllNotesView: View {
                     }
                 }
 
+                Divider()
+
                 if contentMode == .notes {
                     notesSectionBody
                 } else {
                     bookmarksSectionBody
                 }
             }
+            .background(WeReadColors.pageBackground)
             .navigationTitle(contentMode == .notes ? "笔记" : "书签")
             .searchable(
                 text: $searchText,
@@ -209,22 +305,14 @@ struct AllNotesView: View {
                     if !filteredHighlights.isEmpty {
                         ToolbarItem(placement: .topBarTrailing) {
                             ShareLink(item: markdownExportText, subject: Text("轻阅读书笔记")) {
-                                Label("导出笔记", systemImage: "square.and.arrow.up")
+                                Image(systemName: "square.and.arrow.up")
                             }
+                            .accessibilityLabel("导出笔记")
                         }
                     }
                 } else {
                     if !bookmarks.isEmpty {
                         ToolbarItemGroup(placement: .topBarTrailing) {
-                            Button {
-                                withAnimation(.easeInOut(duration: 0.2)) {
-                                    sortBookmarksByChapter.toggle()
-                                }
-                            } label: {
-                                Image(systemName: sortBookmarksByChapter ? "list.number" : "clock")
-                            }
-                            .accessibilityLabel(sortBookmarksByChapter ? "按添加时间排序" : "按章节顺序排序")
-
                             if !isManagingBookmarks && !filteredBookmarks.isEmpty {
                                 ShareLink(item: markdownExportText, subject: Text("轻阅书签列表")) {
                                     Image(systemName: "square.and.arrow.up")
@@ -309,6 +397,87 @@ struct AllNotesView: View {
         }
     }
 
+    private var overviewCard: some View {
+        HStack(spacing: 0) {
+            overviewStatCell(
+                value: "\(highlights.count)",
+                label: "划线",
+                highlighted: contentMode == .notes && filterMode == .all
+            ) {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    contentMode = .notes
+                    filterMode = .all
+                    isManagingBookmarks = false
+                    selectedBookmarkIDs.removeAll()
+                }
+            }
+
+            overviewDivider
+
+            overviewStatCell(
+                value: "\(highlights.filter(\.hasNote).count)",
+                label: "想法",
+                highlighted: contentMode == .notes && filterMode == .withThoughts
+            ) {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    contentMode = .notes
+                    filterMode = .withThoughts
+                    isManagingBookmarks = false
+                    selectedBookmarkIDs.removeAll()
+                }
+            }
+
+            overviewDivider
+
+            overviewStatCell(
+                value: "\(bookmarks.count)",
+                label: "书签",
+                highlighted: contentMode == .bookmarks
+            ) {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    contentMode = .bookmarks
+                }
+            }
+
+            overviewDivider
+
+            overviewStatCell(
+                value: "\(involvedBookCount)",
+                label: "涉及书籍",
+                highlighted: false
+            ) {}
+        }
+        .weReadCard(cornerRadius: 16, padding: 10)
+    }
+
+    private var overviewDivider: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.07))
+            .frame(width: 0.5, height: 24)
+    }
+
+    private func overviewStatCell(
+        value: String,
+        label: String,
+        highlighted: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Text(value)
+                    .font(.headline.monospacedDigit())
+                    .foregroundStyle(highlighted ? WeReadColors.accent : .primary)
+                Text(label)
+                    .font(.caption2)
+                    .foregroundStyle(highlighted ? WeReadColors.accent : .secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 2)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     @ViewBuilder
     private var notesSectionBody: some View {
         if highlights.isEmpty {
@@ -318,56 +487,40 @@ struct AllNotesView: View {
                 description: Text("在阅读电子书时选中文字即可划线、写想法，所有笔记都会自动汇集在这里")
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if filteredHighlights.isEmpty {
+            ContentUnavailableView.search(text: searchText.isEmpty ? filterMode.rawValue : searchText)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            VStack(spacing: 0) {
-                Picker("筛选", selection: $filterMode) {
-                    ForEach(NoteFilter.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
-
-                if filteredHighlights.isEmpty {
-                    ContentUnavailableView.search(text: searchText)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else {
-                    List {
-                        ForEach(groupedByBook, id: \.bookTitle) { group in
-                            Section {
-                                ForEach(group.items) { hl in
-                                    noteCard(hl)
-                                        .contentShape(Rectangle())
-                                        .onTapGesture {
-                                            editingHighlight = hl
-                                        }
-                                        .swipeActions(edge: .trailing) {
-                                            Button(role: .destructive) {
-                                                hl.book?.highlights.removeAll { $0.id == hl.id }
-                                                modelContext.delete(hl)
-                                                try? modelContext.save()
-                                            } label: {
-                                                Label("删除", systemImage: "trash")
-                                            }
-                                        }
+            List {
+                ForEach(groupedByBook) { group in
+                    Section {
+                        ForEach(group.items) { hl in
+                            noteCard(hl)
+                                .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
+                                .swipeActions(edge: .trailing) {
+                                    Button(role: .destructive) {
+                                        hl.book?.highlights.removeAll { $0.id == hl.id }
+                                        modelContext.delete(hl)
+                                        try? modelContext.save()
+                                    } label: {
+                                        Label("删除", systemImage: "trash")
+                                    }
                                 }
-                            } header: {
-                                HStack {
-                                    Text("《\(group.bookTitle)》")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.primary)
-                                    Spacer()
-                                    Text("\(group.items.count) 条")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
                         }
+                    } header: {
+                        bookSectionHeader(
+                            book: group.book,
+                            title: group.bookTitle,
+                            trailingText: "\(group.items.count) 条笔记",
+                            clearBook: nil
+                        )
                     }
-                    .listStyle(.insetGrouped)
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
         }
     }
 
@@ -386,7 +539,7 @@ struct AllNotesView: View {
         } else {
             VStack(spacing: 0) {
                 List {
-                    ForEach(groupedBookmarksByBook, id: \.bookTitle) { group in
+                    ForEach(groupedBookmarksByBook) { group in
                         Section {
                             ForEach(group.items) { bm in
                                 let isSelected = selectedBookmarkIDs.contains(bm.id)
@@ -395,6 +548,10 @@ struct AllNotesView: View {
                                     isManaging: isManagingBookmarks,
                                     isSelected: isSelected
                                 )
+                                .weReadCard(cornerRadius: 14, padding: 12)
+                                .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                                .listRowBackground(Color.clear)
+                                .listRowSeparator(.hidden)
                                 .contentShape(Rectangle())
                                 .onTapGesture {
                                     if isManagingBookmarks {
@@ -422,28 +579,17 @@ struct AllNotesView: View {
                                 }
                             }
                         } header: {
-                            HStack {
-                                Text("《\(group.bookTitle)》")
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                Spacer()
-                                Text("\(group.items.count) 个")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                if let targetBook = group.book {
-                                    Button("清空") {
-                                        bookPendingClearBookmarks = targetBook
-                                    }
-                                    .font(.caption)
-                                    .foregroundStyle(.red)
-                                    .textCase(nil)
-                                }
-                            }
+                            bookSectionHeader(
+                                book: group.book,
+                                title: group.bookTitle,
+                                trailingText: "\(group.items.count) 个书签",
+                                clearBook: group.book
+                            )
                         }
                     }
                 }
-                .listStyle(.insetGrouped)
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
 
                 if isManagingBookmarks {
                     Divider()
@@ -489,6 +635,56 @@ struct AllNotesView: View {
         }
     }
 
+    private func bookSectionHeader(
+        book: Book?,
+        title: String,
+        trailingText: String,
+        clearBook: Book?
+    ) -> some View {
+        HStack(spacing: 10) {
+            if let book {
+                BookCoverView(book: book, cornerRadius: 3, showFormatBadge: false)
+                    .frame(width: 28)
+            } else {
+                Image(systemName: "book.closed.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 38)
+                    .background(WeReadColors.secondaryCardBackground, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            }
+
+            VStack(alignment: .leading, spacing: 1.5) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                if let author = book?.author, !author.isEmpty {
+                    Text("\(author) · \(trailingText)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                } else {
+                    Text(trailingText)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            if let targetBook = clearBook {
+                Button("清空") {
+                    bookPendingClearBookmarks = targetBook
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.red)
+                .textCase(nil)
+            }
+        }
+        .padding(.vertical, 4)
+        .textCase(nil)
+    }
+
     private func deleteBookmarkItems(_ items: [Bookmark]) {
         guard !items.isEmpty else { return }
         let ids = Set(items.map(\.id))
@@ -499,69 +695,74 @@ struct AllNotesView: View {
         try? modelContext.save()
     }
 
-    private func summaryPill(
-        value: String,
-        label: String,
-        isActive: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(spacing: 2) {
-                Text(value)
-                    .font(.headline.monospacedDigit())
-                    .foregroundStyle(isActive ? Color("AccentColor") : .primary)
-                Text(label)
-                    .font(.caption2)
-                    .foregroundStyle(isActive ? Color("AccentColor") : .secondary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
-            .background(
-                isActive ? Color("AccentColor").opacity(0.12) : Color(.secondarySystemGroupedBackground),
-                in: RoundedRectangle(cornerRadius: 12)
-            )
-        }
-        .buttonStyle(.plain)
-    }
-
     private func noteCard(_ hl: Highlight) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                RoundedRectangle(cornerRadius: 2)
+                RoundedRectangle(cornerRadius: 2, style: .continuous)
                     .fill(hl.color.swiftUIColor)
                     .frame(width: 3.5)
 
                 Text(hl.selectedText)
-                    .font(.subheadline)
+                    .font(.system(size: 14.5))
                     .foregroundStyle(.primary)
-                    .lineSpacing(3)
+                    .lineSpacing(4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             if hl.hasNote {
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "lightbulb.fill")
+                HStack(alignment: .top, spacing: 7) {
+                    Image(systemName: "quote.bubble.fill")
                         .font(.caption)
-                        .foregroundStyle(Color("AccentColor"))
+                        .foregroundStyle(WeReadColors.accent)
                         .padding(.top, 2)
                     Text(hl.note)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .lineSpacing(3)
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                .background(WeReadColors.secondaryCardBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
 
-            HStack {
+            HStack(spacing: 8) {
                 Text(hl.chapterTitle)
                     .lineLimit(1)
-                Spacer()
+                Text("·")
                 Text(hl.createdAt, format: .dateTime.month().day().hour().minute())
+
+                Spacer(minLength: 4)
+
+                if let targetBook = hl.book {
+                    Button {
+                        launchTarget = BookmarkLaunchTarget(
+                            book: targetBook,
+                            chapterIndex: hl.chapterIndex,
+                            chapterProgress: 0
+                        )
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "book.pages")
+                                .font(.system(size: 10))
+                            Text("阅读原文")
+                                .font(.caption2.weight(.medium))
+                        }
+                        .foregroundStyle(WeReadColors.accent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3.5)
+                        .background(WeReadColors.accent.opacity(0.11), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             .font(.caption2)
             .foregroundStyle(.tertiary)
         }
-        .padding(.vertical, 4)
+        .weReadCard(cornerRadius: 14, padding: 13)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            editingHighlight = hl
+        }
     }
 }
 
@@ -610,10 +811,25 @@ struct AllBookmarksManagementView: View {
         return base.sorted { $0.createdAt > $1.createdAt }
     }
 
-    private var groupedByBook: [(bookTitle: String, book: Book?, items: [Bookmark])] {
-        let grouped = Dictionary(grouping: filteredBookmarks) { $0.book?.title ?? "未知书籍" }
+    private struct StandaloneBookmarkGroup: Identifiable {
+        let id: String
+        let bookTitle: String
+        let book: Book?
+        let items: [Bookmark]
+    }
+
+    private var groupedByBook: [StandaloneBookmarkGroup] {
+        let grouped = Dictionary(grouping: filteredBookmarks) { $0.book?.id.uuidString ?? "unknown" }
         return grouped
-            .map { (bookTitle: $0.key, book: $0.value.first?.book, items: $0.value) }
+            .map { key, items in
+                let book = items.first?.book
+                return StandaloneBookmarkGroup(
+                    id: key,
+                    bookTitle: book?.title ?? "未知书籍",
+                    book: book,
+                    items: items
+                )
+            }
             .sorted {
                 ($0.items.first?.createdAt ?? .distantPast) > ($1.items.first?.createdAt ?? .distantPast)
             }
@@ -632,7 +848,7 @@ struct AllBookmarksManagementView: View {
             } else {
                 VStack(spacing: 0) {
                     List {
-                        ForEach(groupedByBook, id: \.bookTitle) { group in
+                        ForEach(groupedByBook) { group in
                             Section {
                                 ForEach(group.items) { bm in
                                     let isSelected = selectedIDs.contains(bm.id)
@@ -641,6 +857,10 @@ struct AllBookmarksManagementView: View {
                                         isManaging: isManaging,
                                         isSelected: isSelected
                                     )
+                                    .weReadCard(cornerRadius: 14, padding: 12)
+                                    .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                                    .listRowBackground(Color.clear)
+                                    .listRowSeparator(.hidden)
                                     .contentShape(Rectangle())
                                     .onTapGesture {
                                         if isManaging {
@@ -668,7 +888,11 @@ struct AllBookmarksManagementView: View {
                                     }
                                 }
                             } header: {
-                                HStack {
+                                HStack(spacing: 10) {
+                                    if let book = group.book {
+                                        BookCoverView(book: book, cornerRadius: 3, showFormatBadge: false)
+                                            .frame(width: 26)
+                                    }
                                     Text("《\(group.bookTitle)》")
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(.primary)
@@ -686,10 +910,13 @@ struct AllBookmarksManagementView: View {
                                         .textCase(nil)
                                     }
                                 }
+                                .padding(.vertical, 3)
+                                .textCase(nil)
                             }
                         }
                     }
-                    .listStyle(.insetGrouped)
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
 
                     if isManaging {
                         Divider()
@@ -734,6 +961,7 @@ struct AllBookmarksManagementView: View {
                 }
             }
         }
+        .background(WeReadColors.pageBackground)
         .navigationTitle("书签管理 (\(bookmarks.count))")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "搜索书名、章节或书签摘录")
@@ -751,7 +979,9 @@ struct AllBookmarksManagementView: View {
 
                     if !isManaging && !filteredBookmarks.isEmpty {
                         ShareLink(
-                            item: BookmarkMarkdownExporter.export(groups: groupedByBook),
+                            item: BookmarkMarkdownExporter.export(
+                                groups: groupedByBook.map { ($0.bookTitle, $0.book, $0.items) }
+                            ),
                             subject: Text("轻阅书签列表")
                         ) {
                             Image(systemName: "square.and.arrow.up")
@@ -832,12 +1062,12 @@ private struct BookmarkManagementRow: View {
             if isManaging {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(isSelected ? Color("AccentColor") : .secondary)
+                    .foregroundStyle(isSelected ? WeReadColors.accent : .secondary)
                     .padding(.top, 2)
             } else {
                 Image(systemName: "bookmark.fill")
                     .font(.subheadline)
-                    .foregroundStyle(Color(red: 0.72, green: 0.49, blue: 0.21))
+                    .foregroundStyle(WeReadColors.bookmarkGold)
                     .padding(.top, 2)
             }
 
@@ -850,7 +1080,7 @@ private struct BookmarkManagementRow: View {
                     Spacer()
                     Text(bookmark.progressText)
                         .font(.caption.weight(.medium).monospacedDigit())
-                        .foregroundStyle(Color("AccentColor"))
+                        .foregroundStyle(WeReadColors.accent)
                 }
 
                 if !bookmark.excerpt.isEmpty {
@@ -865,14 +1095,13 @@ private struct BookmarkManagementRow: View {
                     Spacer()
                     if !isManaging {
                         Text("点击跳转阅读")
-                            .foregroundStyle(Color("AccentColor").opacity(0.8))
+                            .foregroundStyle(WeReadColors.accent.opacity(0.85))
                     }
                 }
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
             }
         }
-        .padding(.vertical, 4)
     }
 }
 

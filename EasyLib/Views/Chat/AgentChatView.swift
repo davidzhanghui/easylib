@@ -334,7 +334,7 @@ struct AgentChatView: View {
                         // Floating elevated composer bar
                         composerBar
                     }
-                    .background(Color(.systemGroupedBackground))
+                    .background(WeReadColors.pageBackground)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {
@@ -583,7 +583,7 @@ struct AgentChatView: View {
                     )
                     .frame(width: drawerWidth, height: max(200, rootGeo.size.height - 12))
                     .background(
-                        Color(.systemBackground),
+                        WeReadColors.pageBackground,
                         in: UnevenRoundedRectangle(
                             topLeadingRadius: 0,
                             bottomLeadingRadius: 0,
@@ -771,8 +771,8 @@ struct AgentChatView: View {
                     .fill(
                         LinearGradient(
                             colors: [
-                                Color.orange.opacity(colorScheme == .dark ? 0.16 : 0.14),
-                                Color.purple.opacity(colorScheme == .dark ? 0.18 : 0.12)
+                                WeReadColors.accent.opacity(colorScheme == .dark ? 0.20 : 0.16),
+                                WeReadColors.warmOrange.opacity(colorScheme == .dark ? 0.14 : 0.10)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
@@ -894,16 +894,7 @@ struct AgentChatView: View {
                     .multilineTextAlignment(.leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(
-                Color(.secondarySystemGroupedBackground),
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.05), lineWidth: 0.75)
-            )
-            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.18 : 0.03), radius: 6, y: 2)
+            .weReadCard(cornerRadius: 16, padding: 12)
         }
         .buttonStyle(.plain)
     }

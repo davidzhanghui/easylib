@@ -98,8 +98,7 @@ struct QuickNoteEditorSheet: View {
                             .tint(.green)
                         }
                     }
-                    .padding(14)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                    .weReadCard(cornerRadius: 14, padding: 14)
 
                     // Content editor with embedded voice dictation bar
                     VStack(alignment: .leading, spacing: 8) {
@@ -130,8 +129,7 @@ struct QuickNoteEditorSheet: View {
                                 .frame(minHeight: 150)
                                 .scrollContentBackground(.hidden)
                         }
-                        .padding(10)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                        .weReadCard(cornerRadius: 14, padding: 10)
 
                         // Embedded voice dictation bar
                         voiceDictationBar
@@ -184,8 +182,7 @@ struct QuickNoteEditorSheet: View {
                         .padding(.vertical, 8)
                         .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
                     }
-                    .padding(14)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                    .weReadCard(cornerRadius: 14, padding: 14)
 
                     if existingNote != nil, let onDelete {
                         Button(role: .destructive) {
@@ -202,7 +199,7 @@ struct QuickNoteEditorSheet: View {
                 }
                 .padding(16)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(WeReadColors.pageBackground)
             .navigationTitle(existingNote == nil ? "新建速记" : "编辑速记")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

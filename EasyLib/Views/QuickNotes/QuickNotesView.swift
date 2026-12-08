@@ -115,7 +115,6 @@ struct QuickNotesView: View {
                     emptyStateView
                 } else {
                     VStack(spacing: 0) {
-                        statsHeader
                         filterBar
                         activeTagBar
 
@@ -128,7 +127,7 @@ struct QuickNotesView: View {
                     }
                 }
             }
-            .background(Color(.systemGroupedBackground))
+            .background(WeReadColors.pageBackground)
             .navigationTitle("速记")
             .searchable(text: $searchText, prompt: "搜索灵感、任务或 #标签")
             .toolbar {
@@ -276,79 +275,42 @@ struct QuickNotesView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var statsHeader: some View {
-        HStack(spacing: 12) {
-            statPill(
-                value: "\(ideasCount)",
-                label: "灵感",
-                accent: QuickNoteKind.idea.tintColor,
-                isSelected: filterMode == .ideas
-            ) {
-                filterMode = filterMode == .ideas ? .all : .ideas
-            }
-
-            statPill(
-                value: "\(pendingTasksCount)",
-                label: "待办任务",
-                accent: QuickNoteKind.task.tintColor,
-                isSelected: filterMode == .todo
-            ) {
-                filterMode = filterMode == .todo ? .all : .todo
-            }
-
-            statPill(
-                value: "\(completedTasksCount)",
-                label: "已完成",
-                accent: .green,
-                isSelected: filterMode == .completed
-            ) {
-                filterMode = filterMode == .completed ? .all : .completed
-            }
+    private func count(for mode: QuickNoteFilter) -> Int {
+        switch mode {
+        case .all: return notes.count
+        case .ideas: return ideasCount
+        case .todo: return pendingTasksCount
+        case .completed: return completedTasksCount
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
     }
 
-    private func statPill(
-        value: String,
-        label: String,
-        accent: Color,
-        isSelected: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(spacing: 2) {
-                Text(value)
-                    .font(.headline.monospacedDigit())
-                    .foregroundStyle(isSelected ? accent : .primary)
-                Text(label)
-                    .font(.caption2)
-                    .foregroundStyle(isSelected ? accent : .secondary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
-            .background(
-                isSelected ? accent.opacity(0.12) : Color(.secondarySystemGroupedBackground),
-                in: RoundedRectangle(cornerRadius: 12)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(isSelected ? accent.opacity(0.45) : .clear, lineWidth: 1)
-            )
+    private func chipTint(for mode: QuickNoteFilter) -> Color {
+        switch mode {
+        case .all: return WeReadColors.accent
+        case .ideas: return QuickNoteKind.idea.tintColor
+        case .todo: return QuickNoteKind.task.tintColor
+        case .completed: return WeReadColors.freshGreen
         }
-        .buttonStyle(.plain)
     }
 
     private var filterBar: some View {
-        Picker("筛选", selection: $filterMode) {
-            ForEach(QuickNoteFilter.allCases) { mode in
-                Text(mode.rawValue).tag(mode)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(QuickNoteFilter.allCases) { mode in
+                    WeReadFilterChip(
+                        title: "\(mode.rawValue) \(count(for: mode))",
+                        tint: chipTint(for: mode),
+                        isSelected: filterMode == mode
+                    ) {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            filterMode = mode
+                        }
+                    }
+                }
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
         }
-        .pickerStyle(.segmented)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
     }
 
     @ViewBuilder
@@ -357,7 +319,7 @@ struct QuickNotesView: View {
             HStack(spacing: 8) {
                 Label("标签筛选：#\(activeTag)", systemImage: "tag.fill")
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(Color("AccentColor"))
+                    .foregroundStyle(WeReadColors.accent)
                 Spacer()
                 Button("清除") {
                     withAnimation(.easeInOut(duration: 0.2)) {
@@ -377,11 +339,16 @@ struct QuickNotesView: View {
                 Section {
                     ForEach(pinnedNotes) { note in
                         noteRow(note)
+                            .weReadCard(cornerRadius: 15, padding: 13)
+                            .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                     }
                 } header: {
                     Label("置顶", systemImage: "pin.fill")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.secondary)
+                        .textCase(nil)
                 }
             }
 
@@ -389,17 +356,23 @@ struct QuickNotesView: View {
                 Section {
                     ForEach(regularNotes) { note in
                         noteRow(note)
+                            .weReadCard(cornerRadius: 15, padding: 13)
+                            .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
                     }
                 } header: {
                     if !pinnedNotes.isEmpty {
                         Text("最近记录")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
+                            .textCase(nil)
                     }
                 }
             }
         }
-        .listStyle(.insetGrouped)
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .scrollDismissesKeyboard(.interactively)
     }
 
@@ -603,7 +576,11 @@ struct QuickNotesView: View {
                 .focused($isComposerFocused)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+                .background(WeReadColors.cardBackground, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.6)
+                )
 
                 // Voice button
                 Button {

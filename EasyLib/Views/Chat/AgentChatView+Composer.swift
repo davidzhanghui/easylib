@@ -474,20 +474,20 @@ extension AgentChatView {
                 .padding(.vertical, 7)
             }
             .background(
-                Color(.secondarySystemGroupedBackground),
+                WeReadColors.cardBackground,
                 in: RoundedRectangle(cornerRadius: 24, style: .continuous)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
                     .stroke(
                         isInputFocused
-                            ? Color("AccentColor").opacity(0.45)
-                            : Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.08),
-                        lineWidth: isInputFocused ? 1.2 : 0.8
+                            ? WeReadColors.accent.opacity(0.45)
+                            : WeReadColors.cardBorder(for: colorScheme),
+                        lineWidth: isInputFocused ? 1.2 : 0.75
                     )
             )
             .shadow(
-                color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.06),
+                color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.05),
                 radius: 10,
                 y: 3
             )
@@ -501,9 +501,9 @@ extension AgentChatView {
         .background(
             LinearGradient(
                 colors: [
-                    Color(.systemGroupedBackground).opacity(0.0),
-                    Color(.systemGroupedBackground).opacity(0.92),
-                    Color(.systemGroupedBackground)
+                    WeReadColors.pageBackground.opacity(0.0),
+                    WeReadColors.pageBackground.opacity(0.92),
+                    WeReadColors.pageBackground
                 ],
                 startPoint: .top,
                 endPoint: .bottom

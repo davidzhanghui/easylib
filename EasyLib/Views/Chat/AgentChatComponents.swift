@@ -79,7 +79,7 @@ struct ChatSessionsDrawerView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(WeReadColors.cardBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .padding(.horizontal, 14)
             .padding(.bottom, 10)
 
@@ -112,18 +112,29 @@ struct ChatSessionsDrawerView: View {
                                 Button {
                                     onSelect(conv)
                                 } label: {
-                                    HStack(spacing: 6) {
-                                        if conv.isPinned {
-                                            Image(systemName: "pin.fill")
-                                                .font(.system(size: 10))
-                                                .foregroundStyle(.orange)
+                                    VStack(alignment: .leading, spacing: 2.5) {
+                                        HStack(spacing: 6) {
+                                            if conv.isPinned {
+                                                Image(systemName: "pin.fill")
+                                                    .font(.system(size: 10))
+                                                    .foregroundStyle(WeReadColors.warmOrange)
+                                            }
+                                            Text(conv.title)
+                                                .font(.system(size: 14, weight: isActive ? .semibold : .regular))
+                                                .foregroundStyle(isActive ? WeReadColors.accent : .primary)
+                                                .lineLimit(1)
+                                                .truncationMode(.tail)
+                                            Spacer(minLength: 0)
                                         }
-                                        Text(conv.title)
-                                            .font(.system(size: 14, weight: isActive ? .semibold : .regular))
-                                            .foregroundStyle(isActive ? Color("AccentColor") : .primary)
-                                            .lineLimit(1)
-                                            .truncationMode(.tail)
-                                        Spacer(minLength: 0)
+
+                                        HStack(spacing: 5) {
+                                            Text(conv.messages.isEmpty ? "空白对话" : "\(conv.messages.count) 条消息")
+                                            Text("·")
+                                            Text(conv.updatedAt, format: .dateTime.month().day().hour().minute())
+                                        }
+                                        .font(.system(size: 10.5).monospacedDigit())
+                                        .foregroundStyle(.tertiary)
+                                        .lineLimit(1)
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .contentShape(Rectangle())
@@ -181,10 +192,10 @@ struct ChatSessionsDrawerView: View {
                                 }
                             }
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 10)
+                            .padding(.vertical, 9)
                             .background(
-                                isActive ? Color("AccentColor").opacity(0.11) : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                isActive ? WeReadColors.accent.opacity(0.11) : WeReadColors.cardBackground,
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                             )
                             .contextMenu {
                                 Button {

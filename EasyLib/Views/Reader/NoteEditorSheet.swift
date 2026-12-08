@@ -19,28 +19,34 @@ struct NoteEditorSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    // Quoted original passage (WeRead style vertical accent bar)
-                    HStack(alignment: .top, spacing: 12) {
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(selectedColor.swiftUIColor)
-                            .frame(width: 4)
+                    // Quoted original passage (WeRead style vertical accent bar + serif quote)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .top, spacing: 12) {
+                            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                .fill(selectedColor.swiftUIColor)
+                                .frame(width: 4)
 
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(quotedText)
-                                .font(.subheadline)
-                                .foregroundStyle(.primary)
-                                .lineSpacing(4)
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("“")
+                                    .font(.system(size: 22, weight: .bold, design: .serif))
+                                    .foregroundStyle(selectedColor.swiftUIColor.opacity(0.85))
+                                    .frame(height: 14)
 
-                            if !chapterTitle.isEmpty {
-                                Text(chapterTitle)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                Text(quotedText)
+                                    .font(.system(size: 15, design: .serif))
+                                    .foregroundStyle(.primary)
+                                    .lineSpacing(5)
+
+                                if !chapterTitle.isEmpty {
+                                    Text("—— \(chapterTitle)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .padding(.top, 2)
+                                }
                             }
                         }
                     }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                    .weReadCard(cornerRadius: 14, padding: 14)
 
                     // Color & Style Picker
                     VStack(alignment: .leading, spacing: 12) {
@@ -51,6 +57,7 @@ struct NoteEditorSheet: View {
                         HStack(spacing: 14) {
                             ForEach(HighlightColor.allCases) { color in
                                 Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                     selectedColor = color
                                 } label: {
                                     ZStack {
@@ -64,27 +71,47 @@ struct NoteEditorSheet: View {
                                         }
                                     }
                                 }
+                                .buttonStyle(.plain)
                             }
 
                             Spacer()
 
-                            Picker("样式", selection: $selectedStyle) {
+                            HStack(spacing: 6) {
                                 ForEach(HighlightStyle.allCases) { style in
-                                    Text(style.displayName).tag(style)
+                                    let active = selectedStyle == style
+                                    Button {
+                                        selectedStyle = style
+                                    } label: {
+                                        Text(style.displayName)
+                                            .font(.caption.weight(active ? .semibold : .regular))
+                                            .foregroundStyle(active ? WeReadColors.accent : .secondary)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .background(
+                                                active ? WeReadColors.accent.opacity(0.13) : WeReadColors.secondaryCardBackground,
+                                                in: Capsule()
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
-                            .pickerStyle(.segmented)
-                            .frame(width: 148)
                         }
                     }
-                    .padding(14)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                    .weReadCard(cornerRadius: 14, padding: 14)
 
                     // Thought / Comment Input
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("我的想法")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                        HStack {
+                            Text("我的想法")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            if !noteText.isEmpty {
+                                Text("\(noteText.count) 字")
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
 
                         ZStack(alignment: .topLeading) {
                             if noteText.isEmpty {
@@ -97,11 +124,10 @@ struct NoteEditorSheet: View {
                             TextEditor(text: $noteText)
                                 .font(.body)
                                 .focused($isNoteFocused)
-                                .frame(minHeight: 140)
+                                .frame(minHeight: 150)
                                 .scrollContentBackground(.hidden)
                         }
-                        .padding(10)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+                        .weReadCard(cornerRadius: 14, padding: 10)
                     }
 
                     if isEditingExisting, let onDelete {
@@ -118,7 +144,7 @@ struct NoteEditorSheet: View {
                 }
                 .padding(16)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(WeReadColors.pageBackground)
             .navigationTitle(isEditingExisting ? "划线与想法" : "写想法")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -22,6 +22,7 @@ struct OnlineLibraryView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openURL) private var openURL
+    @Environment(\.colorScheme) private var colorScheme
 
     @Query(sort: \LibraryFeed.createdAt, order: .forward) private var feeds: [LibraryFeed]
     @Query(sort: \Book.addedAt, order: .reverse) private var allBooks: [Book]
@@ -139,7 +140,7 @@ struct OnlineLibraryView: View {
                     feedContentView
                 }
             }
-            .background(Color(.systemGroupedBackground))
+            .background(WeReadColors.pageBackground)
             .navigationTitle("文库")
             .searchable(text: $searchText, prompt: "搜索标题、作者或摘要")
             .toolbar {
@@ -229,7 +230,7 @@ struct OnlineLibraryView: View {
 
     private var feedContentView: some View {
         ScrollView {
-            LazyVStack(spacing: 10) {
+            LazyVStack(spacing: 12) {
                 if feeds.count > 1 {
                     feedPickerStrip
                 }
@@ -240,10 +241,6 @@ struct OnlineLibraryView: View {
 
                 if let refreshError {
                     errorBanner(refreshError)
-                }
-
-                if !pendingSyncItems.isEmpty {
-                    syncAllBanner
                 }
 
                 filterBar
@@ -271,7 +268,7 @@ struct OnlineLibraryView: View {
                         ContentUnavailableView(
                             "当前文库还没有收藏文章",
                             systemImage: "star",
-                            description: Text("点击文章卡片右上角的星标，即可收藏喜欢的文章。")
+                            description: Text("点击文章卡片的星标，即可收藏喜欢的文章。")
                         )
                         .padding(.top, 36)
                     } else {
@@ -309,7 +306,7 @@ struct OnlineLibraryView: View {
             HStack(spacing: 8) {
                 ForEach(feeds) { feed in
                     let isSelected = feed.id == activeFeed?.id
-                    Button {
+                    WeReadFilterChip(title: feed.title, isSelected: isSelected) {
                         selectedFeedID = feed.id
                         selectedMonthKey = nil
                         collapsedMonths.removeAll()
@@ -317,72 +314,74 @@ struct OnlineLibraryView: View {
                         if feed.cachedCatalog == nil {
                             Task { await refresh(feed: feed, showFeedback: false) }
                         }
-                    } label: {
-                        Text(feed.title)
-                            .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                            .padding(.horizontal, 13)
-                            .padding(.vertical, 6)
-                            .background(
-                                isSelected ? Color("AccentColor").opacity(0.16) : Color(.secondarySystemGroupedBackground),
-                                in: Capsule()
-                            )
-                            .foregroundStyle(isSelected ? Color("AccentColor") : .secondary)
-                            .overlay(
-                                Capsule()
-                                    .stroke(
-                                        isSelected ? Color("AccentColor").opacity(0.28) : Color.clear,
-                                        lineWidth: 0.75
-                                    )
-                            )
                     }
-                    .buttonStyle(.plain)
                 }
             }
         }
     }
 
     private func feedHeaderCard(_ feed: LibraryFeed) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "dot.radiowaves.left.and.right")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color("AccentColor"))
-                .frame(width: 26, height: 26)
-                .background(Color("AccentColor").opacity(0.10), in: Circle())
+        VStack(spacing: 10) {
+            HStack(alignment: .center, spacing: 11) {
+                WeReadIconBadge(systemName: "magazine.fill", color: WeReadColors.accent, size: 34, cornerRadius: 9)
 
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(feed.title)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
+                VStack(alignment: .leading, spacing: 2.5) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(feed.title)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
 
-                    Text("\(catalogItems.count) 篇")
-                        .font(.caption2.monospacedDigit().weight(.medium))
-                        .foregroundStyle(.secondary)
+                        Text("\(catalogItems.count) 篇")
+                            .font(.caption2.monospacedDigit().weight(.medium))
+                            .foregroundStyle(.secondary)
 
-                    Spacer(minLength: 0)
-                }
-
-                if !feed.subtitle.isEmpty {
-                    Text(feed.subtitle)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                HStack(spacing: 5) {
-                    Text(feedSyncTimeText(feed.lastSyncedAt))
-                    if let host = feed.catalogBaseURL?.host {
-                        Text("·")
-                        Text(host).lineLimit(1)
+                        Spacer(minLength: 0)
                     }
+
+                    HStack(spacing: 5) {
+                        Text(feedSyncTimeText(feed.lastSyncedAt))
+                        if !feed.subtitle.isEmpty {
+                            Text("·")
+                            Text(feed.subtitle).lineLimit(1)
+                        } else if let host = feed.catalogBaseURL?.host {
+                            Text("·")
+                            Text(host).lineLimit(1)
+                        }
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                 }
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+
+                if let progress = batchSyncProgress {
+                    HStack(spacing: 5) {
+                        ProgressView().controlSize(.mini)
+                        Text("\(progress.current)/\(progress.total)")
+                            .font(.caption2.monospacedDigit().weight(.medium))
+                            .foregroundStyle(WeReadColors.accent)
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 5)
+                    .background(WeReadColors.accent.opacity(0.11), in: Capsule())
+                } else if !pendingSyncItems.isEmpty {
+                    Button {
+                        Task { await syncAllPending() }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.down.circle.fill")
+                                .font(.system(size: 11))
+                            Text("同步 \(pendingSyncItems.count) 篇")
+                                .font(.caption2.weight(.semibold).monospacedDigit())
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(WeReadColors.accent, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .weReadCard(cornerRadius: 16, padding: 12)
     }
 
     private func errorBanner(_ message: String) -> some View {
@@ -400,40 +399,7 @@ struct OnlineLibraryView: View {
             .font(.caption.weight(.semibold))
         }
         .padding(12)
-        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-    }
-
-    private var syncAllBanner: some View {
-        HStack(spacing: 8) {
-            if let progress = batchSyncProgress {
-                ProgressView()
-                    .controlSize(.mini)
-                Text("正在同步 \(progress.current)/\(progress.total)…")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.primary)
-            } else {
-                Image(systemName: "arrow.down.circle.fill")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color("AccentColor"))
-                Text("\(pendingSyncItems.count) 篇可同步")
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.primary)
-            }
-
-            Spacer(minLength: 4)
-
-            if batchSyncProgress == nil {
-                Button("全部同步") {
-                    Task { await syncAllPending() }
-                }
-                .font(.caption.weight(.semibold))
-                .buttonStyle(.plain)
-                .foregroundStyle(Color("AccentColor"))
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(Color("AccentColor").opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var filterBar: some View {
@@ -448,35 +414,16 @@ struct OnlineLibraryView: View {
                             }
                             return mode.rawValue
                         }()
-                        Button {
+                        WeReadFilterChip(
+                            title: title,
+                            systemImage: mode == .favorited ? (isSelected ? "star.fill" : "star") : nil,
+                            tint: mode == .favorited ? WeReadColors.warmOrange : WeReadColors.accent,
+                            isSelected: isSelected
+                        ) {
                             withAnimation(.easeInOut(duration: 0.15)) {
                                 filterMode = mode
                             }
-                        } label: {
-                            HStack(spacing: 4) {
-                                if mode == .favorited {
-                                    Image(systemName: isSelected ? "star.fill" : "star")
-                                        .font(.system(size: 9.5))
-                                }
-                                Text(title)
-                                    .font(.caption.weight(isSelected ? .semibold : .regular))
-                            }
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6)
-                            .background(
-                                isSelected ? Color("AccentColor").opacity(0.16) : Color(.secondarySystemGroupedBackground),
-                                in: Capsule()
-                            )
-                            .foregroundStyle(isSelected ? Color("AccentColor") : .secondary)
-                            .overlay(
-                                Capsule()
-                                    .stroke(
-                                        isSelected ? Color("AccentColor").opacity(0.28) : Color.clear,
-                                        lineWidth: 0.75
-                                    )
-                            )
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -533,16 +480,19 @@ struct OnlineLibraryView: View {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 8, weight: .bold))
             }
-            .foregroundStyle(isFiltering ? Color("AccentColor") : .secondary)
+            .foregroundStyle(isFiltering ? WeReadColors.accent : .secondary)
             .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            .padding(.vertical, 6.5)
             .background(
-                isFiltering ? Color("AccentColor").opacity(0.16) : Color(.secondarySystemGroupedBackground),
+                isFiltering ? WeReadColors.accent.opacity(0.13) : WeReadColors.cardBackground,
                 in: Capsule()
             )
             .overlay(
                 Capsule()
-                    .stroke(isFiltering ? Color("AccentColor").opacity(0.28) : Color.clear, lineWidth: 0.75)
+                    .strokeBorder(
+                        isFiltering ? WeReadColors.accent.opacity(0.32) : WeReadColors.cardBorder(for: colorScheme),
+                        lineWidth: 0.75
+                    )
             )
             .fixedSize()
         }
@@ -590,15 +540,9 @@ struct OnlineLibraryView: View {
         let isDownloading = downloadingArticleIDs.contains(article.id)
         let isFavorited = favoritesStore.isFavorited(articleID: article.id, feedURL: feed.feedURL)
 
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 11) {
-                LibraryArticleCoverThumbnail(
-                    title: article.title,
-                    remoteCoverURL: feed.catalogBaseURL.flatMap { article.resolvedCoverURL(relativeTo: $0) },
-                    localCoverURL: state.localBook?.coverURL
-                )
-
-                VStack(alignment: .leading, spacing: 4) {
+        return VStack(alignment: .leading, spacing: 11) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 5) {
                         Text(article.publishedAt)
                             .font(.caption2.monospacedDigit().weight(.medium))
@@ -608,88 +552,95 @@ struct OnlineLibraryView: View {
                             Text("·")
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)
-                            Text("\(mins) 分钟")
+                            Text("\(mins) 分钟阅读")
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)
                         }
 
-                        Spacer(minLength: 0)
-
                         if case .updateAvailable = state {
                             Text("有更新")
                                 .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.orange)
-                                .padding(.horizontal, 5)
+                                .foregroundStyle(WeReadColors.warmOrange)
+                                .padding(.horizontal, 6)
                                 .padding(.vertical, 1.5)
-                                .background(Color.orange.opacity(0.14), in: Capsule())
+                                .background(WeReadColors.warmOrange.opacity(0.14), in: Capsule())
                         }
-
-                        Button {
-                            let nowFav = favoritesStore.toggle(article: article, feed: feed)
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            showToast(nowFav ? "已收藏文章" : "已取消收藏")
-                        } label: {
-                            Image(systemName: isFavorited ? "star.fill" : "star")
-                                .font(.system(size: 14))
-                                .foregroundStyle(isFavorited ? Color.orange : Color.secondary.opacity(0.7))
-                                .frame(width: 26, height: 26)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(isFavorited ? "取消收藏" : "收藏文章")
                     }
-                    .padding(.top, -3)
 
                     Text(article.title)
-                        .font(.subheadline.weight(.semibold))
+                        .font(.system(size: 15.5, weight: .semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    if let subtitle = article.subtitle, !subtitle.isEmpty {
+                    Text(article.author)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+
+                    if !article.summary.isEmpty {
+                        Text(article.summary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary.opacity(0.9))
+                            .lineSpacing(2.5)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 1)
+                    } else if let subtitle = article.subtitle, !subtitle.isEmpty {
                         Text(subtitle)
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .lineLimit(2)
                     }
-
-                    Text(article.author)
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                LibraryArticleCoverThumbnail(
+                    title: article.title,
+                    remoteCoverURL: feed.catalogBaseURL.flatMap { article.resolvedCoverURL(relativeTo: $0) },
+                    localCoverURL: state.localBook?.coverURL
+                )
             }
 
-            if !article.summary.isEmpty {
-                Text(article.summary)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 1)
-            }
-
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 if let book = state.localBook {
                     Label(book.progressPercentageText, systemImage: "checkmark.circle.fill")
-                        .font(.caption2)
-                        .foregroundStyle(book.progress >= 0.999 ? .green : .secondary)
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(book.progress >= 0.999 ? WeReadColors.freshGreen : .secondary)
                 } else {
                     Text(article.formattedFileSize)
-                        .font(.caption2)
+                        .font(.caption2.monospacedDigit())
                         .foregroundStyle(.tertiary)
                 }
 
                 Spacer()
 
+                Button {
+                    let nowFav = favoritesStore.toggle(article: article, feed: feed)
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    showToast(nowFav ? "已收藏文章" : "已取消收藏")
+                } label: {
+                    Image(systemName: isFavorited ? "star.fill" : "star")
+                        .font(.system(size: 14))
+                        .foregroundStyle(isFavorited ? WeReadColors.warmOrange : .secondary)
+                        .frame(width: 28, height: 28)
+                        .background(
+                            isFavorited ? WeReadColors.warmOrange.opacity(0.12) : WeReadColors.secondaryCardBackground,
+                            in: Circle()
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isFavorited ? "取消收藏" : "收藏文章")
+
                 if isDownloading {
                     HStack(spacing: 5) {
-                        ProgressView()
-                            .controlSize(.mini)
+                        ProgressView().controlSize(.mini)
                         Text("下载中")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
                 } else {
                     switch state {
                     case .notDownloaded:
@@ -698,9 +649,12 @@ struct OnlineLibraryView: View {
                         } label: {
                             Label("获取", systemImage: "arrow.down.circle")
                                 .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(WeReadColors.accent, in: Capsule())
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
+                        .buttonStyle(.plain)
 
                     case .downloaded(let book):
                         Button {
@@ -708,33 +662,40 @@ struct OnlineLibraryView: View {
                         } label: {
                             Label("阅读", systemImage: "book.fill")
                                 .font(.caption.weight(.semibold))
+                                .foregroundStyle(WeReadColors.accent)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(WeReadColors.accent.opacity(0.12), in: Capsule())
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(.plain)
 
                     case .updateAvailable(let book):
                         Button("阅读") {
                             activeReaderSession = ArticleReaderSession(book: book, feed: feed)
                         }
                         .font(.caption.weight(.semibold))
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .foregroundStyle(WeReadColors.accent)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(WeReadColors.accent.opacity(0.12), in: Capsule())
+                        .buttonStyle(.plain)
 
                         Button {
                             Task { await download(article, from: feed, existingBook: book, openAfter: false) }
                         } label: {
                             Label("更新", systemImage: "arrow.triangle.2.circlepath")
                                 .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(WeReadColors.warmOrange, in: Capsule())
                         }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.orange)
-                        .controlSize(.small)
+                        .buttonStyle(.plain)
                     }
                 }
             }
         }
-        .padding(13)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .weReadCard(cornerRadius: 16, padding: 14)
         .contentShape(Rectangle())
         .onTapGesture {
             guard !isDownloading else { return }
@@ -915,6 +876,7 @@ struct LibraryFavoritesManagementView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openURL) private var openURL
+    @Environment(\.colorScheme) private var colorScheme
 
     @Query(sort: \LibraryFeed.createdAt, order: .forward) private var feeds: [LibraryFeed]
     @Query(sort: \Book.addedAt, order: .reverse) private var allBooks: [Book]
@@ -1037,7 +999,7 @@ struct LibraryFavoritesManagementView: View {
                 }
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .background(WeReadColors.pageBackground)
         .navigationTitle("收藏管理 (\(favoritesStore.items.count))")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchText, prompt: "搜索标题、作者、摘要或来源")
@@ -1218,8 +1180,7 @@ struct LibraryFavoritesManagementView: View {
                 }
             }
         }
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .weReadCard(cornerRadius: 16, padding: 14)
         .contentShape(Rectangle())
         .onTapGesture {
             if isManaging {
@@ -1306,17 +1267,17 @@ private struct LibraryArticleCoverThumbnail: View {
     let remoteCoverURL: URL?
     let localCoverURL: URL?
 
-    private let size = CGSize(width: 72, height: 96)
+    private let size = CGSize(width: 68, height: 90)
 
     var body: some View {
         Group {
             if let coverURL = localCoverURL,
-               let uiImage = UIImage(contentsOfFile: coverURL.path) {
+               let uiImage = CoverImageCache.shared.image(for: coverURL) {
                 Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFill()
                     .frame(width: size.width, height: size.height)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             } else if let remoteCoverURL {
                 AsyncImage(url: remoteCoverURL) { phase in
                     switch phase {
@@ -1329,27 +1290,31 @@ private struct LibraryArticleCoverThumbnail: View {
                     }
                 }
                 .frame(width: size.width, height: size.height)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             } else {
                 fallbackCover
                     .frame(width: size.width, height: size.height)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
         }
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+        )
     }
 
     private var fallbackCover: some View {
         ZStack(alignment: .bottomLeading) {
             LinearGradient(
                 colors: [
-                    Color(red: 0.85, green: 0.47, blue: 0.34),
-                    Color(red: 0.42, green: 0.25, blue: 0.22)
+                    Color(red: 0.23, green: 0.34, blue: 0.48),
+                    Color(red: 0.14, green: 0.22, blue: 0.33)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
             Text(title)
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 10, weight: .semibold, design: .serif))
                 .foregroundStyle(.white.opacity(0.95))
                 .lineLimit(3)
                 .padding(7)

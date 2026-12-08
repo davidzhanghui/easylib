@@ -1,5 +1,6 @@
 import SwiftData
 import SwiftUI
+import UIKit
 
 struct ManageFeedsSheet: View {
     @Binding var selectedFeedID: UUID?
@@ -31,12 +32,37 @@ struct ManageFeedsSheet: View {
                         .frame(height: 22)
                         .fixedSize(horizontal: false, vertical: true)
 
+                        if inputURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            Button("粘贴") {
+                                if let pasted = UIPasteboard.general.string {
+                                    inputURL = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
+                                }
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(WeReadColors.accent)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(WeReadColors.accent.opacity(0.11), in: Capsule())
+                            .buttonStyle(.plain)
+                        }
+
                         if isAdding {
                             ProgressView()
                         } else {
                             Button("添加") {
                                 Task { await addFeed(rawURL: inputURL) }
                             }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(
+                                inputURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                    ? Color.secondary.opacity(0.35)
+                                    : WeReadColors.accent,
+                                in: Capsule()
+                            )
+                            .buttonStyle(.plain)
                             .disabled(inputURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         }
                     }
@@ -120,6 +146,8 @@ struct ManageFeedsSheet: View {
                     Text("如某一镜像访问较慢，可一键添加或切换到备用镜像；同篇文章通过文章 ID 自动去重，不会重复下载。")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(WeReadColors.pageBackground)
             .navigationTitle("管理订阅源")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

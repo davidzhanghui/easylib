@@ -24,12 +24,13 @@ EasyLib（轻阅）是一款面向个人使用的 iOS 本地电子书阅读器�
   - `PDFReaderEngineView.swift`：基于 `PDFKit` 的原生 PDF 阅读引擎（划线/波浪下划线、护眼主题滤镜、目录与书签）。
 - `EasyLib/Resources/`：离线前端与媒体资源（`reader_bridge.js`、`wifi_transfer.html`、`mermaid.min.js`、`KaTeX/`、`chat_mascot.gif`）。
 - `EasyLib/Views/`：
+  - `Common/`：`WeReadTheme.swift`（微信读书风格视觉令牌、卡片容器、下划线 Tab 栏、筛选胶囊与提示横幅）、`ScrollableTextField.swift`。
   - `Bookshelf/`：书架、封面组件（`BookCoverView`）、Wi-Fi 传书页（`WiFiTransferView`）。
   - `Reader/`：阅读器壳层（`ReaderContainerView`）、目录/笔记/书签抽屉、设置面板、划线操作栏与想法弹窗。
   - `Chat/`：`AgentChatView.swift` / `+Messages.swift` / `+Composer.swift` / `+Actions.swift`、`AgentChatComponents.swift`、`ChatMarkdownView.swift`（带解析缓存）、`ChatMathRenderer.swift`、`ChatInlineMath.swift`、`LLMSettingsSheet.swift`。
   - `Library/`：在线文库浏览（`OnlineLibraryView`）与订阅源管理（`ManageFeedsSheet`）。
   - `QuickNotes/`：语音/文字速记列表与编辑器（`QuickNotesView`、`QuickNoteEditorSheet`）。
-  - `Notes/` 与 `Profile/`：全局笔记汇总（`AllNotesView`）、阅读历史统计（`ReadingHistoryView`）。
+  - `Notes/` 与 `Profile/`：全局笔记汇总（`AllNotesView`）、我的与阅读报告（`ProfileSettingsView`）、阅读历史统计（`ReadingHistoryView`）。
 
 ## 安全与代码约定
 - **隐私与数据安全**：API Key 统一存于 `KeychainStore`（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`），禁止明文落盘至 JSON 或 `Documents`；AI 聊天与附件存放于 `Application Support/AgentChat`（不在文件共享目录暴露）；书籍、封面、数据库与聊天数据启用 `completeUntilFirstUserAuthentication` 保护，缓存目录标记 `isExcludedFromBackup`。
