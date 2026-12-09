@@ -27,6 +27,7 @@ struct PDFReaderEngineView: UIViewRepresentable {
     let highlights: [PDFHighlightPayload]
     let theme: ReaderTheme
     let pageTurnMode: PageTurnMode
+    var wideScreenTwoColumn: Bool = true
     let command: PDFNavigationCommand?
 
     let onPageChanged: (_ pageIndex: Int, _ totalPages: Int, _ excerpt: String) -> Void
@@ -49,7 +50,10 @@ struct PDFReaderEngineView: UIViewRepresentable {
         pdfView.document = document
 
         context.coordinator.pdfView = pdfView
-        context.coordinator.applyDisplayMode(pageTurnMode)
+        pdfView.onBoundsSizeChanged = { [weak coordinator = context.coordinator] size in
+            coordinator?.handleBoundsChanged(size: size)
+        }
+        context.coordinator.applyDisplayMode(pageTurnMode, twoUpEnabled: wideScreenTwoColumn)
         context.coordinator.applyTheme(theme)
 
         if let targetPage = document.page(at: min(max(initialPageIndex, 0), max(document.pageCount - 1, 0))) {
@@ -77,8 +81,8 @@ struct PDFReaderEngineView: UIViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
 
-        if coordinator.lastPageTurnMode != pageTurnMode {
-            coordinator.applyDisplayMode(pageTurnMode)
+        if coordinator.lastPageTurnMode != pageTurnMode || coordinator.lastWideScreenTwoColumn != wideScreenTwoColumn {
+            coordinator.applyDisplayMode(pageTurnMode, twoUpEnabled: wideScreenTwoColumn)
         }
 
         if coordinator.lastTheme != theme {
@@ -100,6 +104,8 @@ struct PDFReaderEngineView: UIViewRepresentable {
         weak var pdfView: EasyLibPDFView?
         weak var pullPanGesture: UIPanGestureRecognizer?
         var lastPageTurnMode: PageTurnMode?
+        var lastWideScreenTwoColumn: Bool?
+        var lastResolvedTwoUp: Bool?
         var lastTheme: ReaderTheme?
         var lastHighlights: [PDFHighlightPayload] = []
         var lastCommandToken: UUID?
@@ -140,20 +146,53 @@ struct PDFReaderEngineView: UIViewRepresentable {
             reportCurrentPage()
         }
 
-        func applyDisplayMode(_ mode: PageTurnMode) {
+        func handleBoundsChanged(size: CGSize) {
+            guard size.width > 100, size.height > 100 else { return }
+            let resolvedTwoUp = shouldUseTwoUp(for: size, enabled: parent.wideScreenTwoColumn)
+            if resolvedTwoUp != lastResolvedTwoUp {
+                applyDisplayMode(parent.pageTurnMode, twoUpEnabled: parent.wideScreenTwoColumn, sizeOverride: size)
+            } else {
+                pdfView?.autoScales = true
+            }
+        }
+
+        private func shouldUseTwoUp(for size: CGSize, enabled: Bool) -> Bool {
+            enabled && size.width >= 900 && size.height >= 500 && size.width > size.height
+        }
+
+        func applyDisplayMode(_ mode: PageTurnMode, twoUpEnabled: Bool, sizeOverride: CGSize? = nil) {
             guard let pdfView else { return }
+            let currentPage = pdfView.currentPage
+            let boundsSize = sizeOverride ?? pdfView.bounds.size
+            let useTwoUp = shouldUseTwoUp(for: boundsSize, enabled: twoUpEnabled)
+
             lastPageTurnMode = mode
+            lastWideScreenTwoColumn = twoUpEnabled
+            lastResolvedTwoUp = useTwoUp
+
             switch mode {
             case .paginated:
-                pdfView.displayMode = .singlePage
-                pdfView.displayDirection = .horizontal
-                pdfView.usePageViewController(true)
+                if useTwoUp {
+                    pdfView.usePageViewController(false)
+                    pdfView.displayMode = .twoUp
+                    pdfView.displaysAsBook = true
+                    pdfView.displayDirection = .horizontal
+                } else {
+                    pdfView.displayMode = .singlePage
+                    pdfView.displaysAsBook = false
+                    pdfView.displayDirection = .horizontal
+                    pdfView.usePageViewController(true)
+                }
             case .scroll:
                 pdfView.usePageViewController(false)
-                pdfView.displayMode = .singlePageContinuous
+                pdfView.displayMode = useTwoUp ? .twoUpContinuous : .singlePageContinuous
+                pdfView.displaysAsBook = useTwoUp
                 pdfView.displayDirection = .vertical
             }
             pdfView.autoScales = true
+            if let currentPage {
+                pdfView.go(to: currentPage)
+            }
         }
 
         func applyTheme(_ theme: ReaderTheme) {
@@ -370,6 +409,8 @@ struct PDFReaderEngineView: UIViewRepresentable {
 
 final class EasyLibPDFView: PDFView {
     private let tintOverlay = UIView()
+    private var lastReportedBoundsSize: CGSize = .zero
+    var onBoundsSizeChanged: ((CGSize) -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -387,6 +428,13 @@ final class EasyLibPDFView: PDFView {
         super.layoutSubviews()
         tintOverlay.frame = bounds
         bringSubviewToFront(tintOverlay)
+        let currentSize = bounds.size
+        if currentSize.width > 100, currentSize.height > 100,
+           abs(currentSize.width - lastReportedBoundsSize.width) > 1 ||
+           abs(currentSize.height - lastReportedBoundsSize.height) > 1 {
+            lastReportedBoundsSize = currentSize
+            onBoundsSizeChanged?(currentSize)
+        }
     }
 
     func applyThemeTint(_ theme: ReaderTheme) {

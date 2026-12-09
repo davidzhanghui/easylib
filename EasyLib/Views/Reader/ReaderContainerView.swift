@@ -27,7 +27,12 @@ struct ReaderContainerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(ReaderSettings.self) private var settings
+
+    private var isRegularWidth: Bool {
+        horizontalSizeClass == .regular
+    }
 
     // Loaded content states
     @State private var isLoading = true
@@ -62,6 +67,13 @@ struct ReaderContainerView: View {
     // Pull-down bookmark gesture state (WeRead style)
     @State private var pullBookmarkOffset: CGFloat = 0
     private let pullTriggerThreshold: CGFloat = 64
+
+    // Pull-up next-chapter gesture state (Scroll mode)
+    @State private var pullNextChapterOffset: CGFloat = 0
+    private let nextChapterPullThreshold: CGFloat = 28
+
+    // Fullscreen zoomable illustration lightbox
+    @State private var lightboxImage: ReaderLightboxImage?
 
     // Bookmark preview state (keeps original reading progress untouched when viewing a bookmark)
     @State private var savedReadingSpot: SavedReadingSpot?
@@ -106,6 +118,20 @@ struct ReaderContainerView: View {
             return book.title
         case .pdf:
             return "第 \(currentChapterIndex + 1) / \(totalUnits) 页"
+        }
+    }
+
+    private var nextChapterTitle: String? {
+        guard currentChapterIndex + 1 < totalUnits else { return nil }
+        switch book.format {
+        case .epub:
+            guard let spine = epubData?.spine, spine.indices.contains(currentChapterIndex + 1) else { return nil }
+            return spine[currentChapterIndex + 1].title
+        case .txt:
+            guard let chapters = txtData?.chapters, chapters.indices.contains(currentChapterIndex + 1) else { return nil }
+            return chapters[currentChapterIndex + 1].title
+        case .pdf:
+            return nil
         }
     }
 
@@ -240,6 +266,23 @@ struct ReaderContainerView: View {
                 .offset(y: isArticleReader ? 0 : pullBookmarkOffset)
                 .animation(.interactiveSpring(response: 0.28, dampingFraction: 0.85), value: pullBookmarkOffset == 0)
 
+                // Pull-up next chapter banner (Scroll mode)
+                if settings.pageTurnMode == .scroll && pullNextChapterOffset > 1 && pendingSelection == nil {
+                    VStack {
+                        Spacer()
+                        PullNextChapterBanner(
+                            offset: pullNextChapterOffset,
+                            threshold: nextChapterPullThreshold,
+                            nextChapterTitle: nextChapterTitle,
+                            theme: settings.theme
+                        )
+                        .padding(.bottom, 18)
+                    }
+                    .transition(.opacity)
+                    .zIndex(15)
+                    .allowsHitTesting(false)
+                }
+
                 // Floating text selection toolbar (WeRead style)
                 if !isArticleReader, let selection = pendingSelection {
                     VStack {
@@ -262,6 +305,7 @@ struct ReaderContainerView: View {
                                 clearActiveSelection()
                             }
                         )
+                        .frame(maxWidth: isRegularWidth ? WeReadAdaptiveLayout.readerFloatingBarMaxWidth : .infinity)
                         .padding(.horizontal, 12)
                         .padding(.bottom, showChrome ? 136 : 40)
                     }
@@ -274,6 +318,7 @@ struct ReaderContainerView: View {
                     VStack {
                         Spacer()
                         bookmarkPreviewBar
+                            .frame(maxWidth: isRegularWidth ? WeReadAdaptiveLayout.readerFloatingBarMaxWidth : .infinity)
                             .padding(.horizontal, 16)
                             .padding(.bottom, showChrome ? 136 : 36)
                     }
@@ -303,6 +348,10 @@ struct ReaderContainerView: View {
         }
         .statusBarHidden(!showChrome && pullBookmarkOffset <= 1)
         .preferredColorScheme(settings.theme.isDark ? .dark : .light)
+        .focusable(true)
+        .onKeyPress(phases: .down) { press in
+            handleReaderKeyPress(press)
+        }
         .animation(.easeInOut(duration: 0.2), value: showChrome)
         .animation(.easeInOut(duration: 0.2), value: pendingSelection != nil)
         .animation(.easeInOut(duration: 0.2), value: readerToast)
@@ -440,6 +489,9 @@ struct ReaderContainerView: View {
             )
             .presentationDetents([.medium, .large])
         }
+        .fullScreenCover(item: $lightboxImage) { item in
+            ReaderImageLightboxView(item: item)
+        }
     }
 
     @ViewBuilder
@@ -454,6 +506,7 @@ struct ReaderContainerView: View {
                     nextSource: epubSource(at: currentChapterIndex + 1, in: epub),
                     chapterIndex: currentChapterIndex,
                     chapterTitle: spineItem.title,
+                    nextChapterTitle: nextChapterTitle,
                     initialProgress: currentChapterProgress,
                     initialAnchor: pendingAnchor,
                     highlights: currentChapterHighlightsPayload,
@@ -465,6 +518,7 @@ struct ReaderContainerView: View {
                     fontFamily: settings.fontFamily,
                     pageTurnMode: settings.pageTurnMode,
                     horizontalMargin: settings.horizontalMargin,
+                    wideScreenTwoColumn: settings.wideScreenTwoColumn,
                     command: reflowCommand,
                     onProgressChange: handleReflowProgress,
                     onToggleChrome: { showChrome.toggle() },
@@ -475,6 +529,10 @@ struct ReaderContainerView: View {
                     onPullBookmarkOffsetChanged: { if !isArticleReader { pullBookmarkOffset = $0 } },
                     onPullBookmarkReleased: { shouldToggle in
                         if !isArticleReader && shouldToggle { toggleBookmark() }
+                    },
+                    onPullNextChapterOffsetChanged: { pullNextChapterOffset = $0 },
+                    onImageTapped: { src, alt in
+                        lightboxImage = ReaderLightboxImage(src: src, alt: alt)
                     },
                     enablePullBookmark: !isArticleReader,
                     enableHighlights: !isArticleReader
@@ -493,6 +551,7 @@ struct ReaderContainerView: View {
                     nextSource: txtSource(at: currentChapterIndex + 1, in: txt),
                     chapterIndex: currentChapterIndex,
                     chapterTitle: chapter.title,
+                    nextChapterTitle: nextChapterTitle,
                     initialProgress: currentChapterProgress,
                     initialAnchor: nil,
                     highlights: currentChapterHighlightsPayload,
@@ -504,6 +563,7 @@ struct ReaderContainerView: View {
                     fontFamily: settings.fontFamily,
                     pageTurnMode: settings.pageTurnMode,
                     horizontalMargin: settings.horizontalMargin,
+                    wideScreenTwoColumn: settings.wideScreenTwoColumn,
                     command: reflowCommand,
                     onProgressChange: handleReflowProgress,
                     onToggleChrome: { showChrome.toggle() },
@@ -514,6 +574,10 @@ struct ReaderContainerView: View {
                     onPullBookmarkOffsetChanged: { if !isArticleReader { pullBookmarkOffset = $0 } },
                     onPullBookmarkReleased: { shouldToggle in
                         if !isArticleReader && shouldToggle { toggleBookmark() }
+                    },
+                    onPullNextChapterOffsetChanged: { pullNextChapterOffset = $0 },
+                    onImageTapped: { src, alt in
+                        lightboxImage = ReaderLightboxImage(src: src, alt: alt)
                     },
                     enablePullBookmark: !isArticleReader,
                     enableHighlights: !isArticleReader
@@ -528,6 +592,7 @@ struct ReaderContainerView: View {
                     highlights: allPDFHighlightsPayload,
                     theme: settings.theme,
                     pageTurnMode: settings.pageTurnMode,
+                    wideScreenTwoColumn: settings.wideScreenTwoColumn,
                     command: pdfCommand,
                     onPageChanged: { pageIndex, totalPages, excerpt in
                         currentChapterIndex = pageIndex
@@ -584,8 +649,8 @@ struct ReaderContainerView: View {
                         .lineLimit(1)
                     Spacer()
                 }
-                .padding(.leading, 20)
-                .padding(.trailing, !isArticleReader && activeBookmarkAtCurrentSpot != nil && pullBookmarkOffset <= 1 ? 46 : 20)
+                .padding(.leading, isRegularWidth ? 28 : 20)
+                .padding(.trailing, !isArticleReader && activeBookmarkAtCurrentSpot != nil && pullBookmarkOffset <= 1 ? (isRegularWidth ? 54 : 46) : (isRegularWidth ? 28 : 20))
                 .padding(.top, 8)
 
                 Spacer()
@@ -606,7 +671,7 @@ struct ReaderContainerView: View {
                 }
                 .font(.system(size: 11).monospacedDigit())
                 .foregroundStyle(settings.theme.textColor.opacity(0.45))
-                .padding(.horizontal, 20)
+                .padding(.horizontal, isRegularWidth ? 28 : 20)
                 .padding(.bottom, 10)
             }
 
@@ -684,8 +749,10 @@ struct ReaderContainerView: View {
                     .accessibilityLabel("添加或取消书签")
                 }
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, isRegularWidth ? 24 : 12)
             .padding(.vertical, 10)
+            .frame(maxWidth: isRegularWidth ? WeReadAdaptiveLayout.readerChromeMaxWidth + 120 : .infinity)
+            .frame(maxWidth: .infinity)
             .background(settings.theme.chromeBackgroundColor.opacity(0.97))
             .overlay(alignment: .bottom) {
                 Rectangle()
@@ -814,6 +881,8 @@ struct ReaderContainerView: View {
                 }
                 .padding(.horizontal, 8)
             }
+            .frame(maxWidth: isRegularWidth ? WeReadAdaptiveLayout.readerChromeMaxWidth : .infinity)
+            .frame(maxWidth: .infinity)
             .padding(.top, 14)
             .padding(.bottom, 16)
             .background(settings.theme.chromeBackgroundColor.opacity(0.97))
@@ -885,6 +954,47 @@ struct ReaderContainerView: View {
         savedReadingSpot = nil
         persistReadingProgress()
         showToast("已将当前页设为阅读进度")
+    }
+
+    private func handleReaderKeyPress(_ press: KeyPress) -> KeyPress.Result {
+        guard !isLoading,
+              loadError == nil,
+              !showTOCSheet,
+              !showSettingsSheet,
+              !showNewNoteEditor,
+              editingHighlight == nil else {
+            return .ignored
+        }
+
+        switch press.key {
+        case .rightArrow, .downArrow, .space:
+            if book.format == .pdf {
+                pdfCommand = PDFNavigationCommand(token: UUID(), action: .nextPage)
+            } else {
+                reflowCommand = ReflowableNavigationCommand(token: UUID(), action: .nextPage)
+            }
+            return .handled
+        case .leftArrow, .upArrow:
+            if book.format == .pdf {
+                pdfCommand = PDFNavigationCommand(token: UUID(), action: .previousPage)
+            } else {
+                reflowCommand = ReflowableNavigationCommand(token: UUID(), action: .previousPage)
+            }
+            return .handled
+        case .escape:
+            if pendingSelection != nil {
+                clearActiveSelection()
+            } else if showChrome {
+                showChrome = false
+            } else {
+                finalizeReadingSession()
+                persistReadingProgress()
+                dismiss()
+            }
+            return .handled
+        default:
+            return .ignored
+        }
     }
 
     private func bottomBarButton(icon: String, label: String, badgeCount: Int = 0, action: @escaping () -> Void) -> some View {
@@ -1015,13 +1125,19 @@ struct ReaderContainerView: View {
     }
 
     private func handleReflowProgress(_ progress: Double, _ page: Int, _ totalPages: Int, _ excerpt: String) {
-        currentChapterProgress = progress
-        currentPageInChapter = page
-        totalPagesInChapter = totalPages
-        if !excerpt.isEmpty {
+        let clamped = min(max(progress, 0), 1)
+        let meaningfulChange = abs(clamped - currentChapterProgress) >= 0.002
+            || page != currentPageInChapter
+            || totalPages != totalPagesInChapter
+        if meaningfulChange {
+            currentChapterProgress = clamped
+            currentPageInChapter = page
+            totalPagesInChapter = totalPages
+            scheduleDebouncedProgressSave()
+        }
+        if !excerpt.isEmpty && excerpt != currentExcerpt {
             currentExcerpt = excerpt
         }
-        scheduleDebouncedProgressSave()
     }
 
     private func jumpToChapter(_ index: Int, progress: Double, anchor: String?) {
@@ -1241,6 +1357,53 @@ private struct PullBookmarkBanner: View {
     }
 }
 
+private struct PullNextChapterBanner: View {
+    let offset: CGFloat
+    let threshold: CGFloat
+    let nextChapterTitle: String?
+    let theme: ReaderTheme
+
+    private var isReady: Bool {
+        offset >= threshold
+    }
+
+    private var titleText: String {
+        guard let nextChapterTitle, !nextChapterTitle.isEmpty else {
+            return "已经是最后一章了"
+        }
+        return isReady ? "松手进入下一章 · \(nextChapterTitle)" : "继续上拉进入下一章 · \(nextChapterTitle)"
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: nextChapterTitle == nil ? "checkmark.circle" : (isReady ? "arrow.up.circle.fill" : "arrow.up"))
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(nextChapterTitle == nil ? theme.textColor.opacity(0.6) : WeReadColors.accent)
+
+            Text(titleText)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(theme.textColor.opacity(0.88))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(theme.chromeBackgroundColor.opacity(0.95), in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(
+                    (isReady && nextChapterTitle != nil)
+                        ? WeReadColors.accent.opacity(0.45)
+                        : theme.textColor.opacity(0.12),
+                    lineWidth: 0.75
+                )
+        )
+        .shadow(color: .black.opacity(0.10), radius: 8, y: 2)
+        .opacity(min(Double(offset) / 14.0, 1.0))
+        .scaleEffect(isReady ? 1.02 : 0.98)
+        .animation(.easeOut(duration: 0.14), value: isReady)
+    }
+}
+
 private struct BookmarkRibbonShape: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
@@ -1252,5 +1415,238 @@ private struct BookmarkRibbonShape: Shape {
         path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
         path.closeSubpath()
         return path
+    }
+}
+
+// MARK: - Fullscreen Zoomable Image Lightbox (EPUB & Library Article Illustrations)
+
+private struct ReaderLightboxImage: Identifiable {
+    let id = UUID()
+    let src: String
+    let alt: String
+}
+
+private struct ReaderImageLightboxView: View {
+    let item: ReaderLightboxImage
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var loadedImage: UIImage?
+    @State private var isLoading = true
+    @State private var zoomScale: CGFloat = 1.0
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            if let image = loadedImage {
+                ZoomableImageScrollView(image: image, zoomScale: $zoomScale)
+                    .ignoresSafeArea()
+            } else if isLoading {
+                ProgressView()
+                    .tint(.white)
+                    .scaleEffect(1.2)
+            } else {
+                VStack(spacing: 12) {
+                    Image(systemName: "photo.badge.exclamationmark")
+                        .font(.largeTitle)
+                        .foregroundStyle(.white.opacity(0.7))
+                    Text("无法加载图片")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.7))
+                }
+            }
+
+            VStack {
+                HStack {
+                    if zoomScale > 1.04 {
+                        Text(String(format: "%.1f×", zoomScale))
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color.white.opacity(0.16), in: Capsule())
+                    }
+
+                    Spacer()
+
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 36, height: 36)
+                            .background(Color.white.opacity(0.18), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("关闭图片预览")
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 12)
+
+                Spacer()
+
+                if !item.alt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    Text(item.alt)
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
+                        .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 20)
+                }
+            }
+        }
+        .statusBarHidden(true)
+        .task {
+            loadedImage = await Self.resolveImage(from: item.src)
+            isLoading = false
+        }
+    }
+
+    private static func resolveImage(from src: String) async -> UIImage? {
+        let trimmed = src.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        if trimmed.hasPrefix("data:"), let commaIdx = trimmed.firstIndex(of: ",") {
+            let meta = trimmed[..<commaIdx].lowercased()
+            let payload = String(trimmed[trimmed.index(after: commaIdx)...])
+            if meta.contains(";base64"), let data = Data(base64Encoded: payload, options: .ignoreUnknownCharacters) {
+                return UIImage(data: data)
+            }
+            return nil
+        }
+
+        if let url = URL(string: trimmed) {
+            if url.isFileURL {
+                return await Task.detached(priority: .userInitiated) {
+                    guard let data = try? Data(contentsOf: url) else { return nil }
+                    return UIImage(data: data)
+                }.value
+            }
+            if url.scheme == "http" || url.scheme == "https" {
+                if let (data, _) = try? await URLSession.shared.data(from: url) {
+                    return UIImage(data: data)
+                }
+            }
+        }
+        return nil
+    }
+}
+
+private struct ZoomableImageScrollView: UIViewRepresentable {
+    let image: UIImage
+    @Binding var zoomScale: CGFloat
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(zoomScale: $zoomScale)
+    }
+
+    func makeUIView(context: Context) -> UIScrollView {
+        let scrollView = ZoomLightboxScrollView()
+        scrollView.delegate = context.coordinator
+        scrollView.minimumZoomScale = 1.0
+        scrollView.maximumZoomScale = 5.0
+        scrollView.bouncesZoom = true
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.backgroundColor = .clear
+
+        let imageView = UIImageView(image: image)
+        imageView.contentMode = .scaleAspectFit
+        imageView.isUserInteractionEnabled = true
+        scrollView.addSubview(imageView)
+        context.coordinator.imageView = imageView
+        context.coordinator.scrollView = scrollView
+        scrollView.onLayout = { [weak coordinator = context.coordinator, weak scrollView] in
+            guard let scrollView else { return }
+            coordinator?.updateLayoutIfNeeded(in: scrollView, image: image)
+        }
+
+        let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        scrollView.addGestureRecognizer(doubleTap)
+
+        return scrollView
+    }
+
+    func updateUIView(_ scrollView: UIScrollView, context: Context) {
+        context.coordinator.updateLayoutIfNeeded(in: scrollView, image: image)
+    }
+
+    final class Coordinator: NSObject, UIScrollViewDelegate {
+        @Binding var zoomScale: CGFloat
+        weak var scrollView: UIScrollView?
+        weak var imageView: UIImageView?
+        private var lastBoundsSize: CGSize = .zero
+
+        init(zoomScale: Binding<CGFloat>) {
+            _zoomScale = zoomScale
+        }
+
+        func updateLayoutIfNeeded(in scrollView: UIScrollView, image: UIImage) {
+            guard let imageView else { return }
+            let boundsSize = scrollView.bounds.size
+            guard boundsSize.width > 10, boundsSize.height > 10 else { return }
+            if imageView.image !== image {
+                imageView.image = image
+            }
+            guard abs(boundsSize.width - lastBoundsSize.width) > 0.5
+                    || abs(boundsSize.height - lastBoundsSize.height) > 0.5 else {
+                return
+            }
+            lastBoundsSize = boundsSize
+            scrollView.setZoomScale(1.0, animated: false)
+            imageView.frame = CGRect(origin: .zero, size: boundsSize)
+            scrollView.contentSize = boundsSize
+            centerImage(in: scrollView)
+        }
+
+        func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+            imageView
+        }
+
+        func scrollViewDidZoom(_ scrollView: UIScrollView) {
+            centerImage(in: scrollView)
+            let scale = scrollView.zoomScale
+            DispatchQueue.main.async {
+                self.zoomScale = scale
+            }
+        }
+
+        private func centerImage(in scrollView: UIScrollView) {
+            guard let imageView else { return }
+            let boundsSize = scrollView.bounds.size
+            var frame = imageView.frame
+            frame.origin.x = frame.size.width < boundsSize.width ? (boundsSize.width - frame.size.width) * 0.5 : 0
+            frame.origin.y = frame.size.height < boundsSize.height ? (boundsSize.height - frame.size.height) * 0.5 : 0
+            imageView.frame = frame
+        }
+
+        @objc func handleDoubleTap(_ tap: UITapGestureRecognizer) {
+            guard let scrollView, let imageView else { return }
+            let targetScale: CGFloat = scrollView.zoomScale > 1.12 ? 1.0 : 2.5
+            if targetScale <= 1.02 {
+                scrollView.setZoomScale(1.0, animated: true)
+            } else {
+                let point = tap.location(in: imageView)
+                let w = scrollView.bounds.width / targetScale
+                let h = scrollView.bounds.height / targetScale
+                let rect = CGRect(x: point.x - w / 2, y: point.y - h / 2, width: w, height: h)
+                scrollView.zoom(to: rect, animated: true)
+            }
+        }
+    }
+}
+
+private final class ZoomLightboxScrollView: UIScrollView {
+    var onLayout: (() -> Void)?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        onLayout?()
     }
 }

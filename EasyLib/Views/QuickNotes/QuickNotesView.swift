@@ -7,7 +7,12 @@ struct QuickNotesView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Query(sort: \QuickNote.createdAt, order: .reverse) private var notes: [QuickNote]
+
+    private var isRegularWidth: Bool {
+        horizontalSizeClass == .regular
+    }
 
     @State private var searchText = ""
     @State private var filterMode: QuickNoteFilter = .all
@@ -116,11 +121,15 @@ struct QuickNotesView: View {
                 } else {
                     VStack(spacing: 0) {
                         filterBar
+                            .weReadReadableWidth(maxWidth: 1080)
                         activeTagBar
+                            .weReadReadableWidth(maxWidth: 1080)
 
                         if filteredNotes.isEmpty {
                             ContentUnavailableView.search(text: searchText.isEmpty ? (selectedTagFilter ?? filterMode.rawValue) : searchText)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        } else if isRegularWidth {
+                            notesGrid
                         } else {
                             notesList
                         }
@@ -153,6 +162,8 @@ struct QuickNotesView: View {
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 quickComposerBar
+                    .weReadReadableWidth(maxWidth: 860)
+                    .background(WeReadColors.pageBackground.opacity(0.001))
             }
             .sheet(isPresented: $showNewNoteSheet) {
                 QuickNoteEditorSheet(
@@ -308,7 +319,7 @@ struct QuickNotesView: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, WeReadAdaptiveLayout.horizontalPadding(isRegular: isRegularWidth))
             .padding(.vertical, 8)
         }
     }
@@ -328,9 +339,91 @@ struct QuickNotesView: View {
                 }
                 .font(.caption.weight(.semibold))
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, WeReadAdaptiveLayout.horizontalPadding(isRegular: isRegularWidth))
             .padding(.bottom, 6)
         }
+    }
+
+    private var notesGrid: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 18) {
+                if !pinnedNotes.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Label("置顶", systemImage: "pin.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+
+                        LazyVGrid(
+                            columns: WeReadAdaptiveLayout.cardGridColumns(minWidth: 330, spacing: 12),
+                            spacing: 12
+                        ) {
+                            ForEach(pinnedNotes) { note in
+                                quickNoteGridCard(note)
+                            }
+                        }
+                    }
+                }
+
+                if !regularNotes.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        if !pinnedNotes.isEmpty {
+                            Text("最近记录")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+
+                        LazyVGrid(
+                            columns: WeReadAdaptiveLayout.cardGridColumns(minWidth: 330, spacing: 12),
+                            spacing: 12
+                        ) {
+                            ForEach(regularNotes) { note in
+                                quickNoteGridCard(note)
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, WeReadAdaptiveLayout.horizontalPadding(isRegular: true))
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+            .weReadReadableWidth(maxWidth: 1080)
+        }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func quickNoteGridCard(_ note: QuickNote) -> some View {
+        noteRow(note)
+            .weReadCard(cornerRadius: 15, padding: 13)
+            .contextMenu {
+                Button {
+                    note.isPinned.toggle()
+                    note.updatedAt = Date()
+                    try? modelContext.save()
+                } label: {
+                    Label(note.isPinned ? "取消置顶" : "置顶", systemImage: note.isPinned ? "pin.slash" : "pin")
+                }
+
+                Button {
+                    note.kind = (note.kind == .idea) ? .task : .idea
+                    note.updatedAt = Date()
+                    try? modelContext.save()
+                    showToast(note.kind == .task ? "已转为个人任务" : "已转为日常灵感")
+                } label: {
+                    Label(
+                        note.kind == .idea ? "转任务" : "转灵感",
+                        systemImage: note.kind == .idea ? "checklist" : "lightbulb"
+                    )
+                }
+
+                Divider()
+
+                Button(role: .destructive) {
+                    modelContext.delete(note)
+                    try? modelContext.save()
+                } label: {
+                    Label("删除", systemImage: "trash")
+                }
+            }
     }
 
     private var notesList: some View {

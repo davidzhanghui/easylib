@@ -10,6 +10,18 @@ enum WeReadColors {
             : UIColor(red: 0.965, green: 0.969, blue: 0.976, alpha: 1) // #F6F7F9
     })
 
+    static let shelfBackground = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.067, green: 0.071, blue: 0.078, alpha: 1) // #111214
+            : UIColor(red: 1.000, green: 1.000, blue: 1.000, alpha: 1) // #FFFFFF (WeRead clean white)
+    })
+
+    static let searchPillBackground = Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0.135, green: 0.141, blue: 0.160, alpha: 1)
+            : UIColor(red: 0.949, green: 0.953, blue: 0.961, alpha: 1) // #F2F3F5
+    })
+
     static let cardBackground = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 0.106, green: 0.110, blue: 0.125, alpha: 1) // #1B1C20
@@ -225,6 +237,75 @@ struct WeReadToastBanner: View {
                 )
         )
         .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.35 : 0.12), radius: 12, x: 0, y: 4)
+    }
+}
+
+// MARK: - Adaptive iPad / Regular-Width Layout
+
+enum WeReadAdaptiveLayout {
+    static let regularContentMaxWidth: CGFloat = 940
+    static let compactReadingFormMaxWidth: CGFloat = 780
+    static let chatContentMaxWidth: CGFloat = 800
+    static let chatSplitMinWidth: CGFloat = 780
+    static let sidebarExpandedWidth: CGFloat = 204
+    static let sidebarCollapsedWidth: CGFloat = 74
+    static let readerChromeMaxWidth: CGFloat = 760
+    static let readerFloatingBarMaxWidth: CGFloat = 520
+
+    static func horizontalPadding(isRegular: Bool) -> CGFloat {
+        isRegular ? 24 : 16
+    }
+
+    static func bookshelfGridColumns(isRegular: Bool) -> [GridItem] {
+        if isRegular {
+            return [GridItem(.adaptive(minimum: 120, maximum: 152), spacing: 24, alignment: .top)]
+        }
+        return [
+            GridItem(.flexible(), spacing: 18, alignment: .top),
+            GridItem(.flexible(), spacing: 18, alignment: .top),
+            GridItem(.flexible(), spacing: 18, alignment: .top)
+        ]
+    }
+
+    static func cardGridColumns(minWidth: CGFloat = 330, spacing: CGFloat = 14) -> [GridItem] {
+        [GridItem(.adaptive(minimum: minWidth), spacing: spacing, alignment: .top)]
+    }
+
+    static func shouldUsePersistentChatSidebar(isRegular: Bool, availableWidth: CGFloat) -> Bool {
+        isRegular && availableWidth >= chatSplitMinWidth
+    }
+
+    static func shouldUseMultiColumnCards(isRegular: Bool, availableWidth: CGFloat? = nil) -> Bool {
+        guard isRegular else { return false }
+        if let availableWidth {
+            return availableWidth >= 680
+        }
+        return true
+    }
+}
+
+struct WeReadReadableWidthModifier: ViewModifier {
+    let maxWidth: CGFloat
+    let alignment: Alignment
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    func body(content: Content) -> some View {
+        if horizontalSizeClass == .regular {
+            content
+                .frame(maxWidth: maxWidth, alignment: alignment)
+                .frame(maxWidth: .infinity, alignment: .center)
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func weReadReadableWidth(
+        maxWidth: CGFloat = WeReadAdaptiveLayout.regularContentMaxWidth,
+        alignment: Alignment = .center
+    ) -> some View {
+        modifier(WeReadReadableWidthModifier(maxWidth: maxWidth, alignment: alignment))
     }
 }
 

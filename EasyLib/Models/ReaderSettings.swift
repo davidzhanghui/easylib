@@ -12,6 +12,7 @@ final class ReaderSettings {
         static let horizontalMargin = "easylib.reader.horizontalMargin"
         static let isGridMode = "easylib.bookshelf.isGridMode"
         static let defaultHighlightStyle = "easylib.highlight.defaultStyle"
+        static let wideScreenTwoColumn = "easylib.reader.wideScreenTwoColumn"
     }
 
     private let defaults: UserDefaults
@@ -48,6 +49,10 @@ final class ReaderSettings {
         didSet { defaults.set(defaultHighlightStyle.rawValue, forKey: Keys.defaultHighlightStyle) }
     }
 
+    var wideScreenTwoColumn: Bool {
+        didSet { defaults.set(wideScreenTwoColumn, forKey: Keys.wideScreenTwoColumn) }
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.theme = ReaderTheme(rawValue: defaults.string(forKey: Keys.theme) ?? "") ?? .paper
@@ -61,5 +66,6 @@ final class ReaderSettings {
         self.horizontalMargin = savedMargin > 0 ? savedMargin : 22.0
         self.isGridMode = defaults.object(forKey: Keys.isGridMode) as? Bool ?? true
         self.defaultHighlightStyle = HighlightStyle(rawValue: defaults.string(forKey: Keys.defaultHighlightStyle) ?? "") ?? .underline
+        self.wideScreenTwoColumn = defaults.object(forKey: Keys.wideScreenTwoColumn) as? Bool ?? true
     }
 }

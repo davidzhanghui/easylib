@@ -189,6 +189,7 @@ struct AllNotesView: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 6)
                     .padding(.bottom, 10)
+                    .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
 
                 // Underline tabs + inline filter bar (single unified control row)
                 HStack(alignment: .bottom, spacing: 10) {
@@ -279,6 +280,7 @@ struct AllNotesView: View {
                     }
                 }
                 .padding(.horizontal, 16)
+                .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
                 .onChange(of: contentMode) { _, newMode in
                     if newMode != .bookmarks {
                         isManagingBookmarks = false
@@ -521,6 +523,7 @@ struct AllNotesView: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
         }
     }
 
@@ -590,6 +593,7 @@ struct AllNotesView: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
+                .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
 
                 if isManagingBookmarks {
                     Divider()
@@ -917,6 +921,7 @@ struct AllBookmarksManagementView: View {
                     }
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
+                    .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
 
                     if isManaging {
                         Divider()

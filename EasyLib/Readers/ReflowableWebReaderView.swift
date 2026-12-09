@@ -44,11 +44,42 @@ enum ReaderPaginationHelper {
         return (top, bottom)
     }
 
+    static func shouldUseTwoColumns(
+        viewportWidth: CGFloat,
+        viewportHeight: CGFloat,
+        isPaginated: Bool,
+        twoColumnEnabled: Bool
+    ) -> Bool {
+        isPaginated
+            && twoColumnEnabled
+            && viewportWidth >= 900
+            && viewportHeight >= 500
+            && viewportWidth > viewportHeight
+    }
+
     static func effectiveHorizontalMargin(
         baseMargin: Double,
         viewportWidth: CGFloat,
-        viewportHeight: CGFloat
+        viewportHeight: CGFloat,
+        isTwoColumn: Bool = false
     ) -> Double {
+        if isTwoColumn {
+            // Each half-viewport column gets symmetrical padding so the center gutter equals 2x padding.
+            return min(max((baseMargin + 12).rounded(), 30.0), 46.0)
+        }
+        // On iPad-class canvases (portrait or wide single-column), center text within a comfortable line width.
+        if viewportWidth >= 700 && viewportHeight >= 500 {
+            let targetLineWidth: Double
+            if baseMargin <= 17 {
+                targetLineWidth = 720.0
+            } else if baseMargin >= 28 {
+                targetLineWidth = 620.0
+            } else {
+                targetLineWidth = 670.0
+            }
+            let centeredMargin = floor((Double(viewportWidth) - targetLineWidth) / 2.0)
+            return max(baseMargin, centeredMargin)
+        }
         if viewportWidth > viewportHeight && viewportWidth >= 560 {
             let comfortMin = min(Double(viewportWidth) * 0.06, 54.0)
             return max(baseMargin, comfortMin.rounded())
@@ -144,6 +175,31 @@ enum ReaderPaginationHelper {
             return false
         }
     }
+
+    static func shouldTriggerVerticalChapterSwipe(
+        dragStartOffsetY: CGFloat,
+        currentOffsetY: CGFloat,
+        maxOffsetY: CGFloat,
+        velocityY: CGFloat,
+        translationY: CGFloat
+    ) -> Bool {
+        let safeMaxY = max(maxOffsetY, 0)
+        let overscroll = currentOffsetY - safeMaxY
+        // Never trigger when dragging back downward or flinging downward.
+        if translationY > 0 || velocityY < -0.05 { return false }
+        // Pulled clearly past chapter bottom.
+        if overscroll >= 28 { return true }
+        // Started near chapter bottom and swiped upward with clear intent.
+        let startedNearBottom = dragStartOffsetY >= max(safeMaxY - 24, 0)
+        if startedNearBottom && overscroll >= 6 && (velocityY >= 0.20 || translationY <= -38) {
+            return true
+        }
+        // Short chapter fitting within a single viewport: deliberate upward swipe advances.
+        if safeMaxY <= 2 && translationY <= -42 {
+            return true
+        }
+        return false
+    }
 }
 
 /// Host container that observes live bounds & safe-area changes (portrait/landscape rotation)
@@ -222,6 +278,7 @@ struct ReflowableWebReaderView: UIViewRepresentable {
     let nextSource: ReflowableContentSource?
     let chapterIndex: Int
     let chapterTitle: String
+    var nextChapterTitle: String? = nil
     let initialProgress: Double
     let initialAnchor: String?
     let highlights: [HighlightRenderPayload]
@@ -233,6 +290,7 @@ struct ReflowableWebReaderView: UIViewRepresentable {
     let fontFamily: ReaderFontFamily
     let pageTurnMode: PageTurnMode
     let horizontalMargin: Double
+    var wideScreenTwoColumn: Bool = true
     let command: ReflowableNavigationCommand?
 
     let onProgressChange: (_ chapterProgress: Double, _ currentPage: Int, _ totalPages: Int, _ excerpt: String) -> Void
@@ -243,6 +301,8 @@ struct ReflowableWebReaderView: UIViewRepresentable {
     let onHighlightTapped: (_ highlightId: UUID) -> Void
     let onPullBookmarkOffsetChanged: (_ offset: CGFloat) -> Void
     let onPullBookmarkReleased: (_ shouldToggle: Bool) -> Void
+    var onPullNextChapterOffsetChanged: ((_ offset: CGFloat) -> Void)? = nil
+    var onImageTapped: ((_ src: String, _ alt: String) -> Void)? = nil
     var enablePullBookmark: Bool = true
     var enableHighlights: Bool = true
 
@@ -274,7 +334,8 @@ struct ReflowableWebReaderView: UIViewRepresentable {
             lineHeight: lineHeight,
             fontFamily: fontFamily,
             pageTurnMode: pageTurnMode,
-            horizontalMargin: horizontalMargin
+            horizontalMargin: horizontalMargin,
+            wideScreenTwoColumn: wideScreenTwoColumn
         )
         if coordinator.lastStyleSignature != styleSignature {
             coordinator.lastStyleSignature = styleSignature
@@ -302,6 +363,7 @@ struct ReflowableWebReaderView: UIViewRepresentable {
         let fontFamily: ReaderFontFamily
         let pageTurnMode: PageTurnMode
         let horizontalMargin: Double
+        let wideScreenTwoColumn: Bool
     }
 
     // MARK: - Per-WebView Isolated Channel

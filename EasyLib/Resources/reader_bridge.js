@@ -31,6 +31,7 @@
   }
 
   let currentMode = 'paginated';
+  let currentColumnCount = 1;
   let currentMargin = 22;
   let explicitViewportWidth = 0;
   let explicitViewportHeight = 0;
@@ -131,6 +132,7 @@
     ensureViewportMeta();
     ensureContentWrapper();
     currentMode = cfg.mode || 'paginated';
+    currentColumnCount = (currentMode === 'paginated' && cfg.columnCount === 2) ? 2 : 1;
     currentMargin = typeof cfg.margin === 'number' ? cfg.margin : 22;
     if (typeof cfg.viewportWidth === 'number' && cfg.viewportWidth > 100) {
       explicitViewportWidth = cfg.viewportWidth;
@@ -152,8 +154,9 @@
 
     let layoutRules = '';
     if (currentMode === 'paginated') {
-      // Exact single-page column stride locked to native scrollView.bounds.width (vw)
-      // and bounds.height (vh), preventing multi-column drift on landscape & rotation.
+      // Lock column stride cleanly to native scrollView.bounds.width (vw):
+      // 1-column uses column-width = vw; 2-column spread uses column-width = vw/2 with symmetrical column padding.
+      const colWidth = currentColumnCount === 2 ? (vw / 2) : vw;
       layoutRules = `
         html {
           width: ${vw}px !important;
@@ -175,8 +178,8 @@
           box-sizing: border-box !important;
           margin: 0 !important;
           padding: ${topPad}px 0px ${bottomPad}px 0px !important;
-          column-width: ${vw}px !important;
-          -webkit-column-width: ${vw}px !important;
+          column-width: ${colWidth}px !important;
+          -webkit-column-width: ${colWidth}px !important;
           column-gap: 0px !important;
           -webkit-column-gap: 0px !important;
           column-fill: auto !important;
@@ -202,7 +205,7 @@
           max-width: none !important;
           height: auto !important;
           overflow-x: hidden !important;
-          overflow-y: auto !important;
+          overflow-y: visible !important;
           margin: 0 !important;
           padding: 0 !important;
         }
@@ -211,12 +214,12 @@
           min-width: 0 !important;
           max-width: none !important;
           height: auto !important;
-          min-height: 0 !important;
+          min-height: ${vh}px !important;
           max-height: none !important;
           column-width: auto !important;
           -webkit-column-width: auto !important;
           margin: 0 !important;
-          padding: ${topPad}px 0px ${bottomPad + 40}px 0px !important;
+          padding: ${topPad}px 0px ${bottomPad + 24}px 0px !important;
           box-sizing: border-box !important;
           overflow-wrap: break-word !important;
         }
@@ -226,6 +229,62 @@
           padding-left: ${currentMargin}px !important;
           padding-right: ${currentMargin}px !important;
           margin: 0 !important;
+        }
+        #easylib-scroll-footer {
+          width: 100% !important;
+          box-sizing: border-box !important;
+          padding: 32px ${currentMargin}px 24px ${currentMargin}px !important;
+          margin: 0 !important;
+        }
+        #easylib-next-chapter-btn {
+          display: flex !important;
+          align-items: center !important;
+          justify-content: space-between !important;
+          gap: 12px !important;
+          width: 100% !important;
+          box-sizing: border-box !important;
+          padding: 15px 18px !important;
+          border-radius: 14px !important;
+          border: 1px solid ${cfg.isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)'} !important;
+          background-color: ${cfg.isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.035)'} !important;
+          color: ${cfg.fg} !important;
+          font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif !important;
+          font-size: 15px !important;
+          line-height: 1.35 !important;
+          text-align: left !important;
+          cursor: pointer !important;
+          -webkit-tap-highlight-color: transparent !important;
+        }
+        #easylib-next-chapter-btn:active {
+          opacity: 0.72 !important;
+          transform: scale(0.985) !important;
+        }
+        .el-next-kicker {
+          display: block !important;
+          font-size: 11.5px !important;
+          opacity: 0.62 !important;
+          margin-bottom: 3px !important;
+        }
+        .el-next-title {
+          display: block !important;
+          font-size: 15px !important;
+          font-weight: 600 !important;
+          overflow: hidden !important;
+          text-overflow: ellipsis !important;
+          white-space: nowrap !important;
+        }
+        .el-next-arrow {
+          flex-shrink: 0 !important;
+          font-size: 16px !important;
+          font-weight: 600 !important;
+          color: #1B87F5 !important;
+        }
+        .el-end-caption {
+          text-align: center !important;
+          font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif !important;
+          font-size: 12.5px !important;
+          opacity: 0.48 !important;
+          padding: 10px 0 !important;
         }
       `;
     }
@@ -299,7 +358,74 @@
     `;
 
     // Force synchronous reflow so scrollWidth & page counts reflect the updated geometry immediately.
+    const existingSpreadPad = document.getElementById('easylib-spread-pad');
+    if (existingSpreadPad && existingSpreadPad.parentNode) {
+      existingSpreadPad.parentNode.removeChild(existingSpreadPad);
+    }
+
+    // Manage scroll-mode chapter footer outside #easylib-content so text offsets/highlights are untouched.
+    const existingFooter = document.getElementById('easylib-scroll-footer');
+    if (existingFooter && existingFooter.parentNode) {
+      existingFooter.parentNode.removeChild(existingFooter);
+    }
+    if (currentMode === 'scroll') {
+      const footer = document.createElement('div');
+      footer.id = 'easylib-scroll-footer';
+      footer.setAttribute('aria-hidden', 'true');
+      if (cfg.hasNextChapter) {
+        const btn = document.createElement('button');
+        btn.id = 'easylib-next-chapter-btn';
+        btn.type = 'button';
+
+        const textWrap = document.createElement('span');
+        textWrap.style.cssText = 'min-width: 0; flex: 1;';
+
+        const kicker = document.createElement('span');
+        kicker.className = 'el-next-kicker';
+        kicker.textContent = '继续上拉或轻点进入下一章';
+
+        const titleSpan = document.createElement('span');
+        titleSpan.className = 'el-next-title';
+        titleSpan.textContent = (cfg.nextChapterTitle && String(cfg.nextChapterTitle).trim())
+          ? String(cfg.nextChapterTitle).trim()
+          : '下一章';
+
+        textWrap.appendChild(kicker);
+        textWrap.appendChild(titleSpan);
+
+        const arrow = document.createElement('span');
+        arrow.className = 'el-next-arrow';
+        arrow.textContent = '→';
+
+        btn.appendChild(textWrap);
+        btn.appendChild(arrow);
+        footer.appendChild(btn);
+      } else {
+        const caption = document.createElement('div');
+        caption.className = 'el-end-caption';
+        caption.textContent = '— 已读完本章末尾 —';
+        footer.appendChild(caption);
+      }
+      document.body.appendChild(footer);
+    }
     void document.body.offsetWidth;
+
+    // In 2-column spread mode, pad an odd trailing column with a blank right-hand page
+    // so scrollWidth is always an exact multiple of vw for crisp paging.
+    if (currentMode === 'paginated' && currentColumnCount === 2) {
+      const colWidth = vw / 2;
+      const rawWidth = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth, vw);
+      const colCount = Math.max(Math.ceil((rawWidth - 2) / colWidth), 1);
+      if (colCount > 1 && colCount % 2 === 1) {
+        const wrapper = ensureContentWrapper();
+        const pad = document.createElement('div');
+        pad.id = 'easylib-spread-pad';
+        pad.setAttribute('aria-hidden', 'true');
+        pad.style.cssText = 'break-before: column; -webkit-column-break-before: column; height: 1px; margin: 0; padding: 0; pointer-events: none;';
+        wrapper.appendChild(pad);
+        void document.body.offsetWidth;
+      }
+    }
   }
 
   function getPageMetrics() {
@@ -325,7 +451,7 @@
 
   function getVisibleExcerpt() {
     try {
-      const x = Math.floor(computeViewportWidth() * 0.5);
+      const x = Math.floor(computeViewportWidth() * (currentColumnCount === 2 ? 0.25 : 0.5));
       const y = currentTopPad + 36;
       let text = '';
       if (document.caretRangeFromPoint) {
@@ -348,20 +474,21 @@
     }
   }
 
-  function reportProgress() {
+  function reportProgress(includeExcerpt) {
     const m = getPageMetrics();
+    const excerpt = (includeExcerpt === false) ? '' : getVisibleExcerpt();
     post({
       type: 'progress',
       progress: m.progress,
       currentPage: m.currentPage,
       totalPages: m.totalPages,
-      excerpt: getVisibleExcerpt()
+      excerpt: excerpt
     });
     return {
       progress: m.progress,
       currentPage: m.currentPage,
       totalPages: m.totalPages,
-      excerpt: getVisibleExcerpt()
+      excerpt: excerpt
     };
   }
 
@@ -446,18 +573,19 @@
     } else {
       const vh = computeViewportHeight();
       const step = Math.floor(vh * 0.82) * delta;
-      const curY = window.scrollY || 0;
-      const maxScroll = Math.max(document.documentElement.scrollHeight - vh, 0);
-      if (delta < 0 && curY <= 4) {
+      const curY = window.scrollY || document.documentElement.scrollTop || 0;
+      const docHeight = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight, vh);
+      const maxScroll = Math.max(docHeight - vh, 0);
+      if (delta < 0 && curY <= 12) {
         post({ type: 'prevChapter' });
         return;
       }
-      if (delta > 0 && curY >= maxScroll - 4) {
+      if (delta > 0 && curY >= maxScroll - 16) {
         post({ type: 'nextChapter' });
         return;
       }
       window.scrollBy({ top: step, left: 0, behavior: 'smooth' });
-      setTimeout(reportProgress, 260);
+      setTimeout(() => reportProgress(false), 320);
     }
   }
 
@@ -625,6 +753,14 @@
       return;
     }
 
+    const nextBtn = e.target.closest ? e.target.closest('#easylib-next-chapter-btn') : null;
+    if (nextBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      post({ type: 'nextChapter' });
+      return;
+    }
+
     const linkTarget = e.target.closest ? e.target.closest('a') : null;
     if (linkTarget) return;
 
@@ -632,6 +768,22 @@
     const dx = Math.abs(e.clientX - touchStartX);
     const dy = Math.abs(e.clientY - touchStartY);
     if (dt > 500 || dx > 14 || dy > 14) return;
+
+    const imgTarget = e.target.closest ? e.target.closest('img') : null;
+    if (imgTarget) {
+      const rect = imgTarget.getBoundingClientRect();
+      const src = imgTarget.currentSrc || imgTarget.getAttribute('src') || '';
+      if (src && rect.width >= 44 && rect.height >= 44) {
+        e.preventDefault();
+        e.stopPropagation();
+        post({
+          type: 'imageTapped',
+          src: src,
+          alt: imgTarget.getAttribute('alt') || ''
+        });
+        return;
+      }
+    }
 
     const vw = computeViewportWidth();
     const ratio = e.clientX / vw;
@@ -649,8 +801,11 @@
   });
 
   window.addEventListener('scroll', () => {
+    // In scroll mode, native UIScrollViewDelegate drives throttled HUD updates & settle reporting
+    // so JS never runs synchronous caretRangeFromPoint/layout work mid-scroll.
+    if (currentMode === 'scroll') return;
     clearTimeout(scrollTimer);
-    scrollTimer = setTimeout(reportProgress, 180);
+    scrollTimer = setTimeout(() => reportProgress(true), 180);
   }, { passive: true });
 
   window.EasyLib = {

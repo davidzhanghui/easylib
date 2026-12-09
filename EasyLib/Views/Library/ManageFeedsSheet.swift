@@ -12,12 +12,15 @@ struct ManageFeedsSheet: View {
     @Query(sort: \LibraryFeed.createdAt, order: .forward) private var feeds: [LibraryFeed]
     @Query(sort: \Book.addedAt, order: .reverse) private var allBooks: [Book]
 
+    private let deletedStore = LibraryDeletedArticlesStore.shared
+
     @State private var inputURL = ""
     @State private var isAdding = false
     @State private var errorMessage: String?
     @State private var pendingDeleteOffsets: IndexSet?
     @State private var showDeleteConfirmation = false
     @State private var deleteConfirmationMessage = ""
+    @State private var showRestoreAllConfirm = false
 
     var body: some View {
         NavigationStack {
@@ -145,6 +148,39 @@ struct ManageFeedsSheet: View {
                 } footer: {
                     Text("如某一镜像访问较慢，可一键添加或切换到备用镜像；同篇文章通过文章 ID 自动去重，不会重复下载。")
                 }
+
+                if !deletedStore.items.isEmpty {
+                    Section {
+                        NavigationLink {
+                            LibraryDeletedArticlesManagementView()
+                        } label: {
+                            HStack(spacing: 10) {
+                                WeReadIconBadge(systemName: "arrow.uturn.backward", color: WeReadColors.accent, size: 30, cornerRadius: 8)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("管理已删除文章")
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                    Text("查看并恢复误删的文库长文（共 \(deletedStore.items.count) 篇）")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                            }
+                        }
+
+                        Button {
+                            showRestoreAllConfirm = true
+                        } label: {
+                            Label("恢复全部已删除文章（\(deletedStore.items.count) 篇）", systemImage: "arrow.counterclockwise")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(WeReadColors.accent)
+                        }
+                    } header: {
+                        Text("已删除文章")
+                    } footer: {
+                        Text("已删除的文章不会在文库列表中显示；恢复后将立即重新出现在对应订阅源目录中。")
+                    }
+                }
             }
             .scrollContentBackground(.hidden)
             .background(WeReadColors.pageBackground)
@@ -167,6 +203,15 @@ struct ManageFeedsSheet: View {
                 }
             } message: {
                 Text(deleteConfirmationMessage)
+            }
+            .alert("恢复全部已删除文章？", isPresented: $showRestoreAllConfirm) {
+                Button("取消", role: .cancel) {}
+                Button("全部恢复") {
+                    deletedStore.restoreAll()
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                }
+            } message: {
+                Text("全部 \(deletedStore.items.count) 篇已删除文章将重新出现在文库列表中。")
             }
         }
     }
@@ -268,6 +313,7 @@ struct ManageFeedsSheet: View {
 
         for feedURL in targetURLs {
             LibraryFavoritesStore.shared.removeAll(feedURL: feedURL)
+            deletedStore.restoreAll(feedURL: feedURL)
         }
 
         for target in targets {
@@ -280,6 +326,121 @@ struct ManageFeedsSheet: View {
 
         if selectedFeedID == nil {
             selectedFeedID = remainingFeedID
+        }
+    }
+}
+
+// MARK: - Deleted Articles Management & Recovery View
+
+struct LibraryDeletedArticlesManagementView: View {
+    private let deletedStore = LibraryDeletedArticlesStore.shared
+    @State private var searchText = ""
+    @State private var showRestoreAllConfirm = false
+
+    private var filteredRecords: [LibraryDeletedArticleRecord] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return deletedStore.items }
+        return deletedStore.items.filter { record in
+            record.title.lowercased().contains(q)
+                || record.author.lowercased().contains(q)
+                || record.feedTitle.lowercased().contains(q)
+                || record.publishedAt.lowercased().contains(q)
+        }
+    }
+
+    var body: some View {
+        Group {
+            if deletedStore.items.isEmpty {
+                ContentUnavailableView(
+                    "暂无已删除文章",
+                    systemImage: "checkmark.circle",
+                    description: Text("你删除的文库长文会暂存在这里，随时可一键恢复到文库列表。")
+                )
+            } else if filteredRecords.isEmpty {
+                ContentUnavailableView.search(text: searchText)
+            } else {
+                List {
+                    ForEach(filteredRecords) { record in
+                        HStack(alignment: .center, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(record.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(2)
+
+                                HStack(spacing: 5) {
+                                    if !record.author.isEmpty {
+                                        Text(record.author)
+                                            .lineLimit(1)
+                                    }
+                                    if !record.publishedAt.isEmpty {
+                                        Text("·")
+                                        Text(record.publishedAt)
+                                    }
+                                }
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+
+                                Text("删除于 \(record.deletedAt.formatted(.dateTime.month().day().hour().minute())) · \(record.feedTitle)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    deletedStore.restore(id: record.id)
+                                }
+                            } label: {
+                                Text("恢复")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(WeReadColors.accent)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(WeReadColors.accent.opacity(0.12), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.vertical, 4)
+                        .swipeActions(edge: .trailing) {
+                            Button {
+                                deletedStore.restore(id: record.id)
+                            } label: {
+                                Label("恢复", systemImage: "arrow.uturn.backward")
+                            }
+                            .tint(WeReadColors.accent)
+                        }
+                    }
+                }
+                .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
+                .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.compactReadingFormMaxWidth)
+            }
+        }
+        .background(WeReadColors.pageBackground)
+        .navigationTitle("已删除文章 (\(deletedStore.items.count))")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, prompt: "搜索标题、作者或订阅源")
+        .toolbar {
+            if !deletedStore.items.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("全部恢复") {
+                        showRestoreAllConfirm = true
+                    }
+                    .font(.subheadline.weight(.medium))
+                }
+            }
+        }
+        .alert("恢复全部已删除文章？", isPresented: $showRestoreAllConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("全部恢复") {
+                deletedStore.restoreAll()
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            }
+        } message: {
+            Text("全部 \(deletedStore.items.count) 篇已删除文章将重新出现在文库列表中。")
         }
     }
 }

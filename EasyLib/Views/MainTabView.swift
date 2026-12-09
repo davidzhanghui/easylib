@@ -38,53 +38,46 @@ private enum AppMainTab: Int, CaseIterable, Identifiable {
 struct MainTabView: View {
     @Binding var incomingURL: URL?
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(ReaderSettings.self) private var settings
 
+    @AppStorage("easylib.ipad.sidebarCollapsed") private var isSidebarCollapsed = false
     @State private var selectedTab: Int = AppMainTab.bookshelf.rawValue
     @State private var visitedTabs: Set<Int> = [AppMainTab.bookshelf.rawValue]
     @State private var isKeyboardVisible = false
     @State private var toastMessage: String?
 
+    private var usesSidebarNavigation: Bool {
+        horizontalSizeClass == .regular
+    }
+
     var body: some View {
         ZStack(alignment: .top) {
-            VStack(spacing: 0) {
-                ZStack {
-                    if visitedTabs.contains(AppMainTab.bookshelf.rawValue) {
-                        tabSlot(tag: AppMainTab.bookshelf.rawValue) {
-                            BookshelfView(toastMessage: $toastMessage)
-                        }
-                    }
-                    if visitedTabs.contains(AppMainTab.library.rawValue) {
-                        tabSlot(tag: AppMainTab.library.rawValue) {
-                            OnlineLibraryView(toastMessage: $toastMessage)
-                        }
-                    }
-                    if visitedTabs.contains(AppMainTab.chat.rawValue) {
-                        tabSlot(tag: AppMainTab.chat.rawValue) {
-                            AgentChatView(toastMessage: $toastMessage)
-                        }
-                    }
-                    if visitedTabs.contains(AppMainTab.quickNotes.rawValue) {
-                        tabSlot(tag: AppMainTab.quickNotes.rawValue) {
-                            QuickNotesView(toastMessage: $toastMessage)
-                        }
-                    }
-                    if visitedTabs.contains(AppMainTab.notes.rawValue) {
-                        tabSlot(tag: AppMainTab.notes.rawValue) {
-                            AllNotesView()
-                        }
-                    }
-                    if visitedTabs.contains(AppMainTab.profile.rawValue) {
-                        tabSlot(tag: AppMainTab.profile.rawValue) {
-                            ProfileSettingsView(toastMessage: $toastMessage)
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Group {
+                if usesSidebarNavigation {
+                    HStack(spacing: 0) {
+                        WeReadSidebarRail(
+                            selectedTab: $selectedTab,
+                            isCollapsed: $isSidebarCollapsed
+                        )
 
-                if !isKeyboardVisible {
-                    WeReadBottomTabBar(selectedTab: $selectedTab)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        Rectangle()
+                            .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07))
+                            .frame(width: 0.5)
+                            .ignoresSafeArea()
+
+                        tabContentHost
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        tabContentHost
+
+                        if !isKeyboardVisible {
+                            WeReadBottomTabBar(selectedTab: $selectedTab)
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                        }
+                    }
                 }
             }
             .tint(WeReadColors.accent)
@@ -92,8 +85,9 @@ struct MainTabView: View {
 
             if let message = toastMessage {
                 WeReadToastBanner(message: message)
+                    .frame(maxWidth: usesSidebarNavigation ? 460 : .infinity)
                     .padding(.horizontal, 20)
-                    .padding(.top, 58)
+                    .padding(.top, usesSidebarNavigation ? 18 : 58)
                     .transition(.move(edge: .top).combined(with: .opacity))
                     .zIndex(99)
                     .allowsHitTesting(false)
@@ -127,6 +121,42 @@ struct MainTabView: View {
                 showToast("已从共享目录自动导入 \(count) 本电子书")
             }
         }
+    }
+
+    private var tabContentHost: some View {
+        ZStack {
+            if visitedTabs.contains(AppMainTab.bookshelf.rawValue) {
+                tabSlot(tag: AppMainTab.bookshelf.rawValue) {
+                    BookshelfView(toastMessage: $toastMessage)
+                }
+            }
+            if visitedTabs.contains(AppMainTab.library.rawValue) {
+                tabSlot(tag: AppMainTab.library.rawValue) {
+                    OnlineLibraryView(toastMessage: $toastMessage)
+                }
+            }
+            if visitedTabs.contains(AppMainTab.chat.rawValue) {
+                tabSlot(tag: AppMainTab.chat.rawValue) {
+                    AgentChatView(toastMessage: $toastMessage)
+                }
+            }
+            if visitedTabs.contains(AppMainTab.quickNotes.rawValue) {
+                tabSlot(tag: AppMainTab.quickNotes.rawValue) {
+                    QuickNotesView(toastMessage: $toastMessage)
+                }
+            }
+            if visitedTabs.contains(AppMainTab.notes.rawValue) {
+                tabSlot(tag: AppMainTab.notes.rawValue) {
+                    AllNotesView()
+                }
+            }
+            if visitedTabs.contains(AppMainTab.profile.rawValue) {
+                tabSlot(tag: AppMainTab.profile.rawValue) {
+                    ProfileSettingsView(toastMessage: $toastMessage)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func tabSlot<Content: View>(tag: Int, @ViewBuilder content: () -> Content) -> some View {
@@ -232,5 +262,126 @@ private struct WeReadBottomTabBar: View {
                 .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
                 .frame(height: 0.5)
         }
+    }
+}
+
+private struct WeReadSidebarRail: View {
+    @Binding var selectedTab: Int
+    @Binding var isCollapsed: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        VStack(alignment: isCollapsed ? .center : .leading, spacing: 14) {
+            // Brand header + collapse toggle
+            HStack(spacing: 10) {
+                if !isCollapsed {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(WeReadColors.accent.opacity(0.14))
+                            .frame(width: 30, height: 30)
+                        Image(systemName: "book.pages.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(WeReadColors.accent)
+                    }
+
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("轻阅")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.primary)
+                        Text("EasyLib")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer(minLength: 4)
+                }
+
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                        isCollapsed.toggle()
+                    }
+                } label: {
+                    Image(systemName: isCollapsed ? "sidebar.leading" : "sidebar.left")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 34, height: 34)
+                        .background(
+                            WeReadColors.secondaryCardBackground.opacity(colorScheme == .dark ? 0.75 : 0.9),
+                            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isCollapsed ? "展开侧边栏" : "收起侧边栏")
+            }
+            .padding(.horizontal, isCollapsed ? 0 : 12)
+            .padding(.top, 12)
+
+            // Navigation items
+            VStack(spacing: 6) {
+                ForEach(AppMainTab.allCases) { tab in
+                    let isSelected = selectedTab == tab.rawValue
+                    Button {
+                        if selectedTab != tab.rawValue {
+                            UISelectionFeedbackGenerator().selectionChanged()
+                            selectedTab = tab.rawValue
+                        }
+                    } label: {
+                        Group {
+                            if isCollapsed {
+                                VStack(spacing: 4) {
+                                    Image(systemName: tab.symbolName(selected: isSelected))
+                                        .font(.system(size: 18, weight: isSelected ? .semibold : .regular))
+                                        .symbolVariant(isSelected ? .fill : .none)
+                                        .frame(height: 22)
+                                    Text(tab.title)
+                                        .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                                        .lineLimit(1)
+                                }
+                                .frame(width: 54, height: 50)
+                            } else {
+                                HStack(spacing: 12) {
+                                    Image(systemName: tab.symbolName(selected: isSelected))
+                                        .font(.system(size: 16.5, weight: isSelected ? .semibold : .regular))
+                                        .symbolVariant(isSelected ? .fill : .none)
+                                        .frame(width: 24)
+                                    Text(tab.title)
+                                        .font(.system(size: 15, weight: isSelected ? .semibold : .medium))
+                                        .lineLimit(1)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 10)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        .foregroundStyle(isSelected ? WeReadColors.accent : .secondary)
+                        .background(
+                            isSelected
+                                ? WeReadColors.accent.opacity(colorScheme == .dark ? 0.20 : 0.12)
+                                : Color.clear,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tab.title)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, isCollapsed ? 0 : 10)
+
+            Spacer(minLength: 0)
+        }
+        .frame(
+            width: isCollapsed
+                ? WeReadAdaptiveLayout.sidebarCollapsedWidth
+                : WeReadAdaptiveLayout.sidebarExpandedWidth
+        )
+        .frame(maxHeight: .infinity)
+        .background(
+            WeReadColors.tabBarBackground
+                .ignoresSafeArea()
+        )
     }
 }

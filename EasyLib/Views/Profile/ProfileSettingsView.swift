@@ -7,7 +7,12 @@ struct ProfileSettingsView: View {
     @Binding var toastMessage: String?
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(ReaderSettings.self) private var settings
+
+    private var isRegularWidth: Bool {
+        horizontalSizeClass == .regular
+    }
 
     @Query private var rawBooks: [Book]
     @Query private var rawHighlights: [Highlight]
@@ -58,17 +63,42 @@ struct ProfileSettingsView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    readingReportHeroCard
-                    syncAndBackupSection
-                    readingPreferencesSection
-                    notesAndMaintenanceSection
-                    footerInfo
+            GeometryReader { geo in
+                let useTwoColumnDashboard = isRegularWidth && geo.size.width >= 820
+                ScrollView {
+                    Group {
+                        if useTwoColumnDashboard {
+                            VStack(spacing: 18) {
+                                HStack(alignment: .top, spacing: 20) {
+                                    readingReportHeroCard
+                                        .frame(maxWidth: 420)
+
+                                    VStack(spacing: 16) {
+                                        syncAndBackupSection
+                                        readingPreferencesSection
+                                        notesAndMaintenanceSection
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                }
+
+                                footerInfo
+                            }
+                            .weReadReadableWidth(maxWidth: 1080)
+                        } else {
+                            VStack(spacing: 16) {
+                                readingReportHeroCard
+                                syncAndBackupSection
+                                readingPreferencesSection
+                                notesAndMaintenanceSection
+                                footerInfo
+                            }
+                            .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.compactReadingFormMaxWidth)
+                        }
+                    }
+                    .padding(.horizontal, WeReadAdaptiveLayout.horizontalPadding(isRegular: isRegularWidth))
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 28)
             }
             .background(WeReadColors.pageBackground)
             .navigationTitle("我的")

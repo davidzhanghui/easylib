@@ -13,8 +13,7 @@ extension ReflowableWebReaderView.Coordinator {
     }
 
     func schedulePreloadsIfNeeded() {
-        guard parent.pageTurnMode == .paginated,
-              !isRelayouting,
+        guard !isRelayouting,
               !isTransitioningChapter,
               let hostView,
               let active = activeChannel,
@@ -27,16 +26,26 @@ extension ReflowableWebReaderView.Coordinator {
 
         let totalPages = max(active.reportedTotalPages ?? 1, 1)
         let currentPage = max(active.reportedCurrentPage, 1)
+        let isScrollMode = (parent.pageTurnMode == .scroll)
 
-        // Preload next chapter when within last 2 pages (or short chapter)
-        if let nextSrc = parent.nextSource, currentPage >= max(totalPages - 1, 1) {
+        // Preload next chapter:
+        // - Paginated: within last 2 pages
+        // - Scroll: once past 55% of chapter or short chapter (<= 2 screens)
+        let shouldPreloadNext = isScrollMode
+            ? (active.reportedProgress >= 0.55 || totalPages <= 2)
+            : (currentPage >= max(totalPages - 1, 1))
+
+        if let nextSrc = parent.nextSource, shouldPreloadNext {
             if nextChannel?.source != nextSrc {
                 nextChannel?.tearDown()
+                let offscreenFrame = isScrollMode
+                    ? CGRect(x: 0, y: size.height, width: size.width, height: size.height)
+                    : CGRect(x: size.width, y: 0, width: size.width, height: size.height)
                 nextChannel = createPreloadedChannel(
                     source: nextSrc,
                     initialProgress: 0.0,
                     highlights: parent.nextHighlights,
-                    frame: CGRect(x: size.width, y: 0, width: size.width, height: size.height),
+                    frame: offscreenFrame,
                     hostView: hostView
                 )
             }
@@ -45,8 +54,8 @@ extension ReflowableWebReaderView.Coordinator {
             nextChannel = nil
         }
 
-        // Preload previous chapter (positioned at its last page) when within first 2 pages
-        if let prevSrc = parent.previousSource, currentPage <= 2 {
+        // Preload previous chapter (paginated mode only, positioned at its last page)
+        if !isScrollMode, let prevSrc = parent.previousSource, currentPage <= 2 {
             if prevChannel?.source != prevSrc {
                 prevChannel?.tearDown()
                 prevChannel = createPreloadedChannel(
@@ -57,7 +66,7 @@ extension ReflowableWebReaderView.Coordinator {
                     hostView: hostView
                 )
             }
-        } else if parent.previousSource == nil {
+        } else if isScrollMode || parent.previousSource == nil {
             prevChannel?.tearDown()
             prevChannel = nil
         }
@@ -73,7 +82,7 @@ extension ReflowableWebReaderView.Coordinator {
         let channel = ReflowableWebReaderView.WebViewChannel(
             frame: frame,
             theme: parent.theme,
-            pageTurnMode: .paginated,
+            pageTurnMode: parent.pageTurnMode,
             source: source,
             initialProgress: initialProgress,
             initialAnchor: nil,
@@ -123,7 +132,12 @@ extension ReflowableWebReaderView.Coordinator {
 
         let pageWidth = max(hostView.bounds.width, 1)
         let pageHeight = max(hostView.bounds.height, 1)
-        let clampedOverscroll = min(max(initialOverscroll, 0), pageWidth * 0.85)
+        let isVertical = (parent.pageTurnMode == .scroll)
+        let span = isVertical ? pageHeight : pageWidth
+        let clampedOverscroll = min(max(initialOverscroll, 0), span * 0.85)
+
+        reportPullNextChapterOffsetIfChanged(0)
+        didFireNextChapterHaptic = false
 
         isTransitioningChapter = true
         hostView.isAnimatingTransition = true
@@ -150,17 +164,21 @@ extension ReflowableWebReaderView.Coordinator {
                 nextChannel = nil
             }
 
-            let startX: CGFloat = (direction == .next)
-                ? (pageWidth - clampedOverscroll)
-                : (-pageWidth + clampedOverscroll)
-            let outgoingEndX: CGFloat = (direction == .next)
-                ? -(pageWidth - clampedOverscroll)
-                : (pageWidth - clampedOverscroll)
+            let startOffset: CGFloat = (direction == .next)
+                ? (span - clampedOverscroll)
+                : (-span + clampedOverscroll)
+            let outgoingEndOffset: CGFloat = (direction == .next)
+                ? -(span - clampedOverscroll)
+                : (span - clampedOverscroll)
 
             hostView.addSubview(outgoingSnapshot)
             outgoing.webView.isHidden = true
 
-            incoming.webView.frame = CGRect(x: startX, y: 0, width: pageWidth, height: pageHeight)
+            if isVertical {
+                incoming.webView.frame = CGRect(x: 0, y: startOffset, width: pageWidth, height: pageHeight)
+            } else {
+                incoming.webView.frame = CGRect(x: startOffset, y: 0, width: pageWidth, height: pageHeight)
+            }
             incoming.webView.isHidden = false
             incoming.webView.alpha = 1
             hostView.bringSubviewToFront(incoming.webView)
@@ -174,8 +192,13 @@ extension ReflowableWebReaderView.Coordinator {
                 delay: 0,
                 options: [.curveEaseOut, .allowUserInteraction]
             ) {
-                outgoingSnapshot.frame.origin.x = outgoingEndX
-                incoming.webView.frame.origin.x = 0
+                if isVertical {
+                    outgoingSnapshot.frame.origin.y = outgoingEndOffset
+                    incoming.webView.frame.origin.y = 0
+                } else {
+                    outgoingSnapshot.frame.origin.x = outgoingEndOffset
+                    incoming.webView.frame.origin.x = 0
+                }
             } completion: { [weak self, weak hostView] _ in
                 guard let self, let hostView else { return }
                 outgoingSnapshot.removeFromSuperview()
@@ -208,6 +231,13 @@ extension ReflowableWebReaderView.Coordinator {
                     self.parent.onRequestNextChapter()
                 } else {
                     self.parent.onRequestPreviousChapter()
+                }
+
+                // Refresh footer next-chapter title for the newly promoted chapter in scroll mode.
+                if isVertical {
+                    DispatchQueue.main.async { [weak self] in
+                        self?.applyStylesToActive(preserveAnchor: false)
+                    }
                 }
 
                 // Immediately publish accurate page count & progress for the newly promoted chapter.
@@ -243,15 +273,21 @@ extension ReflowableWebReaderView.Coordinator {
 
         let pageWidth = max(hostView.bounds.width, 1)
         let pageHeight = max(hostView.bounds.height, 1)
+        let isVertical = (parent.pageTurnMode == .scroll)
+        let span = isVertical ? pageHeight : pageWidth
         let overscroll = fallback.initialOverscroll
-        let startX: CGFloat = (fallback.direction == .next)
-            ? (pageWidth - overscroll)
-            : (-pageWidth + overscroll)
-        let outgoingEndX: CGFloat = (fallback.direction == .next)
-            ? -(pageWidth - overscroll)
-            : (pageWidth - overscroll)
+        let startOffset: CGFloat = (fallback.direction == .next)
+            ? (span - overscroll)
+            : (-span + overscroll)
+        let outgoingEndOffset: CGFloat = (fallback.direction == .next)
+            ? -(span - overscroll)
+            : (span - overscroll)
 
-        channel.webView.frame = CGRect(x: startX, y: 0, width: pageWidth, height: pageHeight)
+        if isVertical {
+            channel.webView.frame = CGRect(x: 0, y: startOffset, width: pageWidth, height: pageHeight)
+        } else {
+            channel.webView.frame = CGRect(x: startOffset, y: 0, width: pageWidth, height: pageHeight)
+        }
         channel.webView.alpha = 1
         hostView.bringSubviewToFront(channel.webView)
         applyPageShadow(to: channel.webView, visible: true)
@@ -261,8 +297,13 @@ extension ReflowableWebReaderView.Coordinator {
             delay: 0,
             options: [.curveEaseOut, .allowUserInteraction]
         ) {
-            fallback.snapshot.frame.origin.x = outgoingEndX
-            channel.webView.frame.origin.x = 0
+            if isVertical {
+                fallback.snapshot.frame.origin.y = outgoingEndOffset
+                channel.webView.frame.origin.y = 0
+            } else {
+                fallback.snapshot.frame.origin.x = outgoingEndOffset
+                channel.webView.frame.origin.x = 0
+            }
         } completion: { [weak self, weak hostView] _ in
             fallback.snapshot.removeFromSuperview()
             self?.applyPageShadow(to: channel.webView, visible: false)
@@ -308,7 +349,7 @@ extension ReflowableWebReaderView.Coordinator {
             didFirePullHaptic = false
         case .changed:
             if !isPullingBookmark { beginPullBookmark() }
-            parent.onPullBookmarkOffsetChanged(damped)
+            reportPullBookmarkOffsetIfChanged(damped)
             if damped >= pullTriggerThreshold && !didFirePullHaptic {
                 didFirePullHaptic = true
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -317,12 +358,12 @@ extension ReflowableWebReaderView.Coordinator {
             }
         case .ended:
             let shouldToggle = damped >= pullTriggerThreshold
-            parent.onPullBookmarkOffsetChanged(0)
+            reportPullBookmarkOffsetIfChanged(0)
             parent.onPullBookmarkReleased(shouldToggle)
             didFirePullHaptic = false
             endPullBookmark()
         case .cancelled, .failed:
-            parent.onPullBookmarkOffsetChanged(0)
+            reportPullBookmarkOffsetIfChanged(0)
             didFirePullHaptic = false
             endPullBookmark()
         default:
@@ -335,6 +376,7 @@ extension ReflowableWebReaderView.Coordinator {
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         guard scrollView === activeChannel?.webView.scrollView else { return }
         dragStartOffsetX = scrollView.contentOffset.x
+        dragStartOffsetY = scrollView.contentOffset.y
         isTrackingHorizontalDrag = (parent.pageTurnMode == .paginated)
     }
 
@@ -344,19 +386,75 @@ extension ReflowableWebReaderView.Coordinator {
               !isTransitioningChapter else { return }
 
         if parent.pageTurnMode == .scroll {
-            if parent.enablePullBookmark && scrollView.isDragging && scrollView.contentOffset.y < 0 {
-                beginPullBookmark()
-                let pull = min(-scrollView.contentOffset.y, 112)
-                parent.onPullBookmarkOffsetChanged(pull)
-                if pull >= pullTriggerThreshold && !didFirePullHaptic {
-                    didFirePullHaptic = true
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                } else if pull < pullTriggerThreshold - 8 {
-                    didFirePullHaptic = false
+            let contentHeight = scrollView.contentSize.height
+            let viewportHeight = max(scrollView.bounds.height, 1)
+            let maxY = max(contentHeight - viewportHeight, 0)
+            let offsetY = scrollView.contentOffset.y
+
+            if scrollView.isDragging {
+                if parent.enablePullBookmark && offsetY < 0 {
+                    beginPullBookmark()
+                    let pull = min(-offsetY, 112)
+                    reportPullBookmarkOffsetIfChanged(pull)
+                    if pull >= pullTriggerThreshold && !didFirePullHaptic {
+                        didFirePullHaptic = true
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    } else if pull < pullTriggerThreshold - 8 {
+                        didFirePullHaptic = false
+                    }
+                    reportPullNextChapterOffsetIfChanged(0)
+                } else {
+                    if lastReportedPullBookmarkOffset > 0 {
+                        reportPullBookmarkOffsetIfChanged(0)
+                        if isPullingBookmark { endPullBookmark() }
+                    }
+                    let overscrollBottom = offsetY - maxY
+                    if overscrollBottom > 1 {
+                        let pullNext = min(overscrollBottom, 96)
+                        reportPullNextChapterOffsetIfChanged(pullNext)
+                        if pullNext >= nextChapterPullThreshold && !didFireNextChapterHaptic {
+                            didFireNextChapterHaptic = true
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        } else if pullNext < nextChapterPullThreshold - 6 {
+                            didFireNextChapterHaptic = false
+                        }
+                    } else if lastReportedPullNextChapterOffset > 0 {
+                        reportPullNextChapterOffsetIfChanged(0)
+                        didFireNextChapterHaptic = false
+                    }
                 }
-            } else if !scrollView.isDragging {
-                parent.onPullBookmarkOffsetChanged(0)
-                if isPullingBookmark { endPullBookmark() }
+            } else {
+                // Critical for 120Hz scrolling: only emit state resets if actually non-zero.
+                if lastReportedPullBookmarkOffset > 0 {
+                    reportPullBookmarkOffsetIfChanged(0)
+                    if isPullingBookmark { endPullBookmark() }
+                }
+                if lastReportedPullNextChapterOffset > 0 {
+                    reportPullNextChapterOffsetIfChanged(0)
+                    didFireNextChapterHaptic = false
+                }
+            }
+
+            // Lightweight native-only HUD progress update (throttled, zero JS / zero DOM layout).
+            let now = CACurrentMediaTime()
+            if now - lastScrollHUDProgressReportTime >= 0.42, let active = activeChannel {
+                lastScrollHUDProgressReportTime = now
+                let clampedY = min(max(offsetY, 0), maxY)
+                let progress = maxY > 1 ? Double(clampedY / maxY) : 0
+                let totalPages = max(Int(ceil(max(contentHeight, viewportHeight) / viewportHeight)), 1)
+                let currentPage = min(max(Int(floor(clampedY / viewportHeight)) + 1, 1), totalPages)
+                let pageChanged = (currentPage != active.reportedCurrentPage) || (totalPages != active.reportedTotalPages)
+                let progressChanged = abs(progress - active.reportedProgress) >= 0.015
+                if pageChanged || progressChanged {
+                    active.reportedProgress = progress
+                    active.reportedCurrentPage = currentPage
+                    active.reportedTotalPages = totalPages
+                    lastKnownProgress = progress
+                    parent.onProgressChange(progress, currentPage, totalPages, "")
+                    if progress >= 0.55 {
+                        schedulePreloadsIfNeeded()
+                    }
+                }
             }
             return
         }
@@ -401,10 +499,36 @@ extension ReflowableWebReaderView.Coordinator {
         targetContentOffset: UnsafeMutablePointer<CGPoint>
     ) {
         guard scrollView === activeChannel?.webView.scrollView,
-              parent.pageTurnMode == .paginated,
               !isRelayouting,
               !isTransitioningChapter,
               let active = activeChannel else { return }
+
+        if parent.pageTurnMode == .scroll {
+            let maxY = max(scrollView.contentSize.height - scrollView.bounds.height, 0)
+            let currentY = scrollView.contentOffset.y
+            let translationY = scrollView.panGestureRecognizer.translation(in: scrollView).y
+
+            if ReaderPaginationHelper.shouldTriggerVerticalChapterSwipe(
+                dragStartOffsetY: dragStartOffsetY,
+                currentOffsetY: currentY,
+                maxOffsetY: maxY,
+                velocityY: velocity.y,
+                translationY: translationY
+            ) {
+                targetContentOffset.pointee = scrollView.contentOffset
+                reportPullNextChapterOffsetIfChanged(0)
+                didFireNextChapterHaptic = false
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                triggerAnimatedChapterTransition(
+                    direction: .next,
+                    initialOverscroll: max(currentY - maxY, 0),
+                    velocityX: velocity.y
+                )
+            }
+            return
+        }
+
+        guard parent.pageTurnMode == .paginated else { return }
 
         let pageWidth = max(scrollView.bounds.width, 1)
         let maxX = ReaderPaginationHelper.effectiveMaxOffsetX(
@@ -467,8 +591,10 @@ extension ReflowableWebReaderView.Coordinator {
 
         if parent.pageTurnMode == .scroll {
             let pull = -scrollView.contentOffset.y
-            parent.onPullBookmarkOffsetChanged(0)
+            reportPullBookmarkOffsetIfChanged(0)
+            reportPullNextChapterOffsetIfChanged(0)
             didFirePullHaptic = false
+            didFireNextChapterHaptic = false
             if isPullingBookmark { endPullBookmark() }
             if parent.enablePullBookmark && pull >= pullTriggerThreshold {
                 parent.onPullBookmarkReleased(true)
@@ -476,9 +602,13 @@ extension ReflowableWebReaderView.Coordinator {
             }
 
             let maxY = max(scrollView.contentSize.height - scrollView.bounds.height, 0)
-            if scrollView.contentOffset.y > maxY + 60 {
+            if scrollView.contentOffset.y > maxY + nextChapterPullThreshold {
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                parent.onRequestNextChapter()
+                triggerAnimatedChapterTransition(
+                    direction: .next,
+                    initialOverscroll: max(scrollView.contentOffset.y - maxY, 0),
+                    velocityX: 0.35
+                )
                 return
             }
         }
@@ -539,19 +669,18 @@ extension ReflowableWebReaderView.Coordinator {
         case "toggleChrome":
             parent.onToggleChrome()
 
-        case "nextChapter":
-            if parent.pageTurnMode == .paginated {
-                triggerAnimatedChapterTransition(direction: .next, initialOverscroll: 0, velocityX: 0.4)
-            } else {
-                parent.onRequestNextChapter()
+        case "imageTapped":
+            let src = body["src"] as? String ?? ""
+            let alt = body["alt"] as? String ?? ""
+            if !src.isEmpty {
+                parent.onImageTapped?(src, alt)
             }
 
+        case "nextChapter":
+            triggerAnimatedChapterTransition(direction: .next, initialOverscroll: 0, velocityX: 0.4)
+
         case "prevChapter":
-            if parent.pageTurnMode == .paginated {
-                triggerAnimatedChapterTransition(direction: .previous, initialOverscroll: 0, velocityX: -0.4)
-            } else {
-                parent.onRequestPreviousChapter()
-            }
+            triggerAnimatedChapterTransition(direction: .previous, initialOverscroll: 0, velocityX: -0.4)
 
         case "selection":
             guard parent.enableHighlights else { return }

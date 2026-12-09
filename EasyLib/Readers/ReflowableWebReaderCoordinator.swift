@@ -21,9 +21,16 @@ extension ReflowableWebReaderView {
 
         var hasActiveSelection = false
         var didFirePullHaptic = false
+        var didFireNextChapterHaptic = false
         var isPullingBookmark = false
         var pullSettleWorkItem: DispatchWorkItem?
+        var lastReportedPullBookmarkOffset: CGFloat = 0
+        var lastReportedPullNextChapterOffset: CGFloat = 0
+        var lastScrollHUDProgressReportTime: CFTimeInterval = 0
+        var lastSyncedTheme: ReaderTheme?
+        var lastSyncedPageTurnMode: PageTurnMode?
         let pullTriggerThreshold: CGFloat = 64
+        let nextChapterPullThreshold: CGFloat = 28
 
         // Viewport & rotation tracking
         var currentViewportSize: CGSize = .zero
@@ -35,6 +42,7 @@ extension ReflowableWebReaderView {
         // Cross-chapter gesture & transition tracking
         var isTransitioningChapter = false
         var dragStartOffsetX: CGFloat = 0
+        var dragStartOffsetY: CGFloat = 0
         var isTrackingHorizontalDrag = false
         var pendingFallbackTransition: PendingFallbackTransition?
 
@@ -77,7 +85,28 @@ extension ReflowableWebReaderView {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.36, execute: settle)
         }
 
+        func reportPullBookmarkOffsetIfChanged(_ offset: CGFloat) {
+            let clamped = max(offset, 0)
+            if clamped == 0 && lastReportedPullBookmarkOffset == 0 { return }
+            if clamped > 0 && abs(clamped - lastReportedPullBookmarkOffset) < 0.5 { return }
+            lastReportedPullBookmarkOffset = clamped
+            parent.onPullBookmarkOffsetChanged(clamped)
+        }
+
+        func reportPullNextChapterOffsetIfChanged(_ offset: CGFloat) {
+            let clamped = max(offset, 0)
+            if clamped == 0 && lastReportedPullNextChapterOffset == 0 { return }
+            if clamped > 0 && abs(clamped - lastReportedPullNextChapterOffset) < 0.5 { return }
+            lastReportedPullNextChapterOffset = clamped
+            parent.onPullNextChapterOffsetChanged?(clamped)
+        }
+
         func syncAppearance(on hostView: ReaderWebHostView) {
+            guard lastSyncedTheme != parent.theme || lastSyncedPageTurnMode != parent.pageTurnMode else {
+                return
+            }
+            lastSyncedTheme = parent.theme
+            lastSyncedPageTurnMode = parent.pageTurnMode
             let bg = UIColor(parent.theme.backgroundColor)
             hostView.backgroundColor = bg
             if let webView = activeChannel?.webView {
@@ -93,6 +122,21 @@ extension ReflowableWebReaderView {
             }
             if currentViewportSize.width > 100, currentViewportSize.height > 100 {
                 return currentViewportSize
+            }
+            if let windowBounds = hostView?.window?.bounds,
+               windowBounds.width > 100,
+               windowBounds.height > 100 {
+                return windowBounds.size
+            }
+            if let activeScene = UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .first(where: { $0.activationState == .foregroundActive }) ?? UIApplication.shared.connectedScenes
+                .compactMap({ $0 as? UIWindowScene })
+                .first,
+               let keyBounds = activeScene.keyWindow?.bounds ?? activeScene.windows.first?.bounds,
+               keyBounds.width > 100,
+               keyBounds.height > 100 {
+                return keyBounds.size
             }
             return UIScreen.main.bounds.size
         }
@@ -218,11 +262,18 @@ extension ReflowableWebReaderView {
 
             let isPaginated = parent.pageTurnMode == .paginated
             let isLandscape = size.width > size.height
+            let useTwoColumns = ReaderPaginationHelper.shouldUseTwoColumns(
+                viewportWidth: size.width,
+                viewportHeight: size.height,
+                isPaginated: isPaginated,
+                twoColumnEnabled: parent.wideScreenTwoColumn
+            )
             let pads = ReaderPaginationHelper.verticalPadding(safeAreaBottom: safeAreaBottom, isLandscape: isLandscape)
             let effectiveMargin = ReaderPaginationHelper.effectiveHorizontalMargin(
                 baseMargin: parent.horizontalMargin,
                 viewportWidth: size.width,
-                viewportHeight: size.height
+                viewportHeight: size.height,
+                isTwoColumn: useTwoColumns
             )
 
             channel.webView.frame = CGRect(origin: .zero, size: size)
@@ -240,6 +291,9 @@ extension ReflowableWebReaderView {
                 "fontFamily": parent.fontFamily.cssValue,
                 "margin": effectiveMargin,
                 "mode": isPaginated ? "paginated" : "scroll",
+                "columnCount": useTwoColumns ? 2 : 1,
+                "hasNextChapter": parent.nextSource != nil,
+                "nextChapterTitle": parent.nextChapterTitle ?? "",
                 "viewportWidth": Double(size.width),
                 "viewportHeight": Double(size.height),
                 "topPad": pads.top,
@@ -348,7 +402,8 @@ extension ReflowableWebReaderView {
                 lineHeight: parent.lineHeight,
                 fontFamily: parent.fontFamily,
                 pageTurnMode: parent.pageTurnMode,
-                horizontalMargin: parent.horizontalMargin
+                horizontalMargin: parent.horizontalMargin,
+                wideScreenTwoColumn: parent.wideScreenTwoColumn
             )
         }
 
@@ -376,11 +431,18 @@ extension ReflowableWebReaderView {
             let safeBottom = currentEffectiveSafeAreaBottom()
             let isPaginated = parent.pageTurnMode == .paginated
             let isLandscape = size.width > size.height
+            let useTwoColumns = ReaderPaginationHelper.shouldUseTwoColumns(
+                viewportWidth: size.width,
+                viewportHeight: size.height,
+                isPaginated: isPaginated,
+                twoColumnEnabled: parent.wideScreenTwoColumn
+            )
             let pads = ReaderPaginationHelper.verticalPadding(safeAreaBottom: safeBottom, isLandscape: isLandscape)
             let effectiveMargin = ReaderPaginationHelper.effectiveHorizontalMargin(
                 baseMargin: parent.horizontalMargin,
                 viewportWidth: size.width,
-                viewportHeight: size.height
+                viewportHeight: size.height,
+                isTwoColumn: useTwoColumns
             )
 
             channel.webView.scrollView.isPagingEnabled = isPaginated
@@ -400,6 +462,9 @@ extension ReflowableWebReaderView {
                 "fontFamily": parent.fontFamily.cssValue,
                 "margin": effectiveMargin,
                 "mode": isPaginated ? "paginated" : "scroll",
+                "columnCount": useTwoColumns ? 2 : 1,
+                "hasNextChapter": (channel === activeChannel) ? (parent.nextSource != nil) : (channel !== nextChannel || parent.nextSource != nil),
+                "nextChapterTitle": (channel === activeChannel) ? (parent.nextChapterTitle ?? "") : "",
                 "viewportWidth": Double(size.width),
                 "viewportHeight": Double(size.height),
                 "topPad": pads.top,

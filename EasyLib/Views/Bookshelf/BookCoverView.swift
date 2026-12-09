@@ -3,8 +3,9 @@ import UIKit
 
 struct BookCoverView: View {
     let book: Book
-    var cornerRadius: CGFloat = 6
-    var showFormatBadge: Bool = true
+    var cornerRadius: CGFloat = 4
+    var showFormatBadge: Bool = false
+    var showFinishedBadge: Bool = true
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -64,15 +65,34 @@ struct BookCoverView: View {
                             }
                         }
 
+                        // WeRead-style amber "读完" ribbon badge flush at top-right
+                        if showFinishedBadge && book.progress >= 0.999 && geo.size.width >= 60 {
+                            Text("读完")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2.5)
+                                .background(
+                                    Color(red: 0.93, green: 0.61, blue: 0.18),
+                                    in: UnevenRoundedRectangle(
+                                        topLeadingRadius: 0,
+                                        bottomLeadingRadius: 5,
+                                        bottomTrailingRadius: 0,
+                                        topTrailingRadius: cornerRadius,
+                                        style: .continuous
+                                    )
+                                )
+                        }
+
                         // Pin badge on top-left
                         if book.isPinned {
                             VStack {
                                 HStack {
                                     Image(systemName: "pin.fill")
-                                        .font(.system(size: 9))
+                                        .font(.system(size: 8.5, weight: .semibold))
                                         .foregroundStyle(.white)
                                         .padding(4)
-                                        .background(WeReadColors.accent.opacity(0.90), in: Circle())
+                                        .background(WeReadColors.accent.opacity(0.88), in: Circle())
                                         .padding(5)
                                     Spacer()
                                 }
@@ -85,15 +105,15 @@ struct BookCoverView: View {
                     .overlay(
                         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                             .strokeBorder(
-                                colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.08),
+                                colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.06),
                                 lineWidth: 0.5
                             )
                     )
                     .shadow(
-                        color: Color.black.opacity(colorScheme == .dark ? 0.35 : 0.11),
-                        radius: 6,
+                        color: Color.black.opacity(colorScheme == .dark ? 0.34 : 0.09),
+                        radius: 5,
                         x: 0,
-                        y: 3
+                        y: 2
                     )
                 }
             }

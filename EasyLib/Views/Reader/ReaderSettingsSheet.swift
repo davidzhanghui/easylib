@@ -4,8 +4,13 @@ import UIKit
 struct ReaderSettingsSheet: View {
     let bookFormat: BookFormat
     @Environment(ReaderSettings.self) private var settings
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @State private var brightness: Double = Double(Self.currentScreen?.brightness ?? 0.5)
+
+    private var showsWideScreenLayoutOption: Bool {
+        horizontalSizeClass == .regular || UIDevice.current.userInterfaceIdiom == .pad
+    }
 
     private static var currentScreen: UIScreen? {
         UIApplication.shared.connectedScenes
@@ -247,6 +252,33 @@ struct ReaderSettingsSheet: View {
                     }
                 }
                 .weReadCard(cornerRadius: 16, padding: 14)
+
+                // iPad / Wide-screen Two-Column Spread Mode
+                if showsWideScreenLayoutOption {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("横屏双页排版")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundStyle(.primary)
+                            Text("iPad 横屏自动双栏对开阅读，竖屏保持单栏居中")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        Toggle(
+                            "",
+                            isOn: Binding(
+                                get: { settings.wideScreenTwoColumn },
+                                set: { settings.wideScreenTwoColumn = $0 }
+                            )
+                        )
+                        .labelsHidden()
+                        .tint(WeReadColors.accent)
+                    }
+                    .weReadCard(cornerRadius: 16, padding: 14)
+                }
             }
             .padding(16)
         }

@@ -2325,6 +2325,252 @@ final class EasyLibTests: XCTestCase {
         XCTAssertNotNil(result.recoveryNotice, "Corrupted store should trigger recovery backup and user notice")
         XCTAssertTrue(result.recoveryNotice?.contains("备份") == true)
     }
+
+    // MARK: - iPad Adaptive Layout & Reader Spread Tests
+
+    func testIPadReaderPaginationTwoColumnAndCenteredMargins() {
+        // iPad 11" landscape paginated + enabled => two-column spread
+        XCTAssertTrue(
+            ReaderPaginationHelper.shouldUseTwoColumns(
+                viewportWidth: 1194,
+                viewportHeight: 834,
+                isPaginated: true,
+                twoColumnEnabled: true
+            )
+        )
+        // Disabled by user => single column
+        XCTAssertFalse(
+            ReaderPaginationHelper.shouldUseTwoColumns(
+                viewportWidth: 1194,
+                viewportHeight: 834,
+                isPaginated: true,
+                twoColumnEnabled: false
+            )
+        )
+        // Scroll mode never splits into two columns
+        XCTAssertFalse(
+            ReaderPaginationHelper.shouldUseTwoColumns(
+                viewportWidth: 1194,
+                viewportHeight: 834,
+                isPaginated: false,
+                twoColumnEnabled: true
+            )
+        )
+        // iPad portrait or iPhone landscape => single column
+        XCTAssertFalse(
+            ReaderPaginationHelper.shouldUseTwoColumns(
+                viewportWidth: 834,
+                viewportHeight: 1194,
+                isPaginated: true,
+                twoColumnEnabled: true
+            )
+        )
+        XCTAssertFalse(
+            ReaderPaginationHelper.shouldUseTwoColumns(
+                viewportWidth: 932,
+                viewportHeight: 430,
+                isPaginated: true,
+                twoColumnEnabled: true
+            )
+        )
+
+        // Two-column symmetrical padding stays in comfortable gutter range (30...46)
+        let twoColMargin = ReaderPaginationHelper.effectiveHorizontalMargin(
+            baseMargin: 22,
+            viewportWidth: 1194,
+            viewportHeight: 834,
+            isTwoColumn: true
+        )
+        XCTAssertEqual(twoColMargin, 34)
+
+        // iPad portrait single-column centers readable text (~670pt line width on 834pt => 82pt margin)
+        let portraitSingleMargin = ReaderPaginationHelper.effectiveHorizontalMargin(
+            baseMargin: 22,
+            viewportWidth: 834,
+            viewportHeight: 1194,
+            isTwoColumn: false
+        )
+        XCTAssertEqual(portraitSingleMargin, 82)
+
+        // iPad 13" landscape single-column centers readable text (~670pt on 1366pt => 348pt margin)
+        let wideSingleMargin = ReaderPaginationHelper.effectiveHorizontalMargin(
+            baseMargin: 22,
+            viewportWidth: 1366,
+            viewportHeight: 1024,
+            isTwoColumn: false
+        )
+        XCTAssertEqual(wideSingleMargin, 348)
+    }
+
+    func testIPadAdaptiveLayoutBreakpoints() {
+        XCTAssertEqual(WeReadAdaptiveLayout.horizontalPadding(isRegular: false), 16)
+        XCTAssertEqual(WeReadAdaptiveLayout.horizontalPadding(isRegular: true), 24)
+
+        XCTAssertFalse(WeReadAdaptiveLayout.shouldUsePersistentChatSidebar(isRegular: false, availableWidth: 1024))
+        XCTAssertFalse(WeReadAdaptiveLayout.shouldUsePersistentChatSidebar(isRegular: true, availableWidth: 680))
+        XCTAssertTrue(WeReadAdaptiveLayout.shouldUsePersistentChatSidebar(isRegular: true, availableWidth: 960))
+
+        XCTAssertFalse(WeReadAdaptiveLayout.shouldUseMultiColumnCards(isRegular: false, availableWidth: 900))
+        XCTAssertFalse(WeReadAdaptiveLayout.shouldUseMultiColumnCards(isRegular: true, availableWidth: 600))
+        XCTAssertTrue(WeReadAdaptiveLayout.shouldUseMultiColumnCards(isRegular: true, availableWidth: 820))
+
+        XCTAssertEqual(WeReadAdaptiveLayout.bookshelfGridColumns(isRegular: true).count, 1)
+        XCTAssertEqual(WeReadAdaptiveLayout.bookshelfGridColumns(isRegular: false).count, 3)
+    }
+
+    func testReaderSettingsWideScreenTwoColumnPersistence() {
+        let suiteName = "com.easylib.tests.ipad.\(UUID().uuidString)"
+        guard let suite = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Failed to create isolated UserDefaults suite")
+            return
+        }
+        defer { suite.removePersistentDomain(forName: suiteName) }
+
+        let settings = ReaderSettings(defaults: suite)
+        XCTAssertTrue(settings.wideScreenTwoColumn, "Wide-screen two-column should default to enabled")
+
+        settings.wideScreenTwoColumn = false
+        let reloaded = ReaderSettings(defaults: suite)
+        XCTAssertFalse(reloaded.wideScreenTwoColumn)
+    }
+
+    func testVerticalScrollChapterSwipeDetection() {
+        // 1. Mid-chapter normal upward scroll must NOT trigger chapter advance
+        XCTAssertFalse(
+            ReaderPaginationHelper.shouldTriggerVerticalChapterSwipe(
+                dragStartOffsetY: 400,
+                currentOffsetY: 560,
+                maxOffsetY: 1600,
+                velocityY: 0.9,
+                translationY: -160
+            )
+        )
+
+        // 2. Pulled clearly past bottom (>= 28pt overscroll) triggers next chapter
+        XCTAssertTrue(
+            ReaderPaginationHelper.shouldTriggerVerticalChapterSwipe(
+                dragStartOffsetY: 1580,
+                currentOffsetY: 1632,
+                maxOffsetY: 1600,
+                velocityY: 0.05,
+                translationY: -52
+            )
+        )
+
+        // 3. Started near bottom and flicked upward triggers even with modest overscroll
+        XCTAssertTrue(
+            ReaderPaginationHelper.shouldTriggerVerticalChapterSwipe(
+                dragStartOffsetY: 1595,
+                currentOffsetY: 1608,
+                maxOffsetY: 1600,
+                velocityY: 0.32,
+                translationY: -30
+            )
+        )
+
+        // 4. Short single-screen chapter (maxOffsetY == 0) advances on deliberate upward swipe
+        XCTAssertTrue(
+            ReaderPaginationHelper.shouldTriggerVerticalChapterSwipe(
+                dragStartOffsetY: 0,
+                currentOffsetY: 12,
+                maxOffsetY: 0,
+                velocityY: 0.25,
+                translationY: -48
+            )
+        )
+
+        // 5. Dragging back downward cancels chapter advance
+        XCTAssertFalse(
+            ReaderPaginationHelper.shouldTriggerVerticalChapterSwipe(
+                dragStartOffsetY: 1600,
+                currentOffsetY: 1635,
+                maxOffsetY: 1600,
+                velocityY: -0.2,
+                translationY: 10
+            )
+        )
+    }
+
+    func testLibraryDeletedArticlesStoreDeletePersistAndRestore() throws {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent("easylib-deleted-articles-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempDir) }
+
+        let deletedURL = tempDir.appendingPathComponent("deleted.json")
+        let favURL = tempDir.appendingPathComponent("favs.json")
+
+        let feed1 = LibraryFeed(title: "主源", feedURL: "https://example.com/catalog.json")
+        let feed2 = LibraryFeed(title: "镜像源", feedURL: "https://mirror.example.com/catalog.json")
+
+        let art1 = RemoteLibraryArticle(
+            id: "article-001",
+            title: "第一篇深度长文",
+            subtitle: nil,
+            author: "作者A",
+            publishedAt: "2026-12-01",
+            summary: "摘要一",
+            estimatedMinutes: 8,
+            imageCount: 2,
+            cover: nil,
+            epub: "a1.epub",
+            webUrl: nil,
+            sourceUrl: nil,
+            sha256: "hash1",
+            fileSize: 1024
+        )
+        let art2 = RemoteLibraryArticle(
+            id: "article-002",
+            title: "第二篇深度长文",
+            subtitle: nil,
+            author: "作者B",
+            publishedAt: "2026-12-02",
+            summary: "摘要二",
+            estimatedMinutes: 12,
+            imageCount: 3,
+            cover: nil,
+            epub: "a2.epub",
+            webUrl: nil,
+            sourceUrl: nil,
+            sha256: "hash2",
+            fileSize: 2048
+        )
+
+        let deletedStore = LibraryDeletedArticlesStore(storageURL: deletedURL)
+        let favStore = LibraryFavoritesStore(storageURL: favURL)
+
+        _ = favStore.toggle(article: art1, feed: feed1)
+        XCTAssertTrue(favStore.isFavorited(articleID: art1.id, feedURL: feed1.feedURL))
+
+        // Delete article 1 & cancel its favorite
+        favStore.remove(articleID: art1.id, feedURL: feed1.feedURL)
+        deletedStore.markDeleted(article: art1, feed: feed1)
+        deletedStore.markDeleted(article: art2, feed: feed2)
+
+        XCTAssertFalse(favStore.isFavorited(articleID: art1.id, feedURL: feed1.feedURL))
+        XCTAssertTrue(deletedStore.isDeleted(articleID: art1.id, feedURL: feed1.feedURL))
+        // Same article ID on a mirror feed is also recognized as deleted
+        XCTAssertTrue(deletedStore.isDeleted(articleID: art1.id, feedURL: feed2.feedURL))
+        XCTAssertEqual(deletedStore.items.count, 2)
+
+        // Reload from disk and verify persistence
+        let reloaded = LibraryDeletedArticlesStore(storageURL: deletedURL)
+        XCTAssertEqual(reloaded.items.count, 2)
+        XCTAssertTrue(reloaded.isDeleted(articleID: art1.id, feedURL: feed1.feedURL))
+
+        // Restore single article
+        if let rec1 = reloaded.items.first(where: { $0.articleID == art1.id }) {
+            reloaded.restore(id: rec1.id)
+        }
+        XCTAssertFalse(reloaded.isDeleted(articleID: art1.id, feedURL: feed1.feedURL))
+        XCTAssertTrue(reloaded.isDeleted(articleID: art2.id, feedURL: feed2.feedURL))
+        XCTAssertEqual(reloaded.items.count, 1)
+
+        // Restore all
+        reloaded.restoreAll()
+        XCTAssertTrue(reloaded.items.isEmpty)
+        XCTAssertFalse(reloaded.isDeleted(articleID: art2.id, feedURL: feed2.feedURL))
+    }
 }
 
 // MARK: - Minimal Test ZIP Builder (Stored & Raw Deflate)

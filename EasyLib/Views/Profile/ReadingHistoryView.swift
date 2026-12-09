@@ -216,6 +216,7 @@ struct ReadingHistoryView: View {
                 }
                 .listStyle(.insetGrouped)
                 .scrollContentBackground(.hidden)
+                .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.compactReadingFormMaxWidth)
                 .background(WeReadColors.pageBackground)
             }
         }

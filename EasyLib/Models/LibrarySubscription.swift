@@ -325,6 +325,15 @@ final class LibraryFavoritesStore {
         save()
     }
 
+    func remove(articleID: String, feedURL: String) {
+        let key = LibraryFavoriteRecord.makeKey(articleID: articleID, feedURL: feedURL)
+        let before = items.count
+        items.removeAll { $0.id == key || $0.articleID == articleID }
+        if items.count != before {
+            save()
+        }
+    }
+
     func removeAll(feedURL: String) {
         let before = items.count
         items.removeAll { $0.feedURL == feedURL }
@@ -350,6 +359,108 @@ final class LibraryFavoritesStore {
 
     private func save() {
         guard let data = try? JSONEncoder().encode(items) else { return }
-        try? data.write(to: storageURL, options: .atomic)
+        try? data.write(to: storageURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+}
+
+// MARK: - Library Deleted / Hidden Articles Store (Local Hide + Restore)
+
+struct LibraryDeletedArticleRecord: Codable, Identifiable, Equatable {
+    let id: String // Composite key: "\(feedURL)#\(articleID)" or articleID
+    let articleID: String
+    let feedURL: String
+    let feedTitle: String
+    let title: String
+    let author: String
+    let publishedAt: String
+    let deletedAt: Date
+}
+
+@Observable
+final class LibraryDeletedArticlesStore {
+    static let shared = LibraryDeletedArticlesStore()
+
+    private(set) var items: [LibraryDeletedArticleRecord] = []
+    private let storageURL: URL
+
+    init(storageURL: URL? = nil) {
+        if let storageURL {
+            self.storageURL = storageURL
+        } else {
+            self.storageURL = BookStoragePaths.documentsDirectory.appendingPathComponent("library_deleted_articles.json")
+        }
+        load()
+    }
+
+    func isDeleted(articleID: String, feedURL: String? = nil) -> Bool {
+        if let feedURL, !feedURL.isEmpty {
+            let key = LibraryFavoriteRecord.makeKey(articleID: articleID, feedURL: feedURL)
+            if items.contains(where: { $0.id == key }) {
+                return true
+            }
+        }
+        return items.contains(where: { $0.articleID == articleID })
+    }
+
+    func markDeleted(article: RemoteLibraryArticle, feed: LibraryFeed) {
+        let key = LibraryFavoriteRecord.makeKey(articleID: article.id, feedURL: feed.feedURL)
+        items.removeAll { $0.id == key || $0.articleID == article.id }
+        let record = LibraryDeletedArticleRecord(
+            id: key,
+            articleID: article.id,
+            feedURL: feed.feedURL,
+            feedTitle: feed.title,
+            title: article.title,
+            author: article.author,
+            publishedAt: article.publishedAt,
+            deletedAt: Date()
+        )
+        items.insert(record, at: 0)
+        save()
+    }
+
+    func restore(id: String) {
+        let before = items.count
+        items.removeAll { $0.id == id }
+        if items.count != before {
+            save()
+        }
+    }
+
+    func restore(ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        let before = items.count
+        items.removeAll { ids.contains($0.id) }
+        if items.count != before {
+            save()
+        }
+    }
+
+    func restoreAll(feedURL: String) {
+        let before = items.count
+        items.removeAll { $0.feedURL == feedURL }
+        if items.count != before {
+            save()
+        }
+    }
+
+    func restoreAll() {
+        guard !items.isEmpty else { return }
+        items.removeAll()
+        save()
+    }
+
+    private func load() {
+        guard let data = try? Data(contentsOf: storageURL),
+              let decoded = try? JSONDecoder().decode([LibraryDeletedArticleRecord].self, from: data) else {
+            items = []
+            return
+        }
+        items = decoded.sorted { $0.deletedAt > $1.deletedAt }
+    }
+
+    private func save() {
+        guard let data = try? JSONEncoder().encode(items) else { return }
+        try? data.write(to: storageURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }

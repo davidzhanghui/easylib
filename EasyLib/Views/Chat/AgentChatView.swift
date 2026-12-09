@@ -134,6 +134,7 @@ struct AgentChatView: View {
     let bottomAnchorID = "agent-chat-bottom-anchor"
 
     @State var isDrawerOpen = false
+    @State var isSplitSidebarVisible = true
     @State var drawerDragOffset: CGFloat = 0
     @State var showCompressedContextSheet = false
     @State var showLLMSettings = false
@@ -142,6 +143,11 @@ struct AgentChatView: View {
     @State var copiedMessageID: UUID?
     @FocusState var isInputFocused: Bool
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.horizontalSizeClass) var horizontalSizeClass
+
+    var isRegularWidth: Bool {
+        horizontalSizeClass == .regular
+    }
 
     var currentConversation: ChatConversation? {
         store.activeConversation
@@ -172,8 +178,13 @@ struct AgentChatView: View {
 
     var body: some View {
         GeometryReader { rootGeo in
+            let usePersistentSidebar = WeReadAdaptiveLayout.shouldUsePersistentChatSidebar(
+                isRegular: isRegularWidth,
+                availableWidth: rootGeo.size.width
+            )
             let drawerWidth = min(rootGeo.size.width * 0.80, 316)
             let drawerProgress: CGFloat = {
+                if usePersistentSidebar { return 0 }
                 if isDrawerOpen {
                     return min(1, max(0, 1 + drawerDragOffset / drawerWidth))
                 } else {
@@ -182,176 +193,223 @@ struct AgentChatView: View {
             }()
 
             ZStack(alignment: .leading) {
-                NavigationStack {
-                    VStack(spacing: 0) {
-                        if store.enabledProviders.isEmpty {
-                            missingProviderBanner
-                        }
+                HStack(spacing: 0) {
+                    if usePersistentSidebar && isSplitSidebarVisible {
+                        ChatSessionsDrawerView(
+                            onSelect: { conv in
+                                stopStreaming()
+                                store.selectConversation(id: conv.id)
+                            },
+                            onNewConversation: {
+                                stopStreaming()
+                                _ = store.createConversation()
+                            },
+                            onExportQuickNote: { conv, kind in
+                                exportConversationToQuickNote(conv, kind: kind)
+                            },
+                            onDeleteConversation: { conv in
+                                if conv.id == store.activeConversationID {
+                                    stopStreaming()
+                                    audioService.stopTTS()
+                                }
+                                store.deleteConversation(id: conv.id)
+                            },
+                            onClose: {
+                                withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                                    isSplitSidebarVisible = false
+                                }
+                            }
+                        )
+                        .frame(width: 276)
+                        .background(WeReadColors.pageBackground)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
 
-                        if isCompressingContext {
-                            HStack(spacing: 8) {
-                                ProgressView()
-                                    .controlSize(.mini)
-                                Text("正在调用模型压缩会话上下文…")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Spacer()
+                        Rectangle()
+                            .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07))
+                            .frame(width: 0.5)
+                    }
+
+                    NavigationStack {
+                        VStack(spacing: 0) {
+                            if store.enabledProviders.isEmpty {
+                                missingProviderBanner
+                                    .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.chatContentMaxWidth)
                             }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(Color("AccentColor").opacity(0.10))
-                        } else if isSearchingWeb {
-                            HStack(spacing: 8) {
-                                ProgressView()
-                                    .controlSize(.mini)
-                                Text(webSearchStatusText ?? "正在通过 DeepSeek 联网检索实时资料…")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                Spacer()
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(Color.blue.opacity(0.10))
-                        } else if let conv = currentConversation,
-                                  let summary = conv.compressedContext,
-                                  !summary.isEmpty {
-                            Button {
-                                showCompressedContextSheet = true
-                            } label: {
-                                HStack(spacing: 6) {
-                                    Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+
+                            if isCompressingContext {
+                                HStack(spacing: 8) {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                    Text("正在调用模型压缩会话上下文…")
                                         .font(.caption)
-                                        .foregroundStyle(Color("AccentColor"))
-                                    Text("已自动压缩前 \(conv.compressedThroughMessageCount) 条历史上下文（第 \(max(1, conv.compressionCount)) 次）")
-                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.chatContentMaxWidth)
+                                .background(Color("AccentColor").opacity(0.10))
+                            } else if isSearchingWeb {
+                                HStack(spacing: 8) {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                    Text(webSearchStatusText ?? "正在通过 DeepSeek 联网检索实时资料…")
+                                        .font(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
                                     Spacer()
-                                    Text("查看记忆")
-                                        .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(Color("AccentColor"))
                                 }
                                 .padding(.horizontal, 14)
-                                .padding(.vertical, 7)
-                                .background(Color(.secondarySystemGroupedBackground))
-                            }
-                            .buttonStyle(.plain)
-                            Divider()
-                        }
-
-                        // Message stream
-                        ScrollViewReader { proxy in
-                            ZStack(alignment: .bottomTrailing) {
-                                ScrollView {
-                                    if currentMessages.isEmpty {
-                                        emptyChatHero
-                                    } else {
-                                        LazyVStack(spacing: 12) {
-                                            ForEach(currentMessages) { msg in
-                                                messageRow(msg)
-                                                    .id(msg.id)
-                                            }
-
-                                            Color.clear
-                                                .frame(height: 1)
-                                                .id(bottomAnchorID)
-                                        }
-                                        .padding(.horizontal, 12)
-                                        .padding(.top, 10)
-                                        .padding(.bottom, 16)
+                                .padding(.vertical, 8)
+                                .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.chatContentMaxWidth)
+                                .background(Color.blue.opacity(0.10))
+                            } else if let conv = currentConversation,
+                                      let summary = conv.compressedContext,
+                                      !summary.isEmpty {
+                                Button {
+                                    showCompressedContextSheet = true
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                                            .font(.caption)
+                                            .foregroundStyle(Color("AccentColor"))
+                                        Text("已自动压缩前 \(conv.compressedThroughMessageCount) 条历史上下文（第 \(max(1, conv.compressionCount)) 次）")
+                                            .font(.caption2.weight(.medium))
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Text("查看记忆")
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(Color("AccentColor"))
                                     }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 7)
+                                    .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.chatContentMaxWidth)
+                                    .background(Color(.secondarySystemGroupedBackground))
                                 }
-                                .scrollDismissesKeyboard(.interactively)
-                                .modifier(
-                                    ChatScrollTrackingModifier(
-                                        isAutoScrollEnabled: $isAutoScrollEnabled,
-                                        isNearBottom: $isNearBottom,
-                                        isUserScrollActive: $isUserScrollActive
+                                .buttonStyle(.plain)
+                                Divider()
+                            }
+
+                            // Message stream
+                            ScrollViewReader { proxy in
+                                ZStack(alignment: .bottomTrailing) {
+                                    ScrollView {
+                                        if currentMessages.isEmpty {
+                                            emptyChatHero
+                                                .weReadReadableWidth(maxWidth: 640)
+                                        } else {
+                                            LazyVStack(spacing: 12) {
+                                                ForEach(currentMessages) { msg in
+                                                    messageRow(msg)
+                                                        .id(msg.id)
+                                                }
+
+                                                Color.clear
+                                                    .frame(height: 1)
+                                                    .id(bottomAnchorID)
+                                            }
+                                            .padding(.horizontal, isRegularWidth ? 20 : 12)
+                                            .padding(.top, 10)
+                                            .padding(.bottom, 16)
+                                            .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.chatContentMaxWidth)
+                                        }
+                                    }
+                                    .scrollDismissesKeyboard(.interactively)
+                                    .modifier(
+                                        ChatScrollTrackingModifier(
+                                            isAutoScrollEnabled: $isAutoScrollEnabled,
+                                            isNearBottom: $isNearBottom,
+                                            isUserScrollActive: $isUserScrollActive
+                                        )
                                     )
-                                )
-                                .simultaneousGesture(
-                                    DragGesture(minimumDistance: 12)
-                                        .onChanged { value in
-                                            // Finger dragging down scrolls content up toward older messages
-                                            if value.translation.height > 10 && abs(value.translation.height) > abs(value.translation.width) {
-                                                isAutoScrollEnabled = false
-                                                if #unavailable(iOS 18.0) {
-                                                    isNearBottom = false
+                                    .simultaneousGesture(
+                                        DragGesture(minimumDistance: 12)
+                                            .onChanged { value in
+                                                // Finger dragging down scrolls content up toward older messages
+                                                if value.translation.height > 10 && abs(value.translation.height) > abs(value.translation.width) {
+                                                    isAutoScrollEnabled = false
+                                                    if #unavailable(iOS 18.0) {
+                                                        isNearBottom = false
+                                                    }
                                                 }
                                             }
-                                        }
-                                )
-                                .onChange(of: currentConversation?.id) { _, _ in
-                                    isAutoScrollEnabled = true
-                                    isNearBottom = true
-                                    scrollToBottom(proxy: proxy, animated: false)
-                                }
-                                .onChange(of: currentMessages.count) { _, _ in
-                                    if isAutoScrollEnabled {
-                                        scrollToBottom(proxy: proxy, animated: true)
-                                    }
-                                }
-                                .onChange(of: currentMessages.last?.content) { _, _ in
-                                    followStreamIfPinned(proxy: proxy)
-                                }
-                                .onChange(of: currentMessages.last?.reasoningContent) { _, _ in
-                                    followStreamIfPinned(proxy: proxy)
-                                }
-
-                                if !isNearBottom && !currentMessages.isEmpty {
-                                    Button {
+                                    )
+                                    .onChange(of: currentConversation?.id) { _, _ in
                                         isAutoScrollEnabled = true
                                         isNearBottom = true
-                                        scrollToBottom(proxy: proxy, animated: true)
-                                    } label: {
-                                        HStack(spacing: 5) {
-                                            Image(systemName: "arrow.down")
-                                                .font(.system(size: 12, weight: .bold))
-                                            if isStreaming {
-                                                Text("回到底部")
-                                                    .font(.system(size: 11.5, weight: .semibold))
-                                            }
-                                        }
-                                        .foregroundStyle(.primary)
-                                        .padding(.horizontal, isStreaming ? 11 : 10)
-                                        .padding(.vertical, 8)
-                                        .background(.ultraThinMaterial, in: Capsule())
-                                        .overlay(
-                                            Capsule()
-                                                .stroke(Color.primary.opacity(0.12), lineWidth: 0.75)
-                                        )
-                                        .shadow(color: .black.opacity(0.10), radius: 6, y: 2)
+                                        scrollToBottom(proxy: proxy, animated: false)
                                     }
-                                    .buttonStyle(.plain)
-                                    .padding(.trailing, 14)
-                                    .padding(.bottom, 12)
-                                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
-                                }
-                            }
-                        }
+                                    .onChange(of: currentMessages.count) { _, _ in
+                                        if isAutoScrollEnabled {
+                                            scrollToBottom(proxy: proxy, animated: true)
+                                        }
+                                    }
+                                    .onChange(of: currentMessages.last?.content) { _, _ in
+                                        followStreamIfPinned(proxy: proxy)
+                                    }
+                                    .onChange(of: currentMessages.last?.reasoningContent) { _, _ in
+                                        followStreamIfPinned(proxy: proxy)
+                                    }
 
-                        // Floating elevated composer bar
-                        composerBar
-                    }
-                    .background(WeReadColors.pageBackground)
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarLeading) {
-                            Button {
-                                isInputFocused = false
-                                withAnimation(.spring(response: 0.30, dampingFraction: 0.88)) {
-                                    isDrawerOpen.toggle()
-                                }
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "sidebar.left")
-                                    Text("会话")
-                                        .font(.subheadline)
+                                    if !isNearBottom && !currentMessages.isEmpty {
+                                        Button {
+                                            isAutoScrollEnabled = true
+                                            isNearBottom = true
+                                            scrollToBottom(proxy: proxy, animated: true)
+                                        } label: {
+                                            HStack(spacing: 5) {
+                                                Image(systemName: "arrow.down")
+                                                    .font(.system(size: 12, weight: .bold))
+                                                if isStreaming {
+                                                    Text("回到底部")
+                                                        .font(.system(size: 11.5, weight: .semibold))
+                                                }
+                                            }
+                                            .foregroundStyle(.primary)
+                                            .padding(.horizontal, isStreaming ? 11 : 10)
+                                            .padding(.vertical, 8)
+                                            .background(.ultraThinMaterial, in: Capsule())
+                                            .overlay(
+                                                Capsule()
+                                                    .stroke(Color.primary.opacity(0.12), lineWidth: 0.75)
+                                            )
+                                            .shadow(color: .black.opacity(0.10), radius: 6, y: 2)
+                                        }
+                                        .buttonStyle(.plain)
+                                        .padding(.trailing, isRegularWidth ? 24 : 14)
+                                        .padding(.bottom, 12)
+                                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                                    }
                                 }
                             }
-                            .accessibilityLabel("打开会话列表")
+
+                            // Floating elevated composer bar
+                            composerBar
+                                .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.chatContentMaxWidth)
                         }
+                        .background(WeReadColors.pageBackground)
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button {
+                                    isInputFocused = false
+                                    withAnimation(.spring(response: 0.30, dampingFraction: 0.88)) {
+                                        if usePersistentSidebar {
+                                            isSplitSidebarVisible.toggle()
+                                        } else {
+                                            isDrawerOpen.toggle()
+                                        }
+                                    }
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "sidebar.left")
+                                        Text("会话")
+                                            .font(.subheadline)
+                                    }
+                                }
+                                .accessibilityLabel(usePersistentSidebar ? (isSplitSidebarVisible ? "收起会话分栏" : "展开会话分栏") : "打开会话列表")
+                            }
 
                         ToolbarItem(placement: .principal) {
                             modelSwitcherHeader
@@ -505,11 +563,13 @@ struct AgentChatView: View {
                         audioService.stopTTS()
                         audioService.cancelASRRecording()
                     }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 .simultaneousGesture(
                     DragGesture(minimumDistance: 18, coordinateSpace: .local)
                         .onChanged { value in
-                            guard !isDrawerOpen else { return }
+                            guard !usePersistentSidebar, !isDrawerOpen else { return }
                             let dx = value.translation.width
                             let dy = value.translation.height
                             if dx > 12 && abs(dx) > abs(dy) * 1.5 {
@@ -520,7 +580,7 @@ struct AgentChatView: View {
                             }
                         }
                         .onEnded { value in
-                            guard !isDrawerOpen, drawerDragOffset > 0 else { return }
+                            guard !usePersistentSidebar, !isDrawerOpen, drawerDragOffset > 0 else { return }
                             let shouldOpen = value.translation.width > drawerWidth * 0.28
                                 || value.predictedEndTranslation.width > drawerWidth * 0.45
                             withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
@@ -531,7 +591,7 @@ struct AgentChatView: View {
                 )
 
                 // Dimmed backdrop bounded to the chat area (does not bleed under bottom floating tab bar)
-                if drawerProgress > 0.001 {
+                if !usePersistentSidebar && drawerProgress > 0.001 {
                     Color.black
                         .opacity(0.32 * drawerProgress)
                         .ignoresSafeArea(edges: .top)
@@ -546,7 +606,7 @@ struct AgentChatView: View {
                 }
 
                 // Left-side slide-over sessions drawer cleanly bounded above bottom Tab Bar
-                if drawerProgress > 0.001 || isDrawerOpen {
+                if !usePersistentSidebar && (drawerProgress > 0.001 || isDrawerOpen) {
                     ChatSessionsDrawerView(
                         onSelect: { conv in
                             stopStreaming()

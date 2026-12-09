@@ -17,17 +17,30 @@ private struct ArticleReaderSession: Identifiable {
     let feed: LibraryFeed?
 }
 
+private struct PendingArticleDeletion: Identifiable {
+    let id = UUID()
+    let article: RemoteLibraryArticle
+    let feed: LibraryFeed
+    let localBook: Book?
+}
+
 struct OnlineLibraryView: View {
     @Binding var toastMessage: String?
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var isRegularWidth: Bool {
+        horizontalSizeClass == .regular
+    }
 
     @Query(sort: \LibraryFeed.createdAt, order: .forward) private var feeds: [LibraryFeed]
     @Query(sort: \Book.addedAt, order: .reverse) private var allBooks: [Book]
 
     private let favoritesStore = LibraryFavoritesStore.shared
+    private let deletedStore = LibraryDeletedArticlesStore.shared
 
     @State private var selectedFeedID: UUID?
     @State private var searchText = ""
@@ -42,6 +55,7 @@ struct OnlineLibraryView: View {
 
     @State private var showManageFeeds = false
     @State private var activeReaderSession: ArticleReaderSession?
+    @State private var pendingDeletion: PendingArticleDeletion?
     @State private var hasPerformedInitialLoad = false
 
     private var activeFeed: LibraryFeed? {
@@ -55,8 +69,19 @@ struct OnlineLibraryView: View {
         activeFeed?.cachedCatalog
     }
 
-    private var catalogItems: [RemoteLibraryArticle] {
+    private var rawCatalogItems: [RemoteLibraryArticle] {
         activeCatalog?.items ?? []
+    }
+
+    private var catalogItems: [RemoteLibraryArticle] {
+        guard let feed = activeFeed else { return [] }
+        return rawCatalogItems.filter { article in
+            !deletedStore.isDeleted(articleID: article.id, feedURL: feed.feedURL)
+        }
+    }
+
+    private var deletedCountInActiveFeed: Int {
+        max(rawCatalogItems.count - catalogItems.count, 0)
     }
 
     private var favoritedCountInActiveFeed: Int {
@@ -199,6 +224,30 @@ struct OnlineLibraryView: View {
                     sourceFeed: session.feed
                 )
             }
+            .confirmationDialog(
+                "从文库删除《\(pendingDeletion?.article.title ?? "")》？",
+                isPresented: Binding(
+                    get: { pendingDeletion != nil },
+                    set: { if !$0 { pendingDeletion = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button("删除文章", role: .destructive) {
+                    if let target = pendingDeletion {
+                        deleteArticleFromLibrary(target)
+                    }
+                    pendingDeletion = nil
+                }
+                Button("取消", role: .cancel) {
+                    pendingDeletion = nil
+                }
+            } message: {
+                if pendingDeletion?.localBook != nil {
+                    Text("将从文库列表移除该文章，并同时清理本地离线缓存与收藏记录。之后可在右上角「管理订阅源」中恢复误删文章。")
+                } else {
+                    Text("将从文库列表移除该文章（刷新订阅源后不会再次出现）。之后可在右上角「管理订阅源」中恢复误删文章。")
+                }
+            }
             .task {
                 guard !hasPerformedInitialLoad else { return }
                 hasPerformedInitialLoad = true
@@ -255,6 +304,18 @@ struct OnlineLibraryView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 64)
+                    } else if deletedCountInActiveFeed > 0 {
+                        ContentUnavailableView {
+                            Label("当前文库文章已全部删除", systemImage: "trash")
+                        } description: {
+                            Text("已隐藏 \(deletedCountInActiveFeed) 篇文章，如需找回可在订阅源管理中恢复。")
+                        } actions: {
+                            Button("管理已删除文章") {
+                                showManageFeeds = true
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .padding(.top, 36)
                     } else {
                         ContentUnavailableView(
                             "暂无文章目录",
@@ -283,16 +344,28 @@ struct OnlineLibraryView: View {
                     ForEach(displayedMonthGroups) { group in
                         monthSectionHeader(group)
                         if !collapsedMonths.contains(group.id) {
-                            ForEach(group.articles) { article in
-                                articleCard(article, feed: feed)
+                            if isRegularWidth {
+                                LazyVGrid(
+                                    columns: WeReadAdaptiveLayout.cardGridColumns(minWidth: 340, spacing: 12),
+                                    spacing: 12
+                                ) {
+                                    ForEach(group.articles) { article in
+                                        articleCard(article, feed: feed)
+                                    }
+                                }
+                            } else {
+                                ForEach(group.articles) { article in
+                                    articleCard(article, feed: feed)
+                                }
                             }
                         }
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, WeReadAdaptiveLayout.horizontalPadding(isRegular: isRegularWidth))
             .padding(.top, 8)
             .padding(.bottom, 28)
+            .weReadReadableWidth(maxWidth: 1120)
         }
         .refreshable {
             if let feed = activeFeed {
@@ -755,7 +828,29 @@ struct OnlineLibraryView: View {
                     Label("查看 X 原帖", systemImage: "link")
                 }
             }
+
+            Divider()
+
+            Button(role: .destructive) {
+                pendingDeletion = PendingArticleDeletion(
+                    article: article,
+                    feed: feed,
+                    localBook: state.localBook
+                )
+            } label: {
+                Label("从文库删除文章", systemImage: "trash.fill")
+            }
         }
+    }
+
+    private func deleteArticleFromLibrary(_ target: PendingArticleDeletion) {
+        if let book = target.localBook {
+            BookImportService.deleteBook(book, modelContext: modelContext)
+        }
+        favoritesStore.remove(articleID: target.article.id, feedURL: target.feed.feedURL)
+        deletedStore.markDeleted(article: target.article, feed: target.feed)
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        showToast("已删除《\(target.article.title)》，可在订阅源管理中恢复")
     }
 
     // MARK: - Actions
@@ -877,6 +972,11 @@ struct LibraryFavoritesManagementView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+    private var isRegularWidth: Bool {
+        horizontalSizeClass == .regular
+    }
 
     @Query(sort: \LibraryFeed.createdAt, order: .forward) private var feeds: [LibraryFeed]
     @Query(sort: \Book.addedAt, order: .reverse) private var allBooks: [Book]
@@ -957,6 +1057,7 @@ struct LibraryFavoritesManagementView: View {
                     }
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
+                    .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
 
                     if isManaging {
                         Divider()
