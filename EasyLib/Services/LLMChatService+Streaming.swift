@@ -285,15 +285,108 @@ extension LLMChatService {
                 return LLMStreamDelta(isDone: true)
             }
             return LLMStreamDelta()
+
+        case .googleGemini:
+            return parseGeminiResponseChunk(obj)
         }
     }
 
-    /// Parses a non-streaming JSON response across all 3 protocols (content, reasoning, usage, & tool calls).
+    private static func parseGeminiResponseChunk(_ obj: [String: Any]) -> LLMStreamDelta {
+        var deltaOut = LLMStreamDelta()
+        if let errObj = obj["error"] as? [String: Any],
+           let msg = errObj["message"] as? String, !msg.isEmpty {
+            deltaOut.streamError = msg
+            deltaOut.isDone = true
+            return deltaOut
+        }
+        if let usage = obj["usageMetadata"] as? [String: Any] {
+            if let prompt = usage["promptTokenCount"] as? Int {
+                deltaOut.promptTokens = prompt
+            }
+            let candTokens = usage["candidatesTokenCount"] as? Int ?? 0
+            let thoughtTokens = usage["thoughtsTokenCount"] as? Int ?? 0
+            if candTokens + thoughtTokens > 0 {
+                deltaOut.completionTokens = candTokens + thoughtTokens
+            }
+            if let total = usage["totalTokenCount"] as? Int {
+                deltaOut.totalTokens = total
+            }
+        }
+        if let candidates = obj["candidates"] as? [[String: Any]],
+           let first = candidates.first,
+           let content = first["content"] as? [String: Any],
+           let parts = content["parts"] as? [[String: Any]] {
+            for (idx, part) in parts.enumerated() {
+                if let text = part["text"] as? String, !text.isEmpty {
+                    if (part["thought"] as? Bool) == true {
+                        deltaOut.reasoningDelta += text
+                    } else {
+                        deltaOut.contentDelta += text
+                    }
+                }
+                if let fnCall = part["functionCall"] as? [String: Any],
+                   let name = fnCall["name"] as? String, !name.isEmpty {
+                    let callID = (fnCall["id"] as? String) ?? "gemini_call_\(idx)_\(UUID().uuidString.prefix(6))"
+                    let argsObj = fnCall["args"] ?? [:]
+                    let argsStr: String
+                    if let d = try? JSONSerialization.data(withJSONObject: argsObj, options: [.withoutEscapingSlashes]),
+                       let s = String(data: d, encoding: .utf8) {
+                        argsStr = s
+                    } else {
+                        argsStr = "{}"
+                    }
+                    deltaOut.toolCallDeltas.append(
+                        LLMToolCallDelta(index: idx, id: callID, name: name, argumentsDelta: argsStr)
+                    )
+                }
+            }
+        }
+        return deltaOut
+    }
+
+    /// Parses a non-streaming JSON response across all 4 protocols (content, reasoning, usage, & tool calls).
     static func parseNonStreamingResponse(
         _ data: Data,
         protocol apiProtocol: LLMAPIProtocol
     ) -> (content: String, reasoning: String, usage: ChatTokenUsage?, toolCalls: [LLMCompletedToolCall]) {
-        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        guard let rawJSON = try? JSONSerialization.jsonObject(with: data) else {
+            return ("", "", nil, [])
+        }
+        if apiProtocol == .googleGemini {
+            let chunks: [[String: Any]]
+            if let single = rawJSON as? [String: Any] {
+                chunks = [single]
+            } else if let array = rawJSON as? [[String: Any]] {
+                chunks = array
+            } else {
+                return ("", "", nil, [])
+            }
+            var contentText = ""
+            var reasoningText = ""
+            var latestUsage: ChatTokenUsage?
+            var calls: [LLMCompletedToolCall] = []
+            for chunk in chunks {
+                let parsed = parseGeminiResponseChunk(chunk)
+                contentText += parsed.contentDelta
+                reasoningText += parsed.reasoningDelta
+                if let p = parsed.promptTokens ?? parsed.completionTokens ?? parsed.totalTokens, p > 0 {
+                    latestUsage = ChatTokenUsage(
+                        promptTokens: parsed.promptTokens ?? 0,
+                        completionTokens: parsed.completionTokens ?? 0,
+                        totalTokens: parsed.totalTokens,
+                        isEstimated: false
+                    )
+                }
+                for (i, tc) in parsed.toolCallDeltas.enumerated() {
+                    if let name = tc.name, !name.isEmpty {
+                        let cid = (tc.id?.isEmpty == false) ? tc.id! : "gemini_call_\(calls.count + i)"
+                        calls.append(LLMCompletedToolCall(id: cid, name: name, argumentsJSON: tc.argumentsDelta.isEmpty ? "{}" : tc.argumentsDelta))
+                    }
+                }
+            }
+            return (contentText, reasoningText, latestUsage, calls)
+        }
+        guard let obj = rawJSON as? [String: Any] else {
             return ("", "", nil, [])
         }
 
@@ -387,6 +480,9 @@ extension LLMChatService {
                 }
             }
             return (texts.joined(), thinkings.joined(separator: "\n"), usage, calls)
+
+        case .googleGemini:
+            return ("", "", nil, [])
         }
     }
 
@@ -778,6 +874,14 @@ extension LLMChatService {
                     collectedSources.append(src)
                 }
                 for tcDelta in delta.toolCallDeltas {
+                    if provider.apiProtocol == .googleGemini {
+                        let nextIdx = (toolCallBuilders.keys.max() ?? -1) + 1
+                        let resolvedID = (tcDelta.id?.isEmpty == false)
+                            ? tcDelta.id!
+                            : "gemini_call_\(nextIdx)_\(UUID().uuidString.prefix(6))"
+                        toolCallBuilders[nextIdx] = (id: resolvedID, name: tcDelta.name ?? "", args: tcDelta.argumentsDelta)
+                        continue
+                    }
                     var entry = toolCallBuilders[tcDelta.index] ?? (id: "", name: "", args: "")
                     if let id = tcDelta.id, !id.isEmpty { entry.id = id }
                     if let name = tcDelta.name, !name.isEmpty { entry.name = name }

@@ -5,6 +5,15 @@ import UIKit
 
 // MARK: - Persistent Chat & LLM Configuration Store
 
+struct ActiveLLMSelection: Equatable {
+    let provider: LLMProviderConfig
+    let model: LLMModelConfig
+
+    var requestConfig: LLMProviderConfig {
+        provider.resolvedRequestConfig(for: model.id)
+    }
+}
+
 @Observable
 final class ChatStore {
     static let shared = ChatStore()
@@ -49,7 +58,12 @@ final class ChatStore {
         didSet { rememberSelectedProvider() }
     }
 
+    var selectedModelID: String? {
+        didSet { rememberSelectedModel() }
+    }
+
     private static let selectedProviderDefaultsKey = "AgentChat.selectedProviderID"
+    private static let selectedModelDefaultsKey = "AgentChat.selectedModelID"
     private static let lastActiveConversationDefaultsKey = "AgentChat.lastActiveConversationID"
     private static let lastChatTabUsedAtDefaultsKey = "AgentChat.lastChatTabUsedAt"
     private static let reasoningRetentionPolicyDefaultsKey = "AgentChat.reasoningRetentionPolicy"
@@ -112,11 +126,32 @@ final class ChatStore {
         providers.filter(\.isEnabled)
     }
 
-    var activeProvider: LLMProviderConfig? {
-        if let selectedProviderID, let found = enabledProviders.first(where: { $0.id == selectedProviderID }) {
-            return found
+    /// Only enabled providers with at least 1 selected model appear in chat pickers.
+    var selectableProviders: [LLMProviderConfig] {
+        providers.filter { $0.isEnabled && $0.hasSelectedModels }
+    }
+
+    var activeSelection: ActiveLLMSelection? {
+        guard !selectableProviders.isEmpty else { return nil }
+        if let selectedProviderID,
+           let provider = selectableProviders.first(where: { $0.id == selectedProviderID }) {
+            if let selectedModelID,
+               let model = provider.selectedModels.first(where: { $0.id == selectedModelID }) {
+                return ActiveLLMSelection(provider: provider, model: model)
+            }
+            if let firstModel = provider.selectedModels.first {
+                return ActiveLLMSelection(provider: provider, model: firstModel)
+            }
         }
-        return enabledProviders.first ?? providers.first
+        guard let fallbackProvider = selectableProviders.first,
+              let fallbackModel = fallbackProvider.selectedModels.first else {
+            return nil
+        }
+        return ActiveLLMSelection(provider: fallbackProvider, model: fallbackModel)
+    }
+
+    var activeProvider: LLMProviderConfig? {
+        activeSelection?.requestConfig
     }
 
     /// Read-only access to the active conversation without mutating observable state inside the getter.
@@ -244,36 +279,32 @@ final class ChatStore {
     @discardableResult
     func addProvider(_ config: LLMProviderConfig = LLMProviderConfig()) -> LLMProviderConfig {
         providers.append(config)
-        if selectedProviderID == nil && config.isEnabled {
-            selectedProviderID = config.id
-        }
+        reconcileActiveSelection()
         saveProviders()
         rememberSelectedProvider()
+        rememberSelectedModel()
         return config
     }
 
     func updateProvider(_ config: LLMProviderConfig) {
         guard let idx = providers.firstIndex(where: { $0.id == config.id }) else { return }
         providers[idx] = config
-        if selectedProviderID == config.id && !config.isEnabled {
-            selectedProviderID = enabledProviders.first?.id
-        } else if selectedProviderID == nil && config.isEnabled {
-            selectedProviderID = config.id
-        }
+        reconcileActiveSelection()
         saveProviders()
         rememberSelectedProvider()
+        rememberSelectedModel()
     }
 
     func deleteProvider(id: UUID) {
         providers.removeAll { $0.id == id }
         keychain.delete(account: Self.providerKeychainAccount(for: id))
-        if selectedProviderID == id {
-            selectedProviderID = enabledProviders.first?.id
-        }
+        reconcileActiveSelection()
         saveProviders()
         rememberSelectedProvider()
+        rememberSelectedModel()
         if var draft = draftConversation, draft.providerID == id {
             draft.providerID = selectedProviderID
+            draft.modelID = selectedModelID
             draftConversation = draft
         }
         if let convID = activeConversationID,
@@ -282,29 +313,61 @@ final class ChatStore {
            current.providerID == id {
             mutateConversation(id: convID, persist: true) { conv in
                 conv.providerID = selectedProviderID
+                conv.modelID = selectedModelID
             }
         }
     }
 
-    /// 切换当前使用的模型，并把该选择写入当前会话，使每个会话记住自己的模型。
-    func selectProvider(id: UUID) {
-        guard enabledProviders.contains(where: { $0.id == id }) else { return }
-        guard selectedProviderID != id else { return }
+    private func reconcileActiveSelection() {
+        if let sel = activeSelection {
+            if selectedProviderID != sel.provider.id {
+                selectedProviderID = sel.provider.id
+            }
+            if selectedModelID != sel.model.id {
+                selectedModelID = sel.model.id
+            }
+        } else {
+            if selectedProviderID != nil {
+                selectedProviderID = nil
+            }
+            if selectedModelID != nil {
+                selectedModelID = nil
+            }
+        }
+    }
 
-        selectedProviderID = id
+    /// 切换当前使用的供应商与模型，并把该选择写入当前会话，使每个会话记住自己的模型。
+    func selectModel(providerID: UUID, modelID: String) {
+        guard let provider = selectableProviders.first(where: { $0.id == providerID }),
+              provider.selectedModels.contains(where: { $0.id == modelID }) else {
+            return
+        }
+        guard selectedProviderID != providerID || selectedModelID != modelID else { return }
+
+        selectedProviderID = providerID
+        selectedModelID = modelID
 
         if var draft = draftConversation, activeConversationID == draft.id {
-            draft.providerID = id
+            draft.providerID = providerID
+            draft.modelID = modelID
             draftConversation = draft
             return
         }
 
         guard let convID = activeConversationID,
               let current = conversation(id: convID),
-              current.providerID != id else { return }
+              current.providerID != providerID || current.modelID != modelID else { return }
         mutateConversation(id: convID, persist: true) { conv in
-            conv.providerID = id
+            conv.providerID = providerID
+            conv.modelID = modelID
         }
+    }
+
+    /// 切换当前使用的供应商（默认选中其首个已勾选模型），并把该选择写入当前会话。
+    func selectProvider(id: UUID) {
+        guard let provider = selectableProviders.first(where: { $0.id == id }),
+              let firstModel = provider.selectedModels.first else { return }
+        selectModel(providerID: id, modelID: firstModel.id)
     }
 
     private func rememberSelectedProvider() {
@@ -313,6 +376,15 @@ final class ChatStore {
             userDefaults.set(id.uuidString, forKey: Self.selectedProviderDefaultsKey)
         } else {
             userDefaults.removeObject(forKey: Self.selectedProviderDefaultsKey)
+        }
+    }
+
+    private func rememberSelectedModel() {
+        guard let userDefaults else { return }
+        if let modelID = selectedModelID, !modelID.isEmpty {
+            userDefaults.set(modelID, forKey: Self.selectedModelDefaultsKey)
+        } else {
+            userDefaults.removeObject(forKey: Self.selectedModelDefaultsKey)
         }
     }
 
@@ -370,6 +442,13 @@ final class ChatStore {
             let key = provider.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
             if !key.isEmpty { return key }
         }
+        if let deepSeekProvider = providers.first(where: {
+            $0.isEnabled
+                && $0.isDeepSeekOfficialEndpoint
+                && !$0.apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }) {
+            return deepSeekProvider.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         return nil
     }
 
@@ -390,18 +469,25 @@ final class ChatStore {
     @discardableResult
     func startNewConversation(
         providerID: UUID? = nil,
+        modelID: String? = nil,
         createdAt: Date = Date()
     ) -> ChatConversation {
         if var existingDraft = draftConversation, activeConversationID == existingDraft.id {
             if let providerID {
                 existingDraft.providerID = providerID
+                if let modelID {
+                    existingDraft.modelID = modelID
+                }
                 draftConversation = existingDraft
             }
             return existingDraft
         }
+        let resolvedProviderID = providerID ?? selectedProviderID ?? activeSelection?.provider.id
+        let resolvedModelID = modelID ?? selectedModelID ?? activeSelection?.model.id
         let draft = ChatConversation(
             title: "新对话",
-            providerID: providerID ?? selectedProviderID ?? activeProvider?.id,
+            providerID: resolvedProviderID,
+            modelID: resolvedModelID,
             createdAt: createdAt,
             updatedAt: createdAt
         )
@@ -414,15 +500,19 @@ final class ChatStore {
     func createConversation(
         title: String = "新对话",
         providerID: UUID? = nil,
+        modelID: String? = nil,
         createdAt: Date = Date()
     ) -> ChatConversation {
         if title.trimmingCharacters(in: .whitespacesAndNewlines) == "新对话" {
-            return startNewConversation(providerID: providerID, createdAt: createdAt)
+            return startNewConversation(providerID: providerID, modelID: modelID, createdAt: createdAt)
         }
         draftConversation = nil
+        let resolvedProviderID = providerID ?? selectedProviderID ?? activeSelection?.provider.id
+        let resolvedModelID = modelID ?? selectedModelID ?? activeSelection?.model.id
         let conv = ChatConversation(
             title: title,
-            providerID: providerID ?? selectedProviderID ?? activeProvider?.id,
+            providerID: resolvedProviderID,
+            modelID: resolvedModelID,
             createdAt: createdAt,
             updatedAt: createdAt
         )
@@ -448,8 +538,15 @@ final class ChatStore {
         draftConversation = nil
         preloadConversationIfNeeded(id: id)
         activeConversationID = entry.id
-        if let pid = entry.providerID, enabledProviders.contains(where: { $0.id == pid }) {
+        if let pid = entry.providerID,
+           let provider = selectableProviders.first(where: { $0.id == pid }) {
             selectedProviderID = pid
+            if let mid = entry.modelID,
+               provider.selectedModels.contains(where: { $0.id == mid }) {
+                selectedModelID = mid
+            } else {
+                selectedModelID = provider.selectedModels.first?.id
+            }
         }
     }
 
@@ -567,6 +664,7 @@ final class ChatStore {
         let forked = ChatConversation(
             title: baseTitle,
             providerID: source.providerID,
+            modelID: source.modelID,
             isPinned: false,
             messages: clonedMessages,
             createdAt: now,
@@ -786,7 +884,8 @@ final class ChatStore {
             var conv = ChatConversation(
                 id: draft.id,
                 title: draft.title,
-                providerID: draft.providerID ?? selectedProviderID ?? activeProvider?.id,
+                providerID: draft.providerID ?? selectedProviderID ?? activeSelection?.provider.id,
+                modelID: draft.modelID ?? selectedModelID ?? activeSelection?.model.id,
                 isPinned: draft.isPinned,
                 messages: draft.messages,
                 createdAt: effectiveCreatedAt,
@@ -1398,14 +1497,20 @@ final class ChatStore {
             saveProviders()
         }
 
-        // 恢复上次使用的模型；若已被删除或禁用则回退到第一个启用项
+        // 恢复上次使用的供应商与模型；若已被删除、禁用或取消勾选则回退到首个可选模型
         if let userDefaults,
            let raw = userDefaults.string(forKey: Self.selectedProviderDefaultsKey),
            let savedID = UUID(uuidString: raw),
-           enabledProviders.contains(where: { $0.id == savedID }) {
+           let matchedProvider = selectableProviders.first(where: { $0.id == savedID }) {
             selectedProviderID = savedID
+            if let savedModelID = userDefaults.string(forKey: Self.selectedModelDefaultsKey),
+               matchedProvider.selectedModels.contains(where: { $0.id == savedModelID }) {
+                selectedModelID = savedModelID
+            } else {
+                selectedModelID = matchedProvider.selectedModels.first?.id
+            }
         } else {
-            selectedProviderID = enabledProviders.first?.id
+            reconcileActiveSelection()
         }
 
         // 仅加载轻量会话索引（首次升级自动从旧版 chat_conversations.json 迁移拆分与压缩）
@@ -1436,7 +1541,8 @@ final class ChatStore {
             } else if prunedBlankIDs.contains(savedID) {
                 let draft = ChatConversation(
                     title: "新对话",
-                    providerID: selectedProviderID ?? activeProvider?.id
+                    providerID: selectedProviderID ?? activeSelection?.provider.id,
+                    modelID: selectedModelID ?? activeSelection?.model.id
                 )
                 draftConversation = draft
                 activeConversationID = draft.id

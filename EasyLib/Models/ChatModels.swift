@@ -4,6 +4,7 @@ enum LLMAPIProtocol: String, Codable, CaseIterable, Identifiable {
     case openAIChatCompletions = "openai_chat_completions"
     case openAIResponses = "openai_responses"
     case anthropicMessages = "anthropic_messages"
+    case googleGemini = "google_gemini"
 
     var id: String { rawValue }
 
@@ -12,6 +13,16 @@ enum LLMAPIProtocol: String, Codable, CaseIterable, Identifiable {
         case .openAIChatCompletions: return "Chat Completions"
         case .openAIResponses: return "Responses"
         case .anthropicMessages: return "Anthropic"
+        case .googleGemini: return "Gemini"
+        }
+    }
+
+    var shortBadgeName: String {
+        switch self {
+        case .openAIChatCompletions: return "OpenAI"
+        case .openAIResponses: return "Responses"
+        case .anthropicMessages: return "Anthropic"
+        case .googleGemini: return "Gemini"
         }
     }
 
@@ -20,6 +31,7 @@ enum LLMAPIProtocol: String, Codable, CaseIterable, Identifiable {
         case .openAIChatCompletions: return "OpenAI Chat Completions"
         case .openAIResponses: return "OpenAI Responses"
         case .anthropicMessages: return "Anthropic Messages"
+        case .googleGemini: return "Google Gemini"
         }
     }
 
@@ -29,6 +41,8 @@ enum LLMAPIProtocol: String, Codable, CaseIterable, Identifiable {
             return "https://api.openai.com/v1"
         case .anthropicMessages:
             return "https://api.anthropic.com/v1"
+        case .googleGemini:
+            return "https://generativelanguage.googleapis.com/v1beta"
         }
     }
 
@@ -37,7 +51,273 @@ enum LLMAPIProtocol: String, Codable, CaseIterable, Identifiable {
         case .openAIChatCompletions: return "gpt-4o / deepseek-chat"
         case .openAIResponses: return "gpt-5 / o3"
         case .anthropicMessages: return "claude-sonnet-4-5"
+        case .googleGemini: return "gemini-3.5-flash"
         }
+    }
+}
+
+enum LLMProviderRegion: String, Codable, CaseIterable, Identifiable {
+    case china = "china"
+    case global = "global"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .china: return "中国大陆 (minimaxi.com)"
+        case .global: return "海外国际 (minimax.io)"
+        }
+    }
+
+    var shortName: String {
+        switch self {
+        case .china: return "中国大陆"
+        case .global: return "海外国际"
+        }
+    }
+}
+
+struct LLMProviderEndpoints: Codable, Equatable {
+    var openAI: String
+    var responses: String
+    var anthropic: String
+    var gemini: String
+    var models: String
+
+    init(
+        openAI: String = "",
+        responses: String = "",
+        anthropic: String = "",
+        gemini: String = "",
+        models: String = ""
+    ) {
+        self.openAI = openAI
+        self.responses = responses
+        self.anthropic = anthropic
+        self.gemini = gemini
+        self.models = models
+    }
+
+    func url(for proto: LLMAPIProtocol) -> String {
+        switch proto {
+        case .openAIChatCompletions: return openAI
+        case .openAIResponses: return responses
+        case .anthropicMessages: return anthropic
+        case .googleGemini: return gemini
+        }
+    }
+
+    mutating func setURL(_ value: String, for proto: LLMAPIProtocol) {
+        switch proto {
+        case .openAIChatCompletions: openAI = value
+        case .openAIResponses: responses = value
+        case .anthropicMessages: anthropic = value
+        case .googleGemini: gemini = value
+        }
+    }
+}
+
+enum LLMProviderPreset: String, Codable, CaseIterable, Identifiable {
+    case deepSeek = "deepseek"
+    case miniMax = "minimax"
+    case commandCode = "command_code"
+    case openCode = "opencode"
+    case custom = "custom"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .deepSeek: return "DeepSeek"
+        case .miniMax: return "MiniMax"
+        case .commandCode: return "Command Code"
+        case .openCode: return "OpenCode"
+        case .custom: return "自定义"
+        }
+    }
+
+    var defaultName: String {
+        switch self {
+        case .deepSeek: return "DeepSeek"
+        case .miniMax: return "MiniMax"
+        case .commandCode: return "Command Code"
+        case .openCode: return "OpenCode"
+        case .custom: return "自定义供应商"
+        }
+    }
+
+    var iconName: String {
+        switch self {
+        case .deepSeek: return "sparkles"
+        case .miniMax: return "waveform.path.ecg"
+        case .commandCode: return "terminal"
+        case .openCode: return "cpu"
+        case .custom: return "slider.horizontal.3"
+        }
+    }
+
+    var supportsRegionSwitch: Bool {
+        self == .miniMax
+    }
+
+    func defaultEndpoints(region: LLMProviderRegion = .china) -> LLMProviderEndpoints {
+        switch self {
+        case .deepSeek:
+            return LLMProviderEndpoints(
+                openAI: "https://api.deepseek.com/v1",
+                responses: "https://api.deepseek.com/v1",
+                anthropic: "https://api.deepseek.com/anthropic",
+                gemini: "",
+                models: "https://api.deepseek.com/v1/models"
+            )
+        case .miniMax:
+            let host = region == .china ? "api.minimaxi.com" : "api.minimax.io"
+            return LLMProviderEndpoints(
+                openAI: "https://\(host)/v1",
+                responses: "https://\(host)/v1",
+                anthropic: "https://\(host)/anthropic",
+                gemini: "",
+                models: "https://\(host)/v1/models"
+            )
+        case .commandCode:
+            return LLMProviderEndpoints(
+                openAI: "https://api.commandcode.ai/provider/v1",
+                responses: "https://api.commandcode.ai/provider/v1",
+                anthropic: "https://api.commandcode.ai/provider/v1",
+                gemini: "",
+                models: "https://api.commandcode.ai/provider/v1/models"
+            )
+        case .openCode:
+            return LLMProviderEndpoints(
+                openAI: "https://opencode.ai/inference/openai/v1",
+                responses: "https://opencode.ai/inference/openai/v1",
+                anthropic: "https://opencode.ai/inference/anthropic/v1",
+                gemini: "https://opencode.ai/inference/google/v1beta",
+                models: "https://opencode.ai/zen/v1/models"
+            )
+        case .custom:
+            return LLMProviderEndpoints(
+                openAI: "https://api.openai.com/v1",
+                responses: "",
+                anthropic: "",
+                gemini: "",
+                models: ""
+            )
+        }
+    }
+
+    var fallbackModels: [LLMModelConfig] {
+        guard self == .miniMax else { return [] }
+        let protos: [LLMAPIProtocol] = [.openAIChatCompletions, .openAIResponses, .anthropicMessages]
+        return [
+            LLMModelConfig(
+                id: "MiniMax-M4",
+                displayName: "MiniMax-M4",
+                contextLength: 1_000_000,
+                family: "minimax-m",
+                apiProtocol: .openAIChatCompletions,
+                supportedProtocols: protos,
+                isSelected: false,
+                isManual: false
+            ),
+            LLMModelConfig(
+                id: "MiniMax-M3.1-Flash",
+                displayName: "MiniMax-M3.1-Flash",
+                contextLength: 1_000_000,
+                family: "minimax-m",
+                apiProtocol: .openAIChatCompletions,
+                supportedProtocols: protos,
+                isSelected: false,
+                isManual: false
+            ),
+            LLMModelConfig(
+                id: "MiniMax-M3",
+                displayName: "MiniMax-M3",
+                contextLength: 1_000_000,
+                family: "minimax-m",
+                apiProtocol: .openAIChatCompletions,
+                supportedProtocols: protos,
+                isSelected: false,
+                isManual: false
+            )
+        ]
+    }
+
+    static func infer(from baseURL: String) -> (preset: LLMProviderPreset, region: LLMProviderRegion) {
+        let host = URL(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased() ?? ""
+        if host == "api.deepseek.com" || host.hasSuffix(".deepseek.com") {
+            return (.deepSeek, .china)
+        }
+        if host == "api.minimaxi.com" || host.hasSuffix(".minimaxi.com") {
+            return (.miniMax, .china)
+        }
+        if host == "api.minimax.io" || host.hasSuffix(".minimax.io") {
+            return (.miniMax, .global)
+        }
+        if host == "api.commandcode.ai" || host.hasSuffix(".commandcode.ai") {
+            return (.commandCode, .china)
+        }
+        if host == "opencode.ai" || host.hasSuffix(".opencode.ai") {
+            return (.openCode, .china)
+        }
+        return (.custom, .china)
+    }
+}
+
+struct LLMModelConfig: Codable, Identifiable, Equatable {
+    let id: String
+    var displayName: String
+    var contextLength: Int?
+    var family: String?
+    var apiProtocol: LLMAPIProtocol
+    var supportedProtocols: [LLMAPIProtocol]
+    var endpointOverrideURL: String?
+    var thinkingModeOverride: LLMThinkingMode?
+    var isSelected: Bool
+    var isManual: Bool
+    var releaseDate: String?
+
+    init(
+        id: String,
+        displayName: String = "",
+        contextLength: Int? = nil,
+        family: String? = nil,
+        apiProtocol: LLMAPIProtocol = .openAIChatCompletions,
+        supportedProtocols: [LLMAPIProtocol]? = nil,
+        endpointOverrideURL: String? = nil,
+        thinkingModeOverride: LLMThinkingMode? = nil,
+        isSelected: Bool = false,
+        isManual: Bool = false,
+        releaseDate: String? = nil
+    ) {
+        self.id = id
+        self.displayName = displayName
+        self.contextLength = contextLength
+        self.family = family
+        self.apiProtocol = apiProtocol
+        let resolvedSupported = (supportedProtocols?.isEmpty == false) ? supportedProtocols! : [apiProtocol]
+        self.supportedProtocols = resolvedSupported.contains(apiProtocol) ? resolvedSupported : [apiProtocol] + resolvedSupported
+        self.endpointOverrideURL = endpointOverrideURL
+        self.thinkingModeOverride = thinkingModeOverride
+        self.isSelected = isSelected
+        self.isManual = isManual
+        self.releaseDate = releaseDate
+    }
+
+    var effectiveDisplayName: String {
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? id : trimmed
+    }
+
+    var formattedContextBadge: String? {
+        guard let contextLength, contextLength > 0 else { return nil }
+        if contextLength >= 1_000_000 {
+            return String(format: "%.1fM", Double(contextLength) / 1_000_000.0)
+        }
+        if contextLength >= 1_000 {
+            return "\(contextLength / 1_000)K"
+        }
+        return "\(contextLength)"
     }
 }
 
@@ -60,10 +340,15 @@ enum LLMThinkingMode: String, Codable, CaseIterable, Identifiable {
 struct LLMProviderConfig: Codable, Identifiable, Equatable {
     var id: UUID
     var isEnabled: Bool
+    var preset: LLMProviderPreset
+    var region: LLMProviderRegion
     var name: String
     var apiProtocol: LLMAPIProtocol
     var baseURL: String
+    var endpoints: LLMProviderEndpoints
     var model: String
+    var models: [LLMModelConfig]
+    var modelsLastFetchedAt: Date?
     var apiKey: String
     var thinkingMode: LLMThinkingMode
     var systemPrompt: String
@@ -72,39 +357,235 @@ struct LLMProviderConfig: Codable, Identifiable, Equatable {
     init(
         id: UUID = UUID(),
         isEnabled: Bool = true,
+        preset: LLMProviderPreset? = nil,
+        region: LLMProviderRegion? = nil,
         name: String = "新模型配置",
         apiProtocol: LLMAPIProtocol = .openAIChatCompletions,
         baseURL: String = "https://api.openai.com/v1",
+        endpoints: LLMProviderEndpoints? = nil,
         model: String = "gpt-4o-mini",
+        models: [LLMModelConfig]? = nil,
+        modelsLastFetchedAt: Date? = nil,
         apiKey: String = "",
         thinkingMode: LLMThinkingMode = .default,
         systemPrompt: String = "",
         userPromptTemplate: String = ""
     ) {
+        let inferred = LLMProviderPreset.infer(from: baseURL)
+        let resolvedPreset = preset ?? inferred.preset
+        let resolvedRegion = region ?? inferred.region
+        var resolvedEndpoints = endpoints ?? resolvedPreset.defaultEndpoints(region: resolvedRegion)
+        let trimmedBaseURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if endpoints == nil && !trimmedBaseURL.isEmpty {
+            resolvedEndpoints.setURL(trimmedBaseURL, for: apiProtocol)
+        }
+
+        let resolvedModels: [LLMModelConfig]
+        if let models {
+            resolvedModels = models
+        } else {
+            let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmedModel.isEmpty {
+                resolvedModels = []
+            } else {
+                resolvedModels = [
+                    LLMModelConfig(
+                        id: trimmedModel,
+                        displayName: trimmedModel,
+                        apiProtocol: apiProtocol,
+                        supportedProtocols: [apiProtocol],
+                        isSelected: true,
+                        isManual: true
+                    )
+                ]
+            }
+        }
+
         self.id = id
         self.isEnabled = isEnabled
+        self.preset = resolvedPreset
+        self.region = resolvedRegion
         self.name = name
         self.apiProtocol = apiProtocol
         self.baseURL = baseURL
+        self.endpoints = resolvedEndpoints
         self.model = model
+        self.models = resolvedModels
+        self.modelsLastFetchedAt = modelsLastFetchedAt
         self.apiKey = apiKey
         self.thinkingMode = thinkingMode
         self.systemPrompt = systemPrompt
         self.userPromptTemplate = userPromptTemplate
     }
 
+    static func makePreset(_ preset: LLMProviderPreset, region: LLMProviderRegion = .china) -> LLMProviderConfig {
+        let eps = preset.defaultEndpoints(region: region)
+        return LLMProviderConfig(
+            isEnabled: true,
+            preset: preset,
+            region: region,
+            name: preset.defaultName,
+            apiProtocol: .openAIChatCompletions,
+            baseURL: eps.openAI,
+            endpoints: eps,
+            model: "",
+            models: [],
+            modelsLastFetchedAt: nil,
+            apiKey: "",
+            thinkingMode: .default
+        )
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, isEnabled, preset, region, name, apiProtocol, baseURL, endpoints
+        case model, models, modelsLastFetchedAt, apiKey, thinkingMode, systemPrompt, userPromptTemplate
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        let isEnabled = try c.decodeIfPresent(Bool.self, forKey: .isEnabled) ?? true
+        let name = try c.decodeIfPresent(String.self, forKey: .name) ?? "新模型配置"
+        let apiProtocol = try c.decodeIfPresent(LLMAPIProtocol.self, forKey: .apiProtocol) ?? .openAIChatCompletions
+        let baseURL = try c.decodeIfPresent(String.self, forKey: .baseURL) ?? apiProtocol.defaultBaseURL
+        let inferred = LLMProviderPreset.infer(from: baseURL)
+        let preset = try c.decodeIfPresent(LLMProviderPreset.self, forKey: .preset) ?? inferred.preset
+        let region = try c.decodeIfPresent(LLMProviderRegion.self, forKey: .region) ?? inferred.region
+
+        var endpoints = try c.decodeIfPresent(LLMProviderEndpoints.self, forKey: .endpoints)
+            ?? preset.defaultEndpoints(region: region)
+        let trimmedBase = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !c.contains(.endpoints) && !trimmedBase.isEmpty {
+            endpoints.setURL(trimmedBase, for: apiProtocol)
+        }
+
+        let legacyModel = try c.decodeIfPresent(String.self, forKey: .model) ?? ""
+        let decodedModels: [LLMModelConfig]
+        if let existingModels = try c.decodeIfPresent([LLMModelConfig].self, forKey: .models) {
+            decodedModels = existingModels
+        } else {
+            let trimmedModel = legacyModel.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmedModel.isEmpty {
+                decodedModels = []
+            } else {
+                decodedModels = [
+                    LLMModelConfig(
+                        id: trimmedModel,
+                        displayName: trimmedModel,
+                        apiProtocol: apiProtocol,
+                        supportedProtocols: [apiProtocol],
+                        isSelected: true,
+                        isManual: true
+                    )
+                ]
+            }
+        }
+
+        self.id = id
+        self.isEnabled = isEnabled
+        self.preset = preset
+        self.region = region
+        self.name = name
+        self.apiProtocol = apiProtocol
+        self.baseURL = baseURL
+        self.endpoints = endpoints
+        self.model = legacyModel
+        self.models = decodedModels
+        self.modelsLastFetchedAt = try c.decodeIfPresent(Date.self, forKey: .modelsLastFetchedAt)
+        self.apiKey = try c.decodeIfPresent(String.self, forKey: .apiKey) ?? ""
+        self.thinkingMode = try c.decodeIfPresent(LLMThinkingMode.self, forKey: .thinkingMode) ?? .default
+        self.systemPrompt = try c.decodeIfPresent(String.self, forKey: .systemPrompt) ?? ""
+        self.userPromptTemplate = try c.decodeIfPresent(String.self, forKey: .userPromptTemplate) ?? ""
+    }
+
+    var selectedModels: [LLMModelConfig] {
+        models.filter(\.isSelected)
+    }
+
+    var hasSelectedModels: Bool {
+        !selectedModels.isEmpty
+    }
+
+    func baseURL(for proto: LLMAPIProtocol) -> String {
+        let ep = endpoints.url(for: proto).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !ep.isEmpty { return ep }
+        let legacy = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !legacy.isEmpty { return legacy }
+        return proto.defaultBaseURL
+    }
+
+    func resolvedModelsListURL() -> URL? {
+        let explicit = endpoints.models.trimmingCharacters(in: .whitespacesAndNewlines)
+        let candidate: String
+        if !explicit.isEmpty {
+            candidate = explicit
+        } else {
+            let openAI = endpoints.openAI.trimmingCharacters(in: .whitespacesAndNewlines)
+            let fallback = !openAI.isEmpty ? openAI : baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            let normalized = fallback.hasSuffix("/") ? String(fallback.dropLast()) : fallback
+            guard !normalized.isEmpty else { return nil }
+            candidate = normalized.hasSuffix("/models") ? normalized : "\(normalized)/models"
+        }
+        guard let url = URL(string: candidate),
+              let scheme = url.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              url.host != nil else {
+            return nil
+        }
+        return url
+    }
+
+    func resolvedRequestConfig(for modelID: String?) -> LLMProviderConfig {
+        let targetModel: LLMModelConfig? = {
+            if let modelID, let exact = models.first(where: { $0.id == modelID }) {
+                return exact
+            }
+            return selectedModels.first ?? models.first
+        }()
+
+        guard let targetModel else { return self }
+        var copy = self
+        copy.apiProtocol = targetModel.apiProtocol
+        if let override = targetModel.endpointOverrideURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !override.isEmpty {
+            copy.baseURL = override
+        } else {
+            copy.baseURL = baseURL(for: targetModel.apiProtocol)
+        }
+        copy.model = targetModel.id
+        if let thinkingOverride = targetModel.thinkingModeOverride {
+            copy.thinkingMode = thinkingOverride
+        }
+        return copy
+    }
+
     var summaryLine: String {
+        let selected = selectedModels
+        if !selected.isEmpty {
+            let preview = selected.prefix(2).map(\.effectiveDisplayName).joined(separator: "、")
+            if selected.count > 2 {
+                return "已选 \(selected.count) 个：\(preview) 等"
+            }
+            return preview
+        }
+        if !models.isEmpty {
+            return "已拉取 \(models.count) 个模型（待勾选）"
+        }
         let m = model.trimmingCharacters(in: .whitespacesAndNewlines)
         let u = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if !m.isEmpty && !u.isEmpty {
             return "\(m) · \(u)"
         }
-        return !m.isEmpty ? m : (!u.isEmpty ? u : apiProtocol.fullTitle)
+        return !m.isEmpty ? m : (!u.isEmpty ? u : preset.displayName)
     }
 
     var isDeepSeekOfficialEndpoint: Bool {
-        let host = URL(string: baseURL.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased() ?? ""
-        return host == "api.deepseek.com" || host.hasSuffix(".deepseek.com")
+        if preset == .deepSeek { return true }
+        let candidates = [baseURL, endpoints.openAI, endpoints.anthropic]
+        return candidates.contains { raw in
+            let host = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines))?.host?.lowercased() ?? ""
+            return host == "api.deepseek.com" || host.hasSuffix(".deepseek.com")
+        }
     }
 
     var supportsDeepSeekNativeWebTools: Bool {
@@ -419,6 +900,7 @@ struct ChatConversation: Codable, Identifiable, Equatable {
     let id: UUID
     var title: String
     var providerID: UUID?
+    var modelID: String?
     var isPinned: Bool
     var messages: [ChatMessage]
     let createdAt: Date
@@ -437,6 +919,7 @@ struct ChatConversation: Codable, Identifiable, Equatable {
         id: UUID = UUID(),
         title: String = "新对话",
         providerID: UUID? = nil,
+        modelID: String? = nil,
         isPinned: Bool = false,
         messages: [ChatMessage] = [],
         createdAt: Date = Date(),
@@ -454,6 +937,7 @@ struct ChatConversation: Codable, Identifiable, Equatable {
         self.id = id
         self.title = title
         self.providerID = providerID
+        self.modelID = modelID
         self.isPinned = isPinned
         self.messages = messages
         self.createdAt = createdAt
@@ -470,7 +954,7 @@ struct ChatConversation: Codable, Identifiable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, title, providerID, isPinned, messages, createdAt, updatedAt
+        case id, title, providerID, modelID, isPinned, messages, createdAt, updatedAt
         case compressedContext, compressedThroughMessageCount
         case lastKnownPromptTokens, lastPromptMeasuredAtMessageCount
         case compressionCount, hasLLMTitle, isTitleManuallyEdited
@@ -482,6 +966,7 @@ struct ChatConversation: Codable, Identifiable, Equatable {
         id = try c.decode(UUID.self, forKey: .id)
         title = try c.decode(String.self, forKey: .title)
         providerID = try c.decodeIfPresent(UUID.self, forKey: .providerID)
+        modelID = try c.decodeIfPresent(String.self, forKey: .modelID)
         isPinned = try c.decodeIfPresent(Bool.self, forKey: .isPinned) ?? false
         messages = try c.decodeIfPresent([ChatMessage].self, forKey: .messages) ?? []
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()

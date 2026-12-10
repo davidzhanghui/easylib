@@ -354,4 +354,37 @@ extension LLMChatService {
             )
         }
     }
+
+    /// Tests a provider-level configuration: pings the first selected model if available,
+    /// otherwise verifies API key & connectivity via the provider's `/models` endpoint.
+    static func testProviderEndpoint(provider: LLMProviderConfig) async -> LLMConnectionTestResult {
+        let apiKey = provider.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !apiKey.isEmpty else {
+            return LLMConnectionTestResult(
+                succeeded: false,
+                latencyMs: 1,
+                message: LLMChatError.missingAPIKey.localizedDescription
+            )
+        }
+        if let firstSelected = provider.selectedModels.first {
+            return await testConnection(provider: provider.resolvedRequestConfig(for: firstSelected.id))
+        }
+        let start = Date()
+        do {
+            let models = try await LLMModelCatalogService.fetchModels(for: provider)
+            let ms = max(1, Int(Date().timeIntervalSince(start) * 1000))
+            return LLMConnectionTestResult(
+                succeeded: true,
+                latencyMs: ms,
+                message: "连接成功（\(ms)ms · 已拉取 \(models.count) 个模型）"
+            )
+        } catch {
+            let ms = max(1, Int(Date().timeIntervalSince(start) * 1000))
+            return LLMConnectionTestResult(
+                succeeded: false,
+                latencyMs: ms,
+                message: error.localizedDescription
+            )
+        }
+    }
 }

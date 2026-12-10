@@ -48,6 +48,7 @@ struct ChatConversationIndexEntry: Codable, Identifiable, Equatable {
     let id: UUID
     var title: String
     var providerID: UUID?
+    var modelID: String?
     var isPinned: Bool
     let createdAt: Date
     var updatedAt: Date
@@ -510,6 +511,7 @@ final class ChatStorageEngine {
             id: conversation.id,
             title: conversation.title,
             providerID: conversation.providerID,
+            modelID: conversation.modelID,
             isPinned: conversation.isPinned,
             createdAt: conversation.createdAt,
             updatedAt: conversation.updatedAt,

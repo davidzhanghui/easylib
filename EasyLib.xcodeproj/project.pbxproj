@@ -16,6 +16,7 @@
 		0FE30E7006CB147B24C6FE78 /* ReaderSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 040C2B8368795A6A0B51DDAC /* ReaderSettingsSheet.swift */; };
 		1333DF53DBD5092F7EF8E27A /* katex.min.js in Resources */ = {isa = PBXBuildFile; fileRef = 6D3F456D93AA42E7449509F0 /* katex.min.js */; };
 		137A6951325651A3BE90F11F /* ReaderContainerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DEF894D7D0188092E82D36B /* ReaderContainerView.swift */; };
+		15F6B868EBCE737132700451 /* LLMModelCatalogService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8365C4DF223F068FF978F3F /* LLMModelCatalogService.swift */; };
 		15FF195296E3C78CA29D11C3 /* KaTeX_Math-Italic.woff2 in Resources */ = {isa = PBXBuildFile; fileRef = 1A8F476A31A7FC60150ED6C9 /* KaTeX_Math-Italic.woff2 */; };
 		17D88C44F3863079CE15483C /* ChatInlineMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12697C4191FD513DF633B530 /* ChatInlineMath.swift */; };
 		1C1421980A7BA861C25944AB /* LLMChatService+Streaming.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F3E136359DF9765FD294AE1 /* LLMChatService+Streaming.swift */; };
@@ -63,6 +64,7 @@
 		9B70E290757CA3B0752CFFEA /* QuickNoteEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A005CD53C9C3F548982775F3 /* QuickNoteEditorSheet.swift */; };
 		9F4D6D56344DD0A6046DC150 /* SpeechRecognizerService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38914406692CDCDB284FBBE1 /* SpeechRecognizerService.swift */; };
 		A07E427A72A7D91E8EDC58E7 /* WiFiTransferServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EC6B6354F3459A0F747CE3BB /* WiFiTransferServer.swift */; };
+		A487AFA33620216BE5250D9D /* LLMModelDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D2987BC80E0482451923734 /* LLMModelDetailSheet.swift */; };
 		A9D49E6C0A3DA05D0C2B19D1 /* ReaderTOCSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67BAD34C1E2AEB17B7DB276D /* ReaderTOCSheet.swift */; };
 		A9DC6E3DB0990BB114D46090 /* EasyLibApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53061C35CFCACDDF2E13D45A /* EasyLibApp.swift */; };
 		AA9EF87E71C94B0DE5564238 /* LibrarySubscription.swift in Sources */ = {isa = PBXBuildFile; fileRef = E69FDDFBF6E20BED2D719844 /* LibrarySubscription.swift */; };
@@ -120,6 +122,7 @@
 		09CF1F5F5B09F556CD9BFD23 /* MainTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainTabView.swift; sourceTree = "<group>"; };
 		09EB873C5EAF7E831A9A5529 /* ReadingSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingSession.swift; sourceTree = "<group>"; };
 		0B94C65F862E05F24DC05228 /* ChatMarkdownView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMarkdownView.swift; sourceTree = "<group>"; };
+		0D2987BC80E0482451923734 /* LLMModelDetailSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLMModelDetailSheet.swift; sourceTree = "<group>"; };
 		101656858DCFD9EAEB31CAA6 /* AgentChatView+Actions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AgentChatView+Actions.swift"; sourceTree = "<group>"; };
 		1096A0E2421BC1E4EFE8945F /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
 		114B82FAD64A28B37420D605 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
@@ -196,6 +199,7 @@
 		CC1720A77A8F39062C1E4083 /* KaTeX_Fraktur-Bold.woff2 */ = {isa = PBXFileReference; path = "KaTeX_Fraktur-Bold.woff2"; sourceTree = "<group>"; };
 		CE109DC04231D6006193C316 /* WiFiChunkedUploadManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WiFiChunkedUploadManager.swift; sourceTree = "<group>"; };
 		D09D37D554AE54C12C62C2E3 /* Book.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Book.swift; sourceTree = "<group>"; };
+		D8365C4DF223F068FF978F3F /* LLMModelCatalogService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLMModelCatalogService.swift; sourceTree = "<group>"; };
 		DEE543EA54AF3806FB201B63 /* ReflowableWebReaderCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReflowableWebReaderCoordinator.swift; sourceTree = "<group>"; };
 		E0532C11857EB82E72CE71F8 /* KaTeX_SansSerif-Regular.woff2 */ = {isa = PBXFileReference; path = "KaTeX_SansSerif-Regular.woff2"; sourceTree = "<group>"; };
 		E574685FC4C09E780018CB10 /* LLMSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLMSettingsSheet.swift; sourceTree = "<group>"; };
@@ -241,6 +245,7 @@
 				12697C4191FD513DF633B530 /* ChatInlineMath.swift */,
 				0B94C65F862E05F24DC05228 /* ChatMarkdownView.swift */,
 				81FA7B6D3ECBCA8F2F089564 /* ChatMathRenderer.swift */,
+				0D2987BC80E0482451923734 /* LLMModelDetailSheet.swift */,
 				E574685FC4C09E780018CB10 /* LLMSettingsSheet.swift */,
 			);
 			path = Chat;
@@ -452,6 +457,7 @@
 				B39CF519FD6E99BEDB3D6F82 /* LLMChatService.swift */,
 				8F3E136359DF9765FD294AE1 /* LLMChatService+Streaming.swift */,
 				401D752ABCE9F18B124632E0 /* LLMChatService+WebTools.swift */,
+				D8365C4DF223F068FF978F3F /* LLMModelCatalogService.swift */,
 				2C68081AE83D518ADD610295 /* PDFParser.swift */,
 				38914406692CDCDB284FBBE1 /* SpeechRecognizerService.swift */,
 				64908DE1ED26437CE2086AD3 /* TXTParser.swift */,
@@ -611,6 +617,8 @@
 				1C1421980A7BA861C25944AB /* LLMChatService+Streaming.swift in Sources */,
 				EE8F2E9B990CDADA375C92CC /* LLMChatService+WebTools.swift in Sources */,
 				0370113A7CC6A2CACB0AB143 /* LLMChatService.swift in Sources */,
+				15F6B868EBCE737132700451 /* LLMModelCatalogService.swift in Sources */,
+				A487AFA33620216BE5250D9D /* LLMModelDetailSheet.swift in Sources */,
 				8A0BC1705E0CDF1FE6E52490 /* LLMSettingsSheet.swift in Sources */,
 				4CDF3AE8E8A8E159B0163F78 /* LibraryFeedService.swift in Sources */,
 				AA9EF87E71C94B0DE5564238 /* LibrarySubscription.swift in Sources */,

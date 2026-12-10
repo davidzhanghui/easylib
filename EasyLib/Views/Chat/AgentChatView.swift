@@ -243,7 +243,7 @@ struct AgentChatView: View {
 
                     NavigationStack {
                         VStack(spacing: 0) {
-                            if store.enabledProviders.isEmpty {
+                            if store.selectableProviders.isEmpty {
                                 missingProviderBanner
                                     .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.chatContentMaxWidth)
                             }
@@ -792,21 +792,28 @@ struct AgentChatView: View {
 
     var modelSwitcherHeader: some View {
         Menu {
-            if store.enabledProviders.isEmpty {
+            if store.selectableProviders.isEmpty {
                 Button {
                     showLLMSettings = true
                 } label: {
-                    Label("添加并启用模型配置", systemImage: "plus.circle")
+                    Label("配置供应商并勾选模型", systemImage: "plus.circle")
                 }
             } else {
-                ForEach(store.enabledProviders) { provider in
-                    Button {
-                        store.selectProvider(id: provider.id)
-                    } label: {
-                        if store.activeProvider?.id == provider.id {
-                            Label("\(provider.name) (\(provider.apiProtocol.displayName))", systemImage: "checkmark")
-                        } else {
-                            Text("\(provider.name) (\(provider.apiProtocol.displayName))")
+                ForEach(store.selectableProviders) { provider in
+                    Section(provider.name) {
+                        ForEach(provider.selectedModels) { model in
+                            let isCurrent = store.activeSelection?.provider.id == provider.id
+                                && store.activeSelection?.model.id == model.id
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                store.selectModel(providerID: provider.id, modelID: model.id)
+                            } label: {
+                                if isCurrent {
+                                    Label(model.effectiveDisplayName, systemImage: "checkmark")
+                                } else {
+                                    Text(model.effectiveDisplayName)
+                                }
+                            }
                         }
                     }
                 }
@@ -814,7 +821,7 @@ struct AgentChatView: View {
                 Button {
                     showLLMSettings = true
                 } label: {
-                    Label("管理模型配置…", systemImage: "slider.horizontal.3")
+                    Label("管理供应商与模型…", systemImage: "slider.horizontal.3")
                 }
             }
         } label: {
@@ -824,31 +831,45 @@ struct AgentChatView: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                 HStack(spacing: 3) {
-                    Text(store.activeProvider?.name ?? "未配置模型")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    if let sel = store.activeSelection {
+                        Text("\(sel.provider.name) · \(sel.model.effectiveDisplayName)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else {
+                        Text("未选择模型")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .bold))
                         .foregroundStyle(.tertiary)
                 }
             }
-            .frame(maxWidth: 190)
+            .frame(maxWidth: 210)
         }
     }
 
-    /// 输入框内的紧凑模型切换胶囊，仅在启用多个模型时显示
+    /// 输入框内的模型切换胶囊（按供应商分组展示已勾选模型）
     var modelChipMenu: some View {
-        Menu {
-            ForEach(store.enabledProviders) { provider in
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    store.selectProvider(id: provider.id)
-                } label: {
-                    if store.activeProvider?.id == provider.id {
-                        Label(provider.name, systemImage: "checkmark")
-                    } else {
-                        Text(provider.name)
+        let currentModelLabel = store.activeSelection?.model.effectiveDisplayName ?? "选择模型"
+        return Menu {
+            ForEach(store.selectableProviders) { provider in
+                Section(provider.name) {
+                    ForEach(provider.selectedModels) { model in
+                        let isCurrent = store.activeSelection?.provider.id == provider.id
+                            && store.activeSelection?.model.id == model.id
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            store.selectModel(providerID: provider.id, modelID: model.id)
+                        } label: {
+                            if isCurrent {
+                                Label(model.effectiveDisplayName, systemImage: "checkmark")
+                            } else {
+                                Text(model.effectiveDisplayName)
+                            }
+                        }
                     }
                 }
             }
@@ -856,14 +877,14 @@ struct AgentChatView: View {
             Button {
                 showLLMSettings = true
             } label: {
-                Label("管理模型配置…", systemImage: "slider.horizontal.3")
+                Label("管理供应商与模型…", systemImage: "slider.horizontal.3")
             }
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "cpu")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color("AccentColor"))
-                Text(store.activeProvider?.name ?? "未配置模型")
+                    .foregroundStyle(WeReadColors.accent)
+                Text(currentModelLabel)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
@@ -873,21 +894,24 @@ struct AgentChatView: View {
             }
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
-            .background(Color("AccentColor").opacity(colorScheme == .dark ? 0.18 : 0.10), in: Capsule())
+            .background(WeReadColors.accent.opacity(colorScheme == .dark ? 0.18 : 0.10), in: Capsule())
             .overlay(
                 Capsule()
-                    .stroke(Color("AccentColor").opacity(colorScheme == .dark ? 0.35 : 0.22), lineWidth: 0.75)
+                    .stroke(WeReadColors.accent.opacity(colorScheme == .dark ? 0.35 : 0.22), lineWidth: 0.75)
             )
             .contentShape(Capsule())
         }
-        .accessibilityLabel("切换模型，当前 \(store.activeProvider?.name ?? "未配置模型")")
+        .accessibilityLabel("切换模型，当前 \(currentModelLabel)")
     }
 
     var missingProviderBanner: some View {
-        HStack(spacing: 10) {
+        let hasProviders = !store.providers.isEmpty
+        return HStack(spacing: 10) {
             Image(systemName: "sparkles")
                 .foregroundStyle(WeReadColors.warmAmber)
-            Text("尚未配置或启用大模型，先配置 API 即可开始对话")
+            Text(hasProviders
+                 ? "当前供应商尚未勾选可用模型，去配置页勾选模型即可开始对话"
+                 : "尚未配置供应商，添加并勾选模型后即可开始对话")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 4)

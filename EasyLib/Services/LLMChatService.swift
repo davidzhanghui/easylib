@@ -170,7 +170,7 @@ struct LLMConnectionTestResult: Equatable {
 
 enum LLMChatService {
     /// Resolves the final endpoint URL for the given provider protocol.
-    static func endpointURL(for provider: LLMProviderConfig) throws -> URL {
+    static func endpointURL(for provider: LLMProviderConfig, stream: Bool = true) throws -> URL {
         let raw = provider.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { throw LLMChatError.invalidBaseURL }
         let normalized = raw.hasSuffix("/") ? String(raw.dropLast()) : raw
@@ -197,6 +197,18 @@ enum LLMChatService {
             } else {
                 targetString = "\(normalized)/v1/messages"
             }
+        case .googleGemini:
+            let rawModel = provider.model.trimmingCharacters(in: .whitespacesAndNewlines)
+            let strippedModel = rawModel.hasPrefix("models/") ? String(rawModel.dropFirst(7)) : rawModel
+            guard !strippedModel.isEmpty else { throw LLMChatError.missingModel }
+            if normalized.contains(":generateContent") || normalized.contains(":streamGenerateContent") {
+                targetString = normalized
+            } else {
+                let modelsBase = normalized.hasSuffix("/models") ? normalized : "\(normalized)/models"
+                let encodedModel = strippedModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? strippedModel
+                let action = stream ? ":streamGenerateContent?alt=sse" : ":generateContent"
+                targetString = "\(modelsBase)/\(encodedModel)\(action)"
+            }
         }
 
         guard let url = URL(string: targetString),
@@ -208,7 +220,7 @@ enum LLMChatService {
         return url
     }
 
-    /// Builds a protocol-compliant URLRequest for OpenAI Chat Completions, OpenAI Responses, or Anthropic Messages.
+    /// Builds a protocol-compliant URLRequest for OpenAI Chat Completions, OpenAI Responses, Anthropic Messages, or Google Gemini.
     static func buildRequest(
         provider: LLMProviderConfig,
         messages: [ChatMessage],
@@ -230,7 +242,7 @@ enum LLMChatService {
         let apiKey = provider.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !apiKey.isEmpty else { throw LLMChatError.missingAPIKey }
 
-        let url = try endpointURL(for: provider)
+        let url = try endpointURL(for: provider, stream: stream)
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: stream ? 180 : 60)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -568,6 +580,104 @@ enum LLMChatService {
                 }
             }
             bodyObj = payload
+
+        case .googleGemini:
+            req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+            var contents: [[String: Any]] = []
+            for msg in validMessages {
+                var parts: [[String: Any]] = []
+                if msg.role == .user {
+                    for att in msg.attachments {
+                        if let b64 = imageBase64Provider(att) {
+                            parts.append([
+                                "inlineData": [
+                                    "mimeType": att.mimeType,
+                                    "data": b64
+                                ]
+                            ])
+                        }
+                    }
+                }
+                let text = composedText(for: msg)
+                if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    parts.append(["text": text])
+                }
+                if !parts.isEmpty {
+                    contents.append([
+                        "role": msg.role == .user ? "user" : "model",
+                        "parts": parts
+                    ])
+                }
+            }
+
+            for turn in reactTurns {
+                var modelParts: [[String: Any]] = []
+                if !turn.assistantText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    modelParts.append(["text": turn.assistantText])
+                }
+                for call in turn.toolCalls {
+                    let argsObj = (try? JSONSerialization.jsonObject(with: Data(call.argumentsJSON.utf8)) as? [String: Any]) ?? [:]
+                    modelParts.append([
+                        "functionCall": [
+                            "id": call.id,
+                            "name": call.name,
+                            "args": argsObj
+                        ]
+                    ])
+                }
+                if !modelParts.isEmpty {
+                    contents.append([
+                        "role": "model",
+                        "parts": modelParts
+                    ])
+                }
+
+                let responseParts: [[String: Any]] = turn.toolResults.map { res in
+                    [
+                        "functionResponse": [
+                            "id": res.callID,
+                            "name": res.toolName,
+                            "response": ["result": res.output]
+                        ]
+                    ]
+                }
+                if !responseParts.isEmpty {
+                    contents.append([
+                        "role": "user",
+                        "parts": responseParts
+                    ])
+                }
+            }
+
+            var payload: [String: Any] = [
+                "contents": contents
+            ]
+            if !sysPrompt.isEmpty {
+                payload["systemInstruction"] = [
+                    "parts": [["text": sysPrompt]]
+                ]
+            }
+            if systemPromptOverride == nil && enableGenericWebTools {
+                payload["tools"] = genericWebToolsSchema(for: .googleGemini)
+            }
+            var generationConfig: [String: Any] = [:]
+            if let maxTokensOverride {
+                generationConfig["maxOutputTokens"] = maxTokensOverride
+            }
+            if maxTokensOverride == nil && !disableThinkingOverride {
+                switch effectiveThinkingMode {
+                case .default:
+                    break
+                case .enabled:
+                    generationConfig["thinkingConfig"] = ["includeThoughts": true]
+                case .disabled:
+                    generationConfig["thinkingConfig"] = ["thinkingBudget": 0]
+                }
+            }
+            if !generationConfig.isEmpty {
+                payload["generationConfig"] = generationConfig
+            }
+            bodyObj = payload
         }
 
         req.httpBody = try JSONSerialization.data(withJSONObject: bodyObj)
@@ -648,6 +758,24 @@ enum LLMChatService {
                     "name": "web_fetch",
                     "description": "抓取单个网页链接的 Markdown 正文内容，适合深入阅读搜索结果或用户提供的网址。",
                     "input_schema": fetchParams
+                ]
+            ]
+
+        case .googleGemini:
+            return [
+                [
+                    "functionDeclarations": [
+                        [
+                            "name": "web_search",
+                            "description": "调用 DeepSeek 搜索引擎实时检索最新网页信息，返回结构化标题、摘要和链接。",
+                            "parameters": searchParams
+                        ],
+                        [
+                            "name": "web_fetch",
+                            "description": "抓取单个网页链接的 Markdown 正文内容，适合深入阅读搜索结果或用户提供的网址。",
+                            "parameters": fetchParams
+                        ]
+                    ]
                 ]
             ]
         }

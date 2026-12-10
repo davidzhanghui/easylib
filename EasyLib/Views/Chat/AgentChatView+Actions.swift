@@ -112,11 +112,12 @@ extension AgentChatView {
             return
         }
 
-        guard let provider = store.activeProvider else {
+        guard let selection = store.activeSelection else {
             showLLMSettings = true
-            showToast("请先添加并启用一个大模型配置")
+            showToast(store.providers.isEmpty ? "请先添加供应商并勾选模型" : "请先在配置中勾选至少一个模型")
             return
         }
+        let provider = selection.requestConfig
 
         // If generic web search mode is active, verify DeepSeek Tools API key upfront
         if isWebSearchEnabled && store.resolvedWebSearchMode(for: provider) == .genericAPI {
@@ -147,7 +148,11 @@ extension AgentChatView {
         isAutoScrollEnabled = true
         isNearBottom = true
 
-        runAssistantGeneration(conversationID: conv.id, provider: provider)
+        runAssistantGeneration(
+            conversationID: conv.id,
+            provider: provider,
+            modelDisplayName: selection.model.effectiveDisplayName
+        )
     }
 
     func executeSlashCommand(_ command: ChatSlashCommand) {
@@ -184,11 +189,12 @@ extension AgentChatView {
                 showToast("当前暂无可压缩的会话")
                 return
             }
-            guard let provider = store.activeProvider else {
+            guard let selection = store.activeSelection else {
                 showLLMSettings = true
-                showToast("请先配置并启用大模型后再执行 /compact")
+                showToast("请先配置供应商并勾选模型后再执行 /compact")
                 return
             }
+            let provider = selection.requestConfig
             guard let payload = ChatContextHelper.manualCompactPayload(for: conv) else {
                 showToast("当前会话暂无可压缩的上下文")
                 return
@@ -253,9 +259,13 @@ extension AgentChatView {
     func regenerateLastReply() {
         guard !isBusy,
               let conv = currentConversation,
-              let provider = store.activeProvider else { return }
+              let selection = store.activeSelection else { return }
         store.removeTrailingAssistantMessageIfNeeded(in: conv.id)
-        runAssistantGeneration(conversationID: conv.id, provider: provider)
+        runAssistantGeneration(
+            conversationID: conv.id,
+            provider: selection.requestConfig,
+            modelDisplayName: selection.model.effectiveDisplayName
+        )
     }
 
     func formattedMessageStats(_ msg: ChatMessage) -> ChatMessageStatsSummary? {
@@ -266,14 +276,26 @@ extension AgentChatView {
         )
     }
 
-    func runAssistantGeneration(conversationID: UUID, provider: LLMProviderConfig) {
+    func runAssistantGeneration(
+        conversationID: UUID,
+        provider: LLMProviderConfig,
+        modelDisplayName: String? = nil
+    ) {
         guard !isBusy else { return }
         stopStreaming()
+
+        let resolvedModelLabel: String = {
+            if let modelDisplayName, !modelDisplayName.isEmpty {
+                return modelDisplayName
+            }
+            let trimmed = provider.model.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? provider.name : trimmed
+        }()
 
         let assistantMsg = ChatMessage(
             role: .assistant,
             content: "",
-            modelName: provider.name
+            modelName: resolvedModelLabel
         )
         store.appendMessage(assistantMsg, to: conversationID)
         isStreaming = true

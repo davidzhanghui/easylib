@@ -1810,7 +1810,7 @@ final class EasyLibTests: XCTestCase {
         let msg = [ChatMessage(role: .user, content: "DeepSeek V4.1 更新了什么 https://api-docs.deepseek.com/zh-cn/guides/search/")]
         XCTAssertEqual(LLMChatService.extractURLs(from: msg[0].content), ["https://api-docs.deepseek.com/zh-cn/guides/search/"])
 
-        for proto in LLMAPIProtocol.allCases {
+        for proto in [LLMAPIProtocol.openAIChatCompletions, .openAIResponses, .anthropicMessages] {
             let provider = LLMProviderConfig(
                 name: "DS",
                 apiProtocol: proto,
@@ -3907,6 +3907,254 @@ final class EasyLibTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: engine.conversationFileURL(for: blank1.id).path))
         XCTAssertFalse(fm.fileExists(atPath: engine.conversationFileURL(for: blank2.id).path))
         XCTAssertTrue(cleanedStore.isInDraftConversation, "上次停留在被清理的旧空白会话时应平滑进入内存草稿态")
+    }
+
+    func testGoogleGeminiProtocolRequestAndStreamParsing() throws {
+        // 1. Endpoint resolution (OpenCode & Google official, models/ prefix stripping, stream vs non-stream)
+        let openCodeGemini = LLMProviderConfig(
+            preset: .openCode,
+            name: "OpenCode",
+            apiProtocol: .googleGemini,
+            baseURL: "https://opencode.ai/inference/google/v1beta",
+            model: "models/gemini-3.5-flash",
+            apiKey: "oc-key",
+            thinkingMode: .enabled,
+            systemPrompt: "你是严谨助手"
+        )
+        XCTAssertEqual(
+            try LLMChatService.endpointURL(for: openCodeGemini, stream: true).absoluteString,
+            "https://opencode.ai/inference/google/v1beta/models/gemini-3.5-flash:streamGenerateContent?alt=sse"
+        )
+        XCTAssertEqual(
+            try LLMChatService.endpointURL(for: openCodeGemini, stream: false).absoluteString,
+            "https://opencode.ai/inference/google/v1beta/models/gemini-3.5-flash:generateContent"
+        )
+
+        // 2. Request construction: headers, systemInstruction, image inlineData, thinkingConfig, ReAct functionCall/functionResponse
+        let img = ChatImageAttachment(fileName: "pic.png", mimeType: "image/png")
+        let turn = LLMReActToolTurn(
+            assistantText: "",
+            assistantReasoning: "",
+            toolCalls: [LLMCompletedToolCall(id: "g_call_1", name: "web_search", argumentsJSON: #"{"query":"Swift 6"}"#)],
+            toolResults: [(callID: "g_call_1", toolName: "web_search", output: "Swift 6 release notes")]
+        )
+        let req = try LLMChatService.buildRequest(
+            provider: openCodeGemini,
+            messages: [
+                ChatMessage(role: .user, content: "分析这张图", attachments: [img]),
+                ChatMessage(role: .assistant, content: "收到，请补充问题"),
+                ChatMessage(role: .user, content: "顺便查下 Swift 6")
+            ],
+            stream: true,
+            enableGenericWebTools: true,
+            reactTurns: [turn],
+            imageBase64Provider: { _ in "AQID" }
+        )
+        XCTAssertEqual(req.value(forHTTPHeaderField: "x-goog-api-key"), "oc-key")
+        let body = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(req.httpBody)) as? [String: Any])
+        XCTAssertNotNil(body["systemInstruction"])
+        let genCfg = try XCTUnwrap(body["generationConfig"] as? [String: Any])
+        XCTAssertEqual((genCfg["thinkingConfig"] as? [String: Any])?["includeThoughts"] as? Bool, true)
+        let contents = try XCTUnwrap(body["contents"] as? [[String: Any]])
+        XCTAssertEqual(contents.count, 5)
+        XCTAssertEqual(contents[1]["role"] as? String, "model")
+        let bodyStr = String(data: try XCTUnwrap(req.httpBody), encoding: .utf8) ?? ""
+        XCTAssertTrue(bodyStr.contains("\"inlineData\""))
+        XCTAssertTrue(bodyStr.contains("\"functionDeclarations\""))
+        XCTAssertTrue(bodyStr.contains("\"functionCall\""))
+        XCTAssertTrue(bodyStr.contains("\"functionResponse\""))
+
+        // 3. SSE delta parsing (thought + text + functionCall + usageMetadata + error)
+        let thoughtDelta = LLMChatService.parseSSEPayload(
+            #"{"candidates":[{"content":{"parts":[{"text":"先推理一下","thought":true},{"text":"最终答案"}],"role":"model"}}],"usageMetadata":{"promptTokenCount":120,"candidatesTokenCount":30,"thoughtsTokenCount":15,"totalTokenCount":165}}"#,
+            protocol: .googleGemini
+        )
+        XCTAssertEqual(thoughtDelta.reasoningDelta, "先推理一下")
+        XCTAssertEqual(thoughtDelta.contentDelta, "最终答案")
+        XCTAssertEqual(thoughtDelta.promptTokens, 120)
+        XCTAssertEqual(thoughtDelta.completionTokens, 45)
+        XCTAssertEqual(thoughtDelta.totalTokens, 165)
+
+        let fnDelta = LLMChatService.parseSSEPayload(
+            #"{"candidates":[{"content":{"parts":[{"functionCall":{"id":"fc_1","name":"web_fetch","args":{"url":"https://example.com"}}}]}}]}"#,
+            protocol: .googleGemini
+        )
+        XCTAssertEqual(fnDelta.toolCallDeltas.first?.name, "web_fetch")
+        XCTAssertEqual(fnDelta.toolCallDeltas.first?.id, "fc_1")
+        XCTAssertTrue(fnDelta.toolCallDeltas.first?.argumentsDelta.contains("https://example.com") == true)
+
+        let errDelta = LLMChatService.parseSSEPayload(
+            #"{"error":{"code":401,"message":"Invalid credential"}}"#,
+            protocol: .googleGemini
+        )
+        XCTAssertEqual(errDelta.streamError, "Invalid credential")
+        XCTAssertTrue(errDelta.isDone)
+
+        // 4. Non-streaming response parsing
+        let nonStreamJSON = Data(#"{"candidates":[{"content":{"parts":[{"text":"思考过程","thought":true},{"text":"完整输出"}]}}],"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":5,"totalTokenCount":15}}"#.utf8)
+        let parsed = LLMChatService.parseNonStreamingResponse(nonStreamJSON, protocol: .googleGemini)
+        XCTAssertEqual(parsed.content, "完整输出")
+        XCTAssertEqual(parsed.reasoning, "思考过程")
+        XCTAssertEqual(parsed.usage?.totalTokens, 15)
+    }
+
+    func testModelCatalogParsingAndMergeForFourPresets() throws {
+        // 1. Command Code parsing: Anthropic vs OpenAI endpoint split + all fetched default unchecked
+        let ccJSON = Data("""
+        {
+          "object": "list",
+          "data": [
+            {"id": "claude-sonnet-5", "name": "Claude Sonnet 5", "context_length": 1000000, "supported_endpoints": ["/messages"]},
+            {"id": "gpt-6.2-sol", "name": "GPT-6.2 Sol", "context_length": 1050000, "supported_endpoints": ["/chat/completions", "/responses"]},
+            {"id": "deepseek/deepseek-v4.1-flash", "name": "DeepSeek V4.1 Flash", "context_length": 1048576, "supported_endpoints": ["/chat/completions", "/responses", "/messages"]}
+          ]
+        }
+        """.utf8)
+        let ccModels = try LLMModelCatalogService.parseModelsResponse(ccJSON, preset: .commandCode)
+        XCTAssertEqual(ccModels.count, 3)
+        XCTAssertTrue(ccModels.allSatisfy { !$0.isSelected && !$0.isManual })
+        XCTAssertEqual(ccModels[0].apiProtocol, .anthropicMessages)
+        XCTAssertEqual(ccModels[0].supportedProtocols, [.anthropicMessages])
+        XCTAssertEqual(ccModels[0].formattedContextBadge, "1.0M")
+        XCTAssertEqual(ccModels[1].apiProtocol, .openAIChatCompletions)
+        XCTAssertEqual(ccModels[1].supportedProtocols, [.openAIChatCompletions, .openAIResponses])
+        XCTAssertEqual(ccModels[2].apiProtocol, .openAIChatCompletions)
+        XCTAssertEqual(ccModels[2].supportedProtocols.count, 3)
+
+        // 2. OpenCode Zen parsing: filters embeddings/images, maps Gemini interactions->googleGemini with base_url override
+        let ocJSON = Data("""
+        {
+          "object": "list",
+          "data": [
+            {"id": "gemini-3.5-flash", "name": "Gemini 3.5 Flash", "type": "chat", "family": "gemini-flash", "release_date": "2026-05-19", "limit": {"context": 1048576}, "recommended_api": "interactions", "api": {"generate-content": {"base_url": "https://opencode.ai/inference/google/v1beta"}, "interactions": {"base_url": "https://opencode.ai/inference/google/v1beta"}}},
+            {"id": "claude-sonnet-4-6", "name": "Claude Sonnet 4.6", "type": "chat", "family": "claude-sonnet", "release_date": "2026-03-01", "limit": {"context": 1000000}, "recommended_api": "messages", "api": {"messages": {"base_url": "https://opencode.ai/inference/anthropic/v1"}}},
+            {"id": "gpt-5.2", "name": "GPT-5.2", "type": "chat", "family": "gpt", "release_date": "2026-04-01", "recommended_api": "responses", "api": {"responses": {"base_url": "https://opencode.ai/inference/openai/v1"}}},
+            {"id": "gpt-5.1", "name": "GPT-5.1", "type": "chat", "family": "gpt", "release_date": "2026-01-01", "recommended_api": "responses", "api": {"responses": {"base_url": "https://opencode.ai/inference/openai/v1"}}},
+            {"id": "text-embedding-3-small", "name": "Embed", "type": "embedding", "recommended_api": "embeddings", "api": {"embeddings": {"base_url": "https://opencode.ai/inference/openai/v1"}}}
+          ]
+        }
+        """.utf8)
+        let ocModels = try LLMModelCatalogService.parseModelsResponse(ocJSON, preset: .openCode)
+        XCTAssertEqual(ocModels.map(\.id), ["gemini-3.5-flash", "claude-sonnet-4-6", "gpt-5.2", "gpt-5.1"])
+        XCTAssertTrue(ocModels.allSatisfy { !$0.isSelected })
+        XCTAssertEqual(ocModels[0].apiProtocol, .googleGemini)
+        XCTAssertEqual(ocModels[0].endpointOverrideURL, "https://opencode.ai/inference/google/v1beta")
+        XCTAssertEqual(ocModels[1].apiProtocol, .anthropicMessages)
+        XCTAssertEqual(ocModels[2].apiProtocol, .openAIResponses)
+
+        let latestPerFamily = LLMModelCatalogService.latestModelsPerFamily(from: ocModels)
+        XCTAssertEqual(latestPerFamily.map(\.id), ["gemini-3.5-flash", "claude-sonnet-4-6", "gpt-5.2"])
+
+        // 3. DeepSeek & MiniMax filtering non-chat models (speech/video/hailuo)
+        let mmJSON = Data("""
+        {
+          "data": [
+            {"id": "MiniMax-M4"},
+            {"id": "speech-2.8-hd"},
+            {"id": "MiniMax-Hailuo-2.3"},
+            {"id": "MiniMax-H3-Image"}
+          ]
+        }
+        """.utf8)
+        let mmModels = try LLMModelCatalogService.parseModelsResponse(mmJSON, preset: .miniMax)
+        XCTAssertEqual(mmModels.map(\.id), ["MiniMax-M4"])
+        XCTAssertFalse(mmModels[0].isSelected)
+
+        // 4. Merge preserves existing selection, protocol override, and manual models
+        var existing = ocModels
+        existing[1].isSelected = true // user picked claude-sonnet-4-6
+        existing.append(LLMModelConfig(id: "custom-manual-model", displayName: "Manual", apiProtocol: .openAIChatCompletions, isSelected: true, isManual: true))
+        let merged = LLMModelCatalogService.mergeFetchedModels(ocModels, into: existing)
+        XCTAssertEqual(merged.first(where: { $0.id == "claude-sonnet-4-6" })?.isSelected, true)
+        XCTAssertEqual(merged.first(where: { $0.id == "gpt-5.2" })?.isSelected, false)
+        XCTAssertNotNil(merged.first(where: { $0.id == "custom-manual-model" && $0.isManual && $0.isSelected }))
+    }
+
+    func testProviderLevelSelectionVisibilityAndLegacyMigration() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("easylib-provider-level-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let scopedKeychain = KeychainStore.scoped(for: root)
+        let suiteName = "easylib.test.provider.level.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer {
+            scopedKeychain.deleteAll()
+            defaults.removePersistentDomain(forName: suiteName)
+            try? fm.removeItem(at: root)
+        }
+
+        // 1. Legacy single-model JSON migrates cleanly into Provider + 1 selected model
+        let legacyID = UUID()
+        let legacyJSON = """
+        [
+          {
+            "id": "\(legacyID.uuidString)",
+            "isEnabled": true,
+            "name": "老配置 DeepSeek",
+            "apiProtocol": "openai_chat_completions",
+            "baseURL": "https://api.deepseek.com/v1",
+            "model": "deepseek-chat",
+            "apiKey": "sk-legacy-123",
+            "thinkingMode": "default",
+            "systemPrompt": "",
+            "userPromptTemplate": ""
+          }
+        ]
+        """
+        try Data(legacyJSON.utf8).write(to: root.appendingPathComponent("llm_providers.json"))
+
+        let store = ChatStore(baseDirectory: root, keychain: scopedKeychain, userDefaults: defaults)
+        XCTAssertEqual(store.providers.count, 1)
+        XCTAssertEqual(store.providers.first?.preset, .deepSeek)
+        XCTAssertEqual(store.providers.first?.selectedModels.map(\.id), ["deepseek-chat"])
+        XCTAssertEqual(store.selectableProviders.count, 1)
+        XCTAssertEqual(store.activeSelection?.model.id, "deepseek-chat")
+        XCTAssertEqual(scopedKeychain.get(account: "provider.\(legacyID.uuidString)"), "sk-legacy-123")
+
+        // 2. Provider with 0 selected models MUST NOT appear in selectableProviders (model capsule)
+        var ccProvider = LLMProviderConfig.makePreset(.commandCode)
+        ccProvider.apiKey = "cc-key"
+        ccProvider.models = [
+            LLMModelConfig(id: "claude-sonnet-5", displayName: "Claude Sonnet 5", apiProtocol: .anthropicMessages, isSelected: false),
+            LLMModelConfig(id: "gpt-6.2-sol", displayName: "GPT-6.2 Sol", apiProtocol: .openAIChatCompletions, isSelected: false)
+        ]
+        let addedCC = store.addProvider(ccProvider)
+        XCTAssertFalse(store.selectableProviders.contains(where: { $0.id == addedCC.id }))
+
+        // Once user checks 2 models, provider appears in selectableProviders and each model resolves to its own protocol & URL
+        var updatedCC = addedCC
+        updatedCC.models[0].isSelected = true
+        updatedCC.models[1].isSelected = true
+        store.updateProvider(updatedCC)
+        XCTAssertTrue(store.selectableProviders.contains(where: { $0.id == addedCC.id }))
+
+        let claudeReq = updatedCC.resolvedRequestConfig(for: "claude-sonnet-5")
+        XCTAssertEqual(claudeReq.apiProtocol, .anthropicMessages)
+        XCTAssertEqual(try LLMChatService.endpointURL(for: claudeReq).absoluteString, "https://api.commandcode.ai/provider/v1/messages")
+
+        let gptReq = updatedCC.resolvedRequestConfig(for: "gpt-6.2-sol")
+        XCTAssertEqual(gptReq.apiProtocol, .openAIChatCompletions)
+        XCTAssertEqual(try LLMChatService.endpointURL(for: gptReq).absoluteString, "https://api.commandcode.ai/provider/v1/chat/completions")
+
+        // 3. Selecting a model persists providerID + modelID on conversation and survives reload
+        let conv = store.createConversation(title: "多模型会话")
+        store.selectModel(providerID: addedCC.id, modelID: "claude-sonnet-5")
+        store.appendMessage(ChatMessage(role: .user, content: "测试多模型记忆"), to: conv.id)
+
+        let reloaded = ChatStore(baseDirectory: root, keychain: scopedKeychain, userDefaults: defaults)
+        XCTAssertEqual(reloaded.activeSelection?.provider.id, addedCC.id)
+        XCTAssertEqual(reloaded.activeSelection?.model.id, "claude-sonnet-5")
+        let persistedConv = try XCTUnwrap(reloaded.conversation(id: conv.id))
+        XCTAssertEqual(persistedConv.providerID, addedCC.id)
+        XCTAssertEqual(persistedConv.modelID, "claude-sonnet-5")
+
+        // 4. Unchecking all models of a provider removes it from selectableProviders & falls back cleanly
+        updatedCC.models[0].isSelected = false
+        updatedCC.models[1].isSelected = false
+        reloaded.updateProvider(updatedCC)
+        XCTAssertFalse(reloaded.selectableProviders.contains(where: { $0.id == addedCC.id }))
+        XCTAssertEqual(reloaded.activeSelection?.provider.id, legacyID)
+        XCTAssertEqual(reloaded.activeSelection?.model.id, "deepseek-chat")
     }
 
     private func jsonLiteral(_ dict: [String: Any]) throws -> String {

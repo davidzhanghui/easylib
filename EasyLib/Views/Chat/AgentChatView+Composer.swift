@@ -324,8 +324,8 @@ extension AgentChatView {
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
 
-                // Model switcher chip row (only when more than one model is enabled)
-                if store.enabledProviders.count > 1 {
+                // Model switcher chip row (shown whenever at least 1 provider has selected models)
+                if !store.selectableProviders.isEmpty {
                     HStack(spacing: 6) {
                         modelChipMenu
                         Spacer(minLength: 0)
