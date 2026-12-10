@@ -208,7 +208,11 @@ struct AgentChatView: View {
                             },
                             onNewConversation: {
                                 stopStreaming()
-                                _ = store.createConversation()
+                                let wasAlreadyDraft = store.isInDraftConversation
+                                _ = store.startNewConversation()
+                                if wasAlreadyDraft {
+                                    showToast("当前已是全新对话")
+                                }
                             },
                             onExportQuickNote: { convID, kind in
                                 if let conv = store.conversation(id: convID) {
@@ -440,7 +444,11 @@ struct AgentChatView: View {
                             Menu {
                                 Button {
                                     stopStreaming()
-                                    _ = store.createConversation()
+                                    let wasAlreadyDraft = store.isInDraftConversation
+                                    _ = store.startNewConversation()
+                                    if wasAlreadyDraft {
+                                        showToast("当前已是全新对话")
+                                    }
                                 } label: {
                                     Label("新建对话", systemImage: "square.and.pencil")
                                 }
@@ -667,10 +675,14 @@ struct AgentChatView: View {
                         },
                         onNewConversation: {
                             stopStreaming()
-                            _ = store.createConversation()
+                            let wasAlreadyDraft = store.isInDraftConversation
+                            _ = store.startNewConversation()
                             withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
                                 isDrawerOpen = false
                                 drawerDragOffset = 0
+                            }
+                            if wasAlreadyDraft {
+                                showToast("当前已是全新对话")
                             }
                         },
                         onExportQuickNote: { convID, kind in
@@ -807,7 +819,7 @@ struct AgentChatView: View {
             }
         } label: {
             VStack(spacing: 1) {
-                Text(currentConversation?.title ?? "Agent 聊天")
+                Text(currentConversation?.title ?? "新对话")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(1)

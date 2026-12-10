@@ -13,8 +13,14 @@ final class ChatStore {
 
     private(set) var providers: [LLMProviderConfig] = []
     private(set) var conversationIndex: [ChatConversationIndexEntry] = []
+    private(set) var draftConversation: ChatConversation?
     private(set) var deepSeekToolsConfig: DeepSeekToolsConfig = DeepSeekToolsConfig()
     private(set) var lastChatTabUsedAt: Date?
+
+    var isInDraftConversation: Bool {
+        guard let draft = draftConversation else { return false }
+        return activeConversationID == draft.id
+    }
 
     var reasoningRetentionPolicy: ChatReasoningRetentionPolicy = .keepAll {
         didSet {
@@ -29,8 +35,11 @@ final class ChatStore {
     var activeConversationID: UUID? {
         didSet {
             guard !isApplyingLoadedState else { return }
+            if let draft = draftConversation, activeConversationID != draft.id {
+                draftConversation = nil
+            }
             rememberActiveConversation()
-            if let activeConversationID {
+            if let activeConversationID, activeConversationID != draftConversation?.id {
                 preloadConversationIfNeeded(id: activeConversationID)
             }
         }
@@ -113,12 +122,18 @@ final class ChatStore {
     /// Read-only access to the active conversation without mutating observable state inside the getter.
     var activeConversation: ChatConversation? {
         if let activeConversationID {
+            if let draft = draftConversation, draft.id == activeConversationID {
+                return draft
+            }
             if let cached = loadedConversations[activeConversationID] {
                 return cached
             }
             if conversationIndex.contains(where: { $0.id == activeConversationID }) {
                 return storageEngine.loadConversation(id: activeConversationID)
             }
+        }
+        if let draft = draftConversation {
+            return draft
         }
         if let firstID = conversationIndex.first?.id {
             return loadedConversations[firstID] ?? storageEngine.loadConversation(id: firstID)
@@ -143,6 +158,9 @@ final class ChatStore {
     }
 
     func conversation(id: UUID) -> ChatConversation? {
+        if let draft = draftConversation, draft.id == id {
+            return draft
+        }
         if let cached = loadedConversations[id] {
             touchLoadedConversationLRU(id)
             return cached
@@ -254,7 +272,12 @@ final class ChatStore {
         }
         saveProviders()
         rememberSelectedProvider()
+        if var draft = draftConversation, draft.providerID == id {
+            draft.providerID = selectedProviderID
+            draftConversation = draft
+        }
         if let convID = activeConversationID,
+           convID != draftConversation?.id,
            let current = conversation(id: convID),
            current.providerID == id {
             mutateConversation(id: convID, persist: true) { conv in
@@ -269,6 +292,12 @@ final class ChatStore {
         guard selectedProviderID != id else { return }
 
         selectedProviderID = id
+
+        if var draft = draftConversation, activeConversationID == draft.id {
+            draft.providerID = id
+            draftConversation = draft
+            return
+        }
 
         guard let convID = activeConversationID,
               let current = conversation(id: convID),
@@ -289,6 +318,9 @@ final class ChatStore {
 
     private func rememberActiveConversation() {
         guard let userDefaults else { return }
+        if let id = activeConversationID, id == draftConversation?.id {
+            return
+        }
         if let id = activeConversationID {
             userDefaults.set(id.uuidString, forKey: Self.lastActiveConversationDefaultsKey)
         } else {
@@ -354,12 +386,40 @@ final class ChatStore {
 
     // MARK: - Conversation Management
 
+    /// 开启一段仅存在于内存的草稿态新对话，直到发出第一条消息才真正落盘与写入会话列表。
+    @discardableResult
+    func startNewConversation(
+        providerID: UUID? = nil,
+        createdAt: Date = Date()
+    ) -> ChatConversation {
+        if var existingDraft = draftConversation, activeConversationID == existingDraft.id {
+            if let providerID {
+                existingDraft.providerID = providerID
+                draftConversation = existingDraft
+            }
+            return existingDraft
+        }
+        let draft = ChatConversation(
+            title: "新对话",
+            providerID: providerID ?? selectedProviderID ?? activeProvider?.id,
+            createdAt: createdAt,
+            updatedAt: createdAt
+        )
+        draftConversation = draft
+        activeConversationID = draft.id
+        return draft
+    }
+
     @discardableResult
     func createConversation(
         title: String = "新对话",
         providerID: UUID? = nil,
         createdAt: Date = Date()
     ) -> ChatConversation {
+        if title.trimmingCharacters(in: .whitespacesAndNewlines) == "新对话" {
+            return startNewConversation(providerID: providerID, createdAt: createdAt)
+        }
+        draftConversation = nil
         let conv = ChatConversation(
             title: title,
             providerID: providerID ?? selectedProviderID ?? activeProvider?.id,
@@ -374,15 +434,18 @@ final class ChatStore {
 
     func ensureActiveConversation() -> ChatConversation {
         if let current = activeConversation {
-            activeConversationID = current.id
-            preloadConversationIfNeeded(id: current.id)
+            if current.id != draftConversation?.id {
+                activeConversationID = current.id
+                preloadConversationIfNeeded(id: current.id)
+            }
             return current
         }
-        return createConversation()
+        return startNewConversation()
     }
 
     func selectConversation(id: UUID) {
         guard let entry = conversationIndex.first(where: { $0.id == id }) else { return }
+        draftConversation = nil
         preloadConversationIfNeeded(id: id)
         activeConversationID = entry.id
         if let pid = entry.providerID, enabledProviders.contains(where: { $0.id == pid }) {
@@ -396,7 +459,7 @@ final class ChatStore {
         rememberLastChatTabUsedAt()
     }
 
-    /// 每次进入/回到聊天 Tab 时检查距离上次使用是否已超过阈值；超时且当前不在空白会话则自动新建会话。
+    /// 每次进入/回到聊天 Tab 时检查距离上次使用是否已超过阈值；超时且当前不在空白会话则自动开启草稿态新会话。
     @discardableResult
     func handleChatTabEntered(
         at now: Date = Date(),
@@ -405,7 +468,7 @@ final class ChatStore {
     ) -> Bool {
         defer { recordChatTabActivity(at: now) }
 
-        guard !isBusy, !conversationIndex.isEmpty else {
+        guard !isBusy, !conversationIndex.isEmpty, !isInDraftConversation else {
             return false
         }
 
@@ -420,7 +483,7 @@ final class ChatStore {
             return false
         }
 
-        _ = createConversation(createdAt: now)
+        _ = startNewConversation(createdAt: now)
         return true
     }
 
@@ -518,6 +581,7 @@ final class ChatStore {
         )
         cacheLoadedConversation(forked)
         persistSingleConversationImmediately(forked, reorderIndex: true)
+        draftConversation = nil
         activeConversationID = forked.id
         return forked
     }
@@ -553,6 +617,14 @@ final class ChatStore {
     }
 
     func deleteConversation(id: UUID) {
+        if draftConversation?.id == id {
+            draftConversation = nil
+            if activeConversationID == id {
+                activeConversationID = conversationIndex.first?.id
+            }
+            return
+        }
+
         if let target = loadedConversations[id] ?? storageEngine.loadConversation(id: id) {
             for msg in target.messages {
                 for att in msg.attachments {
@@ -587,7 +659,13 @@ final class ChatStore {
     }
 
     func clearMessages(in conversationID: UUID) {
+        if draftConversation?.id == conversationID {
+            return
+        }
         guard let existing = conversation(id: conversationID) else { return }
+        let wasActive = (activeConversationID == conversationID)
+        let preservedProviderID = existing.providerID
+
         for msg in existing.messages {
             for att in msg.attachments {
                 try? FileManager.default.removeItem(at: attachmentURL(for: att))
@@ -598,19 +676,19 @@ final class ChatStore {
             removeCachedTTSFiles(forMessageID: msg.id)
         }
 
-        mutateConversation(id: conversationID, persist: true) { conv in
-            conv.messages.removeAll()
-            conv.title = "新对话"
-            conv.compressedContext = nil
-            conv.compressedThroughMessageCount = 0
-            conv.lastKnownPromptTokens = 0
-            conv.lastPromptMeasuredAtMessageCount = 0
-            conv.compressionCount = 0
-            conv.hasLLMTitle = false
-            conv.isTitleManuallyEdited = false
-            conv.exportedIdeaFingerprint = nil
-            conv.exportedTaskFingerprint = nil
-            conv.updatedAt = Date()
+        loadedConversations.removeValue(forKey: conversationID)
+        lruConversationIDs.removeAll { $0 == conversationID }
+        dirtyConversationIDs.remove(conversationID)
+        conversationIndex.removeAll { $0.id == conversationID }
+
+        let indexSnapshot = conversationIndex
+        persistenceQueue.sync {
+            storageEngine.deleteConversationFile(id: conversationID)
+            storageEngine.saveIndex(indexSnapshot)
+        }
+
+        if wasActive {
+            _ = startNewConversation(providerID: preservedProviderID)
         }
         cleanupOrphanedAttachments()
     }
@@ -703,22 +781,55 @@ final class ChatStore {
     }
 
     func appendMessage(_ message: ChatMessage, to conversationID: UUID) {
+        if let draft = draftConversation, draft.id == conversationID {
+            let effectiveCreatedAt = max(draft.createdAt, message.createdAt)
+            var conv = ChatConversation(
+                id: draft.id,
+                title: draft.title,
+                providerID: draft.providerID ?? selectedProviderID ?? activeProvider?.id,
+                isPinned: draft.isPinned,
+                messages: draft.messages,
+                createdAt: effectiveCreatedAt,
+                updatedAt: effectiveCreatedAt,
+                compressedContext: draft.compressedContext,
+                compressedThroughMessageCount: draft.compressedThroughMessageCount,
+                lastKnownPromptTokens: draft.lastKnownPromptTokens,
+                lastPromptMeasuredAtMessageCount: draft.lastPromptMeasuredAtMessageCount,
+                compressionCount: draft.compressionCount,
+                hasLLMTitle: draft.hasLLMTitle,
+                isTitleManuallyEdited: draft.isTitleManuallyEdited,
+                exportedIdeaFingerprint: draft.exportedIdeaFingerprint,
+                exportedTaskFingerprint: draft.exportedTaskFingerprint
+            )
+            draftConversation = nil
+            applyAppendedMessage(message, to: &conv)
+            cacheLoadedConversation(conv)
+            persistSingleConversationImmediately(conv, reorderIndex: true)
+            activeConversationID = conv.id
+            rememberActiveConversation()
+            return
+        }
+
         mutateConversation(id: conversationID, persist: true) { conv in
-            conv.messages.append(message)
-            conv.updatedAt = Date()
-            if message.role == .user && conv.title == "新对话" && !conv.isTitleManuallyEdited {
-                let trimmed = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !trimmed.isEmpty {
-                    let firstLine = trimmed.components(separatedBy: .newlines).first ?? trimmed
-                    let short = ChatContextHelper.sanitizeShortTitle(firstLine, maxLength: 14)
-                    conv.title = short.isEmpty ? "新对话" : (firstLine.count > 14 ? "\(short)…" : short)
-                } else if !message.attachments.isEmpty {
-                    conv.title = "图片对话"
-                } else if let firstFile = message.fileAttachments.first {
-                    let stem = (firstFile.displayName as NSString).deletingPathExtension
-                    let short = ChatContextHelper.sanitizeShortTitle(stem, maxLength: 14)
-                    conv.title = short.isEmpty ? "文档对话" : short
-                }
+            applyAppendedMessage(message, to: &conv)
+        }
+    }
+
+    private func applyAppendedMessage(_ message: ChatMessage, to conv: inout ChatConversation) {
+        conv.messages.append(message)
+        conv.updatedAt = Date()
+        if message.role == .user && conv.title == "新对话" && !conv.isTitleManuallyEdited {
+            let trimmed = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                let firstLine = trimmed.components(separatedBy: .newlines).first ?? trimmed
+                let short = ChatContextHelper.sanitizeShortTitle(firstLine, maxLength: 14)
+                conv.title = short.isEmpty ? "新对话" : (firstLine.count > 14 ? "\(short)…" : short)
+            } else if !message.attachments.isEmpty {
+                conv.title = "图片对话"
+            } else if let firstFile = message.fileAttachments.first {
+                let stem = (firstFile.displayName as NSString).deletingPathExtension
+                let short = ChatContextHelper.sanitizeShortTitle(stem, maxLength: 14)
+                conv.title = short.isEmpty ? "文档对话" : short
             }
         }
     }
@@ -1029,6 +1140,11 @@ final class ChatStore {
         persist: Bool,
         _ body: (inout ChatConversation) -> Void
     ) {
+        if var draft = draftConversation, draft.id == id {
+            body(&draft)
+            draftConversation = draft
+            return
+        }
         guard var conv = conversation(id: id) else { return }
         body(&conv)
         cacheLoadedConversation(conv)
@@ -1294,6 +1410,7 @@ final class ChatStore {
 
         // 仅加载轻量会话索引（首次升级自动从旧版 chat_conversations.json 迁移拆分与压缩）
         conversationIndex = storageEngine.loadIndexOrMigrateLegacy()
+        let prunedBlankIDs = prunePersistedBlankConversationsOnLoad()
 
         if let userDefaults,
            let rawPolicy = userDefaults.string(forKey: Self.reasoningRetentionPolicyDefaultsKey),
@@ -1313,14 +1430,24 @@ final class ChatStore {
 
         if let userDefaults,
            let raw = userDefaults.string(forKey: Self.lastActiveConversationDefaultsKey),
-           let savedID = UUID(uuidString: raw),
-           conversationIndex.contains(where: { $0.id == savedID }) {
-            activeConversationID = savedID
+           let savedID = UUID(uuidString: raw) {
+            if conversationIndex.contains(where: { $0.id == savedID }) {
+                activeConversationID = savedID
+            } else if prunedBlankIDs.contains(savedID) {
+                let draft = ChatConversation(
+                    title: "新对话",
+                    providerID: selectedProviderID ?? activeProvider?.id
+                )
+                draftConversation = draft
+                activeConversationID = draft.id
+            } else {
+                activeConversationID = conversationIndex.first?.id
+            }
         } else {
             activeConversationID = conversationIndex.first?.id
         }
 
-        if let activeConversationID {
+        if let activeConversationID, activeConversationID != draftConversation?.id {
             preloadConversationIfNeeded(id: activeConversationID)
         }
 
@@ -1366,7 +1493,7 @@ final class ChatStore {
 
     func saveConversations(debounced: Bool = false) {
         if debounced {
-            if let activeConversationID {
+            if let activeConversationID, activeConversationID != draftConversation?.id {
                 scheduleDebouncedSave(for: activeConversationID)
             }
             return
@@ -1377,7 +1504,7 @@ final class ChatStore {
         hasUnsavedDebouncedChanges = false
 
         let idsToSave: Set<UUID> = dirtyConversationIDs.isEmpty
-            ? (activeConversationID.map { [$0] } ?? [])
+            ? (activeConversationID.flatMap { $0 == draftConversation?.id ? nil : [$0] } ?? [])
             : dirtyConversationIDs
         let snapshots = idsToSave.compactMap { loadedConversations[$0] }
         dirtyConversationIDs.removeAll()
@@ -1394,6 +1521,27 @@ final class ChatStore {
                 storageEngine.saveIndex(indexSnapshot)
             }
         }
+    }
+
+    @discardableResult
+    private func prunePersistedBlankConversationsOnLoad() -> Set<UUID> {
+        let blankIDs = Set(
+            conversationIndex
+                .filter { $0.messageCount == 0 && !$0.hasCompressedContext && !$0.isPinned && $0.title == "新对话" }
+                .map(\.id)
+        )
+        guard !blankIDs.isEmpty else { return [] }
+
+        conversationIndex.removeAll { blankIDs.contains($0.id) }
+        let indexSnapshot = conversationIndex
+        let engine = storageEngine
+        persistenceQueue.sync {
+            for id in blankIDs {
+                engine.deleteConversationFile(id: id)
+            }
+            engine.saveIndex(indexSnapshot)
+        }
+        return blankIDs
     }
 
     /// Immediately writes any throttled conversation updates to disk (e.g. when entering background).

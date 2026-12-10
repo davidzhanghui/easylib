@@ -3534,22 +3534,26 @@ final class EasyLibTests: XCTestCase {
         XCTAssertEqual(store.activeConversationID, firstConv.id)
         XCTAssertEqual(store.conversations.count, 1)
 
-        // 3. Over 1 hour when idle -> creates and enters a fresh blank conversation
+        // 3. Over 1 hour when idle -> enters a fresh in-memory draft conversation (not persisted yet)
         let tEnterOverHour = t0.addingTimeInterval(3599 + 3600 + 3601)
         let didCreateAfterOneHour = store.handleChatTabEntered(at: tEnterOverHour, isBusy: false)
         XCTAssertTrue(didCreateAfterOneHour)
-        XCTAssertEqual(store.conversations.count, 2)
+        XCTAssertTrue(store.isInDraftConversation)
+        XCTAssertEqual(store.conversations.count, 1)
+        XCTAssertEqual(store.conversationIndex.count, 1)
         let freshConv = try XCTUnwrap(store.activeConversation)
         XCTAssertNotEqual(freshConv.id, firstConv.id)
         XCTAssertTrue(freshConv.messages.isEmpty)
+        XCTAssertFalse(fm.fileExists(atPath: store.storageEngine.conversationFileURL(for: freshConv.id).path))
 
-        // 4. Staying on the fresh blank conversation after another 2 hours -> do not duplicate blank conversations
+        // 4. Staying on the fresh blank draft after another 2 hours -> do not duplicate blank conversations
         let didDuplicateBlank = store.handleChatTabEntered(at: tEnterOverHour.addingTimeInterval(7200))
         XCTAssertFalse(didDuplicateBlank)
-        XCTAssertEqual(store.conversations.count, 2)
+        XCTAssertTrue(store.isInDraftConversation)
+        XCTAssertEqual(store.conversations.count, 1)
         XCTAssertEqual(store.activeConversationID, freshConv.id)
 
-        // 5. Cold relaunch within 1 hour restores the last active conversation; over 1 hour creates a new one
+        // 5. Cold relaunch within 1 hour restores the last active conversation; over 1 hour enters a draft conversation
         let targetConv = store.createConversation(title: "最近会话", createdAt: tEnterOverHour.addingTimeInterval(7300))
         store.appendMessage(ChatMessage(role: .user, content: "继续聊"), to: targetConv.id)
         let tColdBase = tEnterOverHour.addingTimeInterval(7310)
@@ -3557,12 +3561,16 @@ final class EasyLibTests: XCTestCase {
 
         let relaunchedWithinHour = ChatStore(baseDirectory: root, keychain: scopedKeychain, userDefaults: defaults)
         XCTAssertEqual(relaunchedWithinHour.activeConversationID, targetConv.id)
+        XCTAssertFalse(relaunchedWithinHour.isInDraftConversation)
         XCTAssertFalse(relaunchedWithinHour.handleChatTabEntered(at: tColdBase.addingTimeInterval(1800)))
         XCTAssertEqual(relaunchedWithinHour.activeConversationID, targetConv.id)
 
         let relaunchedAfterHour = ChatStore(baseDirectory: root, keychain: scopedKeychain, userDefaults: defaults)
         XCTAssertEqual(relaunchedAfterHour.activeConversationID, targetConv.id)
+        let countBeforeTimeout = relaunchedAfterHour.conversations.count
         XCTAssertTrue(relaunchedAfterHour.handleChatTabEntered(at: tColdBase.addingTimeInterval(1800 + 3601)))
+        XCTAssertTrue(relaunchedAfterHour.isInDraftConversation)
+        XCTAssertEqual(relaunchedAfterHour.conversations.count, countBeforeTimeout)
         XCTAssertNotEqual(relaunchedAfterHour.activeConversationID, targetConv.id)
         XCTAssertTrue(relaunchedAfterHour.activeConversation?.messages.isEmpty == true)
 
@@ -3800,6 +3808,105 @@ final class EasyLibTests: XCTestCase {
         let cacheClearResult = store.clearTransientCaches()
         XCTAssertGreaterThanOrEqual(cacheClearResult.removedFiles, 1)
         XCTAssertEqual(store.storageBreakdown().ttsCacheDiskBytes, 0)
+    }
+
+    func testDraftNewConversationLazyPersistenceAndLegacyBlankCleanup() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("easylib-chat-draft-\(UUID().uuidString)", isDirectory: true)
+        let scopedKeychain = KeychainStore.scoped(for: root)
+        let suiteName = "easylib.test.draft.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer {
+            scopedKeychain.deleteAll()
+            defaults.removePersistentDomain(forName: suiteName)
+            try? fm.removeItem(at: root)
+        }
+
+        let store = ChatStore(baseDirectory: root, keychain: scopedKeychain, userDefaults: defaults)
+        let p1 = store.addProvider(LLMProviderConfig(name: "模型 A"))
+        let p2 = store.addProvider(LLMProviderConfig(name: "模型 B"))
+
+        // 1. Repeatedly starting new conversations reuses the same in-memory draft without persisting
+        let d1 = store.startNewConversation()
+        let d2 = store.createConversation()
+        let d3 = store.startNewConversation()
+        XCTAssertEqual(d1.id, d2.id)
+        XCTAssertEqual(d2.id, d3.id)
+        XCTAssertTrue(store.isInDraftConversation)
+        XCTAssertTrue(store.conversationIndex.isEmpty)
+        XCTAssertFalse(fm.fileExists(atPath: store.storageEngine.conversationFileURL(for: d1.id).path))
+        XCTAssertNil(defaults.string(forKey: "AgentChat.lastActiveConversationID"))
+
+        // 2. Switching provider in draft updates memory only without writing to disk
+        store.selectProvider(id: p2.id)
+        XCTAssertEqual(store.draftConversation?.providerID, p2.id)
+        XCTAssertTrue(store.conversationIndex.isEmpty)
+
+        // 3. Switching to a persisted conversation discards the draft cleanly
+        let existing = store.createConversation(title: "已有会话")
+        store.appendMessage(ChatMessage(role: .user, content: "历史消息"), to: existing.id)
+        let draftBeforeSwitch = store.startNewConversation()
+        XCTAssertTrue(store.isInDraftConversation)
+        store.selectConversation(id: existing.id)
+        XCTAssertFalse(store.isInDraftConversation)
+        XCTAssertNil(store.draftConversation)
+        XCTAssertEqual(store.conversationIndex.map(\.id), [existing.id])
+        XCTAssertNil(store.conversation(id: draftBeforeSwitch.id))
+
+        // 4. Sending the first message materializes the draft with the same ID and persists to disk + index + UserDefaults
+        let activeDraft = store.startNewConversation(providerID: p1.id)
+        XCTAssertTrue(store.isInDraftConversation)
+        store.appendMessage(ChatMessage(role: .user, content: "你好，这是第一条真实消息"), to: activeDraft.id)
+        XCTAssertFalse(store.isInDraftConversation)
+        XCTAssertNil(store.draftConversation)
+        XCTAssertEqual(store.activeConversationID, activeDraft.id)
+        XCTAssertEqual(defaults.string(forKey: "AgentChat.lastActiveConversationID"), activeDraft.id.uuidString)
+        XCTAssertTrue(store.conversationIndex.contains(where: { $0.id == activeDraft.id }))
+        XCTAssertTrue(fm.fileExists(atPath: store.storageEngine.conversationFileURL(for: activeDraft.id).path))
+
+        let reloadedAfterSend = ChatStore(baseDirectory: root, keychain: scopedKeychain, userDefaults: defaults)
+        let persisted = try XCTUnwrap(reloadedAfterSend.conversation(id: activeDraft.id))
+        XCTAssertEqual(persisted.messages.count, 1)
+        XCTAssertEqual(persisted.providerID, p1.id)
+        XCTAssertEqual(persisted.title, "你好，这是第一条真实消息")
+
+        // 5. Clearing messages on an active persisted conversation deletes it and enters a clean draft
+        reloadedAfterSend.clearMessages(in: activeDraft.id)
+        XCTAssertTrue(reloadedAfterSend.isInDraftConversation)
+        XCTAssertEqual(reloadedAfterSend.draftConversation?.providerID, p1.id)
+        XCTAssertFalse(reloadedAfterSend.conversationIndex.contains(where: { $0.id == activeDraft.id }))
+        XCTAssertFalse(fm.fileExists(atPath: reloadedAfterSend.storageEngine.conversationFileURL(for: activeDraft.id).path))
+
+        // 6. On load(), legacy persisted blank "新对话" entries are pruned automatically while keeping custom/pinned/non-empty ones
+        let blank1 = ChatConversation(title: "新对话", messages: [])
+        let blank2 = ChatConversation(title: "新对话", messages: [])
+        let pinnedBlank = ChatConversation(title: "新对话", isPinned: true, messages: [])
+        let customBlank = ChatConversation(title: "灵感草稿本", messages: [])
+        let nonEmpty = ChatConversation(title: "有效对话", messages: [ChatMessage(role: .user, content: "正文")])
+
+        let cleanupRoot = fm.temporaryDirectory.appendingPathComponent("easylib-chat-blank-prune-\(UUID().uuidString)", isDirectory: true)
+        let cleanupKeychain = KeychainStore.scoped(for: cleanupRoot)
+        let cleanupSuite = "easylib.test.blank.prune.\(UUID().uuidString)"
+        let cleanupDefaults = UserDefaults(suiteName: cleanupSuite)!
+        defer {
+            cleanupKeychain.deleteAll()
+            cleanupDefaults.removePersistentDomain(forName: cleanupSuite)
+            try? fm.removeItem(at: cleanupRoot)
+        }
+        try fm.createDirectory(at: cleanupRoot, withIntermediateDirectories: true)
+        let engine = ChatStorageEngine(baseDirectory: cleanupRoot)
+        let seededEntries = [blank1, blank2, pinnedBlank, customBlank, nonEmpty].map { engine.saveConversation($0) }
+        engine.saveIndex(seededEntries)
+        cleanupDefaults.set(blank1.id.uuidString, forKey: "AgentChat.lastActiveConversationID")
+
+        let cleanedStore = ChatStore(baseDirectory: cleanupRoot, keychain: cleanupKeychain, userDefaults: cleanupDefaults)
+        XCTAssertEqual(
+            Set(cleanedStore.conversationIndex.map(\.id)),
+            [pinnedBlank.id, customBlank.id, nonEmpty.id]
+        )
+        XCTAssertFalse(fm.fileExists(atPath: engine.conversationFileURL(for: blank1.id).path))
+        XCTAssertFalse(fm.fileExists(atPath: engine.conversationFileURL(for: blank2.id).path))
+        XCTAssertTrue(cleanedStore.isInDraftConversation, "上次停留在被清理的旧空白会话时应平滑进入内存草稿态")
     }
 
     private func jsonLiteral(_ dict: [String: Any]) throws -> String {

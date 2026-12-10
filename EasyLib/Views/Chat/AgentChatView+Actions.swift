@@ -161,10 +161,11 @@ extension AgentChatView {
         switch command {
         case .clear:
             stopStreaming()
-            if let current = currentConversation, current.messages.isEmpty, current.compressedContext == nil {
+            if store.isInDraftConversation
+                || (currentConversation?.messages.isEmpty == true && currentConversation?.compressedContext == nil) {
                 showToast("当前已是全新对话")
             } else {
-                _ = store.createConversation()
+                _ = store.startNewConversation()
                 showToast("已开启全新对话 (/clear)")
             }
 
