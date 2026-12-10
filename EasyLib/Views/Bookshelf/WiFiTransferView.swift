@@ -27,7 +27,8 @@ struct WiFiTransferView: View {
 
                         VStack(spacing: 4) {
                             Text(server.isRunning ? "Wi-Fi 传书服务已开启" : "正在启动局域网服务…")
-                                .font(.headline)
+                                .font(EasyLibTypography.displaySmall)
+                                .foregroundStyle(WeReadColors.ink)
                             Text("确保手机与电脑处于同一 Wi-Fi（如有代理需绕过局域网）")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
@@ -69,7 +70,11 @@ struct WiFiTransferView: View {
                                 }
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 11)
-                                .background(WeReadColors.secondaryCardBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .background(WeReadColors.surfaceSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(WeReadColors.hairline, lineWidth: 0.6)
+                                )
 
                                 // 6-digit PIN keycaps
                                 if !server.authToken.isEmpty {
@@ -105,7 +110,11 @@ struct WiFiTransferView: View {
                                                     .foregroundStyle(.primary)
                                                     .frame(maxWidth: .infinity)
                                                     .frame(height: 44)
-                                                    .background(WeReadColors.secondaryCardBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                                    .background(WeReadColors.surfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                                    .overlay(
+                                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                            .strokeBorder(WeReadColors.hairline, lineWidth: 0.6)
+                                                    )
                                             }
                                         }
                                     }
@@ -116,7 +125,7 @@ struct WiFiTransferView: View {
                         if let error = server.statusError {
                             Text(error)
                                 .font(.footnote)
-                                .foregroundStyle(.red)
+                                .foregroundStyle(WeReadColors.danger)
                         }
 
                         if let transfer = server.activeTransfer {
@@ -136,10 +145,10 @@ struct WiFiTransferView: View {
                                             server.cancelActiveTransfer()
                                         }
                                         .font(.caption2.weight(.semibold))
-                                        .foregroundStyle(.red)
+                                        .foregroundStyle(WeReadColors.danger)
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 3)
-                                        .background(Color.red.opacity(0.12), in: Capsule())
+                                        .background(WeReadColors.danger.opacity(0.12), in: Capsule())
                                         .buttonStyle(.plain)
                                     }
                                 }
@@ -184,7 +193,7 @@ struct WiFiTransferView: View {
                                 ForEach(Array(server.uploadedLogs.enumerated()), id: \.element.id) { index, log in
                                     HStack(alignment: .top, spacing: 10) {
                                         Image(systemName: log.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                                            .foregroundStyle(log.succeeded ? WeReadColors.freshGreen : .red)
+                                            .foregroundStyle(log.succeeded ? WeReadColors.freshGreen : WeReadColors.danger)
                                             .padding(.top, 2)
 
                                         VStack(alignment: .leading, spacing: 3) {
@@ -196,7 +205,7 @@ struct WiFiTransferView: View {
                                                 .foregroundStyle(.tertiary)
                                             Text(log.statusMessage)
                                                 .font(.caption)
-                                                .foregroundStyle(log.succeeded ? Color.secondary : Color.red)
+                                                .foregroundStyle(log.succeeded ? WeReadColors.mutedText : WeReadColors.danger)
                                         }
                                         Spacer()
                                     }

@@ -73,7 +73,7 @@ struct BookCoverView: View {
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2.5)
                                 .background(
-                                    Color(red: 0.93, green: 0.61, blue: 0.18),
+                                    WeReadColors.warmAmber,
                                     in: UnevenRoundedRectangle(
                                         topLeadingRadius: 0,
                                         bottomLeadingRadius: 5,
@@ -175,14 +175,14 @@ struct BookCoverView: View {
     }
 
     private func coverPalette(for title: String) -> (top: Color, bottom: Color) {
-        // Morandi bookish palettes: slate blue, pine ink, ochre brown, muted crimson, charcoal ink, bamboo teal
+        // Warm editorial Morandi palettes: terracotta ochre, pine ink, burnt umber, dusty slate, warm charcoal, muted teal
         let palettes: [(Color, Color)] = [
-            (Color(red: 0.23, green: 0.34, blue: 0.48), Color(red: 0.14, green: 0.22, blue: 0.33)),
-            (Color(red: 0.21, green: 0.39, blue: 0.35), Color(red: 0.13, green: 0.25, blue: 0.23)),
-            (Color(red: 0.42, green: 0.33, blue: 0.26), Color(red: 0.27, green: 0.20, blue: 0.15)),
-            (Color(red: 0.48, green: 0.26, blue: 0.29), Color(red: 0.31, green: 0.16, blue: 0.19)),
-            (Color(red: 0.27, green: 0.29, blue: 0.38), Color(red: 0.17, green: 0.18, blue: 0.25)),
-            (Color(red: 0.28, green: 0.40, blue: 0.42), Color(red: 0.17, green: 0.26, blue: 0.28))
+            (Color(red: 0.49, green: 0.31, blue: 0.25), Color(red: 0.32, green: 0.19, blue: 0.15)),
+            (Color(red: 0.24, green: 0.39, blue: 0.35), Color(red: 0.14, green: 0.25, blue: 0.22)),
+            (Color(red: 0.44, green: 0.34, blue: 0.25), Color(red: 0.28, green: 0.21, blue: 0.15)),
+            (Color(red: 0.32, green: 0.36, blue: 0.44), Color(red: 0.20, green: 0.23, blue: 0.29)),
+            (Color(red: 0.25, green: 0.24, blue: 0.22), Color(red: 0.15, green: 0.14, blue: 0.13)),
+            (Color(red: 0.34, green: 0.42, blue: 0.38), Color(red: 0.21, green: 0.27, blue: 0.24))
         ]
         let hash = title.unicodeScalars.reduce(UInt64(0)) { ($0 &* 31) &+ UInt64($1.value) }
         return palettes[Int(hash % UInt64(palettes.count))]

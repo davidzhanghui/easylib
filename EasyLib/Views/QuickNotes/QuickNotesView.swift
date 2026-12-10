@@ -7,6 +7,7 @@ struct QuickNotesView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Query(sort: \QuickNote.createdAt, order: .reverse) private var notes: [QuickNote]
 
@@ -14,7 +15,12 @@ struct QuickNotesView: View {
         horizontalSizeClass == .regular
     }
 
+    private var horizontalPadding: CGFloat {
+        WeReadAdaptiveLayout.horizontalPadding(isRegular: isRegularWidth)
+    }
+
     @State private var searchText = ""
+    @FocusState private var isSearchFocused: Bool
     @State private var filterMode: QuickNoteFilter = .all
     @State private var selectedTagFilter: String?
 
@@ -26,6 +32,13 @@ struct QuickNotesView: View {
 
     // Speech recognizer for bottom quick bar
     @State private var speech = SpeechRecognizerService()
+
+    // Keyboard visibility state
+    @State private var isKeyboardVisible = false
+
+    private var isAnyKeyboardActive: Bool {
+        isSearchFocused || isComposerFocused || isKeyboardVisible
+    }
 
     // Editor sheet state
     @State private var editingNote: QuickNote?
@@ -115,51 +128,36 @@ struct QuickNotesView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
+            VStack(spacing: 0) {
+                quickNotesHeader
+                    .weReadReadableWidth(maxWidth: 1080)
+
                 if notes.isEmpty {
                     emptyStateView
                 } else {
-                    VStack(spacing: 0) {
-                        filterBar
-                            .weReadReadableWidth(maxWidth: 1080)
-                        activeTagBar
-                            .weReadReadableWidth(maxWidth: 1080)
+                    filterBar
+                        .weReadReadableWidth(maxWidth: 1080)
+                    activeTagBar
+                        .weReadReadableWidth(maxWidth: 1080)
 
-                        if filteredNotes.isEmpty {
-                            ContentUnavailableView.search(text: searchText.isEmpty ? (selectedTagFilter ?? filterMode.rawValue) : searchText)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        } else if isRegularWidth {
-                            notesGrid
-                        } else {
-                            notesList
-                        }
+                    if filteredNotes.isEmpty {
+                        ContentUnavailableView.search(text: searchText.isEmpty ? (selectedTagFilter ?? filterMode.rawValue) : searchText)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                if isAnyKeyboardActive {
+                                    dismissKeyboard()
+                                }
+                            }
+                    } else if isRegularWidth {
+                        notesGrid
+                    } else {
+                        notesList
                     }
                 }
             }
             .background(WeReadColors.pageBackground)
-            .navigationTitle("速记")
-            .searchable(text: $searchText, prompt: "搜索灵感、任务或 #标签")
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if !filteredNotes.isEmpty {
-                        ShareLink(item: markdownExportText, subject: Text("轻阅速记导出")) {
-                            Image(systemName: "square.and.arrow.up")
-                        }
-                        .accessibilityLabel("导出 Markdown")
-                    }
-
-                    Button {
-                        if speech.isRecording {
-                            speech.stopRecording()
-                        }
-                        showNewNoteSheet = true
-                    } label: {
-                        Image(systemName: "plus")
-                            .fontWeight(.semibold)
-                    }
-                    .accessibilityLabel("新建速记")
-                }
-            }
+            .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 quickComposerBar
                     .weReadReadableWidth(maxWidth: 860)
@@ -185,7 +183,6 @@ struct QuickNotesView: View {
                     },
                     onDelete: nil
                 )
-                .presentationDetents([.medium, .large])
             }
             .sheet(item: $editingNote) { note in
                 QuickNoteEditorSheet(
@@ -213,16 +210,143 @@ struct QuickNotesView: View {
                         showToast("已删除速记")
                     }
                 )
-                .presentationDetents([.medium, .large])
             }
             .onDisappear {
                 speech.stopRecording()
+                dismissKeyboard()
             }
             .onChange(of: scenePhase) { _, newPhase in
                 if newPhase != .active {
                     speech.stopRecording()
                 }
             }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                isKeyboardVisible = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                isKeyboardVisible = false
+            }
+            .onChange(of: isSearchFocused) { _, focused in
+                if focused {
+                    isComposerFocused = false
+                }
+            }
+            .onChange(of: isComposerFocused) { _, focused in
+                if focused {
+                    isSearchFocused = false
+                }
+            }
+        }
+    }
+
+    // MARK: - Top Search & Editorial Header
+
+    private var quickNotesHeader: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 14.5, weight: .medium))
+                        .foregroundStyle(.secondary.opacity(0.85))
+
+                    TextField("搜索灵感、任务或 #标签", text: $searchText)
+                        .font(.system(size: 15))
+                        .focused($isSearchFocused)
+                        .submitLabel(.search)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onSubmit {
+                            dismissKeyboard()
+                        }
+
+                    if !searchText.isEmpty {
+                        Button {
+                            searchText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 15))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("清空搜索")
+                    }
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 40)
+                .background(WeReadColors.searchPillBackground, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(WeReadColors.cardBorder(for: colorScheme), lineWidth: 0.75)
+                )
+
+                if isSearchFocused || !searchText.isEmpty {
+                    Button("取消") {
+                        searchText = ""
+                        dismissKeyboard()
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(WeReadColors.accent)
+                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+            }
+            .animation(.easeOut(duration: 0.18), value: isSearchFocused || !searchText.isEmpty)
+            .padding(.horizontal, horizontalPadding)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+
+            HStack(alignment: .center, spacing: 14) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text("速记")
+                        .font(EasyLibTypography.editorialHeading(size: 23, weight: .medium))
+                        .foregroundStyle(WeReadColors.ink)
+
+                    if !notes.isEmpty {
+                        Text("\(notes.count) 条")
+                            .font(.system(size: 12, weight: .medium).monospacedDigit())
+                            .foregroundStyle(WeReadColors.mutedSoftText)
+                    }
+                }
+
+                Spacer(minLength: 8)
+
+                if !filteredNotes.isEmpty {
+                    ShareLink(item: markdownExportText, subject: Text("轻阅速记导出")) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 14, weight: .regular))
+                            Text("导出")
+                                .font(.system(size: 14.5, weight: .regular))
+                        }
+                        .foregroundStyle(WeReadColors.ink.opacity(0.82))
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("导出 Markdown")
+                }
+
+                Button {
+                    if speech.isRecording {
+                        speech.stopRecording()
+                    }
+                    dismissKeyboard()
+                    showNewNoteSheet = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus.circle")
+                            .font(.system(size: 15, weight: .regular))
+                        Text("新建")
+                            .font(.system(size: 14.5, weight: .regular))
+                    }
+                    .foregroundStyle(WeReadColors.accent)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("新建速记")
+            }
+            .padding(.horizontal, horizontalPadding)
+            .padding(.bottom, notes.isEmpty ? 6 : 4)
         }
     }
 
@@ -234,17 +358,17 @@ struct QuickNotesView: View {
 
             ZStack {
                 Circle()
-                    .fill(Color("AccentColor").opacity(0.12))
+                    .fill(WeReadColors.accent.opacity(0.12))
                     .frame(width: 78, height: 78)
                 Image(systemName: "waveform.and.mic")
                     .font(.system(size: 32, weight: .medium))
-                    .foregroundStyle(Color("AccentColor"))
+                    .foregroundStyle(WeReadColors.accent)
             }
 
             VStack(spacing: 6) {
                 Text("随时记下灵感与任务")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .font(EasyLibTypography.displayMedium)
+                    .foregroundStyle(WeReadColors.ink)
 
                 Text("在下方输入栏打字，或轻点麦克风直接语音速记。\n支持用 #标签 归类，纯本地保存。")
                     .font(.subheadline)
@@ -264,7 +388,7 @@ struct QuickNotesView: View {
                         .padding(.vertical, 9)
                 }
                 .buttonStyle(.bordered)
-                .tint(.orange)
+                .tint(WeReadColors.warmAmber)
 
                 Button {
                     draftKind = .task
@@ -284,6 +408,12 @@ struct QuickNotesView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if isAnyKeyboardActive {
+                dismissKeyboard()
+            }
+        }
     }
 
     private func count(for mode: QuickNoteFilter) -> Int {
@@ -313,6 +443,9 @@ struct QuickNotesView: View {
                         tint: chipTint(for: mode),
                         isSelected: filterMode == mode
                     ) {
+                        if isAnyKeyboardActive {
+                            dismissKeyboard()
+                        }
                         withAnimation(.easeInOut(duration: 0.16)) {
                             filterMode = mode
                         }
@@ -388,7 +521,14 @@ struct QuickNotesView: View {
             .padding(.bottom, 24)
             .weReadReadableWidth(maxWidth: 1080)
         }
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.immediately)
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                if isAnyKeyboardActive {
+                    dismissKeyboard()
+                }
+            }
+        )
     }
 
     private func quickNoteGridCard(_ note: QuickNote) -> some View {
@@ -466,7 +606,15 @@ struct QuickNotesView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .scrollDismissesKeyboard(.interactively)
+        .contentMargins(.top, 0, for: .scrollContent)
+        .scrollDismissesKeyboard(.immediately)
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                if isAnyKeyboardActive {
+                    dismissKeyboard()
+                }
+            }
+        )
     }
 
     private func noteRow(_ note: QuickNote) -> some View {
@@ -477,7 +625,7 @@ struct QuickNotesView: View {
                 } label: {
                     Image(systemName: note.isCompleted ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 21, weight: .medium))
-                        .foregroundStyle(note.isCompleted ? .green : Color("AccentColor"))
+                        .foregroundStyle(note.isCompleted ? WeReadColors.freshGreen : WeReadColors.accent)
                         .padding(.top, 1)
                 }
                 .buttonStyle(.plain)
@@ -490,13 +638,26 @@ struct QuickNotesView: View {
             }
 
             VStack(alignment: .leading, spacing: 7) {
-                Text(note.content)
-                    .font(.subheadline)
-                    .foregroundStyle(note.isCompleted ? .secondary : .primary)
-                    .strikethrough(note.isCompleted, color: .secondary)
-                    .lineSpacing(3)
-                    .lineLimit(6)
+                if QuickNoteRichContentHelper.containsRichMarkdown(note.content) {
+                    ChatMarkdownView(
+                        text: note.content,
+                        isStreaming: false,
+                        baseFontSize: 13.5
+                    )
+                    .opacity(note.isCompleted ? 0.6 : 1.0)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxHeight: 220, alignment: .top)
+                    .clipped()
+                    .allowsHitTesting(false)
+                } else {
+                    Text(note.content)
+                        .font(.subheadline)
+                        .foregroundStyle(note.isCompleted ? .secondary : .primary)
+                        .strikethrough(note.isCompleted, color: .secondary)
+                        .lineSpacing(3)
+                        .lineLimit(6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
 
                 if !note.allTags.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -510,14 +671,14 @@ struct QuickNotesView: View {
                                     Text("#\(tag)")
                                         .font(.caption2.weight(.medium))
                                         .foregroundStyle(
-                                            selectedTagFilter == tag ? .white : Color("AccentColor")
+                                            selectedTagFilter == tag ? .white : WeReadColors.accent
                                         )
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 3)
                                         .background(
                                             selectedTagFilter == tag
-                                                ? Color("AccentColor")
-                                                : Color("AccentColor").opacity(0.1),
+                                                ? WeReadColors.accent
+                                                : WeReadColors.accent.opacity(0.10),
                                             in: Capsule()
                                         )
                                 }
@@ -541,7 +702,7 @@ struct QuickNotesView: View {
                     if note.isPinned {
                         Image(systemName: "pin.fill")
                             .font(.caption2)
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(WeReadColors.warmAmber)
                     }
 
                     Spacer()
@@ -558,6 +719,7 @@ struct QuickNotesView: View {
             if speech.isRecording {
                 speech.stopRecording()
             }
+            dismissKeyboard()
             editingNote = note
         }
         .swipeActions(edge: .leading, allowsFullSwipe: false) {
@@ -569,7 +731,7 @@ struct QuickNotesView: View {
             } label: {
                 Label(note.isPinned ? "取消置顶" : "置顶", systemImage: note.isPinned ? "pin.slash" : "pin")
             }
-            .tint(.orange)
+            .tint(WeReadColors.warmAmber)
 
             Button {
                 note.kind = (note.kind == .idea) ? .task : .idea
@@ -583,7 +745,7 @@ struct QuickNotesView: View {
                     systemImage: note.kind == .idea ? "checklist" : "lightbulb"
                 )
             }
-            .tint(Color("AccentColor"))
+            .tint(WeReadColors.accent)
         }
         .swipeActions(edge: .trailing) {
             Button(role: .destructive) {
@@ -603,7 +765,7 @@ struct QuickNotesView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(WeReadColors.warmAmber)
                     Text(errorMsg)
                         .font(.caption)
                         .foregroundStyle(.primary)
@@ -625,7 +787,7 @@ struct QuickNotesView: View {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                .background(WeReadColors.warmAmber.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                 .padding(.horizontal, 12)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -683,10 +845,10 @@ struct QuickNotesView: View {
                 } label: {
                     Image(systemName: speech.isRecording ? "stop.fill" : "mic.fill")
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(speech.isRecording ? .white : Color("AccentColor"))
+                        .foregroundStyle(speech.isRecording ? .white : WeReadColors.accent)
                         .frame(width: 36, height: 36)
                         .background(
-                            speech.isRecording ? Color.red : Color("AccentColor").opacity(0.14),
+                            speech.isRecording ? WeReadColors.danger : WeReadColors.accent.opacity(0.14),
                             in: Circle()
                         )
                 }
@@ -702,11 +864,27 @@ struct QuickNotesView: View {
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(.white)
                             .frame(width: 36, height: 36)
-                            .background(Color("AccentColor"), in: Circle())
+                            .background(WeReadColors.accent, in: Circle())
                     }
                     .buttonStyle(.plain)
                     .transition(.scale.combined(with: .opacity))
                     .accessibilityLabel("保存速记")
+                }
+
+                // Explicit dismiss-keyboard button when keyboard is visible
+                if isAnyKeyboardActive {
+                    Button {
+                        dismissKeyboard()
+                    } label: {
+                        Image(systemName: "keyboard.chevron.compact.down")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(WeReadColors.mutedText)
+                            .frame(width: 36, height: 36)
+                            .background(WeReadColors.secondaryCardBackground, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .transition(.scale.combined(with: .opacity))
+                    .accessibilityLabel("收起键盘")
                 }
             }
             .padding(.horizontal, 12)
@@ -720,15 +898,16 @@ struct QuickNotesView: View {
         .animation(.easeInOut(duration: 0.2), value: speech.isRecording)
         .animation(.easeInOut(duration: 0.2), value: trimmedDraft.isEmpty)
         .animation(.easeInOut(duration: 0.2), value: speech.errorMessage)
+        .animation(.easeInOut(duration: 0.18), value: isAnyKeyboardActive)
     }
 
     private var liveVoiceBanner: some View {
         HStack(spacing: 10) {
             Circle()
-                .fill(Color.red)
+                .fill(WeReadColors.danger)
                 .frame(width: 8, height: 8)
 
-            VoiceWaveformBars(level: speech.audioLevel, barColor: .red)
+            VoiceWaveformBars(level: speech.audioLevel, barColor: WeReadColors.danger)
                 .frame(width: 44, height: 18)
 
             Text("正在聆听 · \(SpeechRecognizerService.formatDuration(speech.elapsedSeconds))")
@@ -747,10 +926,10 @@ struct QuickNotesView: View {
             } label: {
                 Text(speech.language.shortLabel)
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Color("AccentColor"))
+                    .foregroundStyle(WeReadColors.accent)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(Color("AccentColor").opacity(0.12), in: Capsule())
+                    .background(WeReadColors.accent.opacity(0.12), in: Capsule())
             }
             .buttonStyle(.plain)
 
@@ -769,12 +948,12 @@ struct QuickNotesView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(Color("AccentColor"), in: Capsule())
+                .background(WeReadColors.accent, in: Capsule())
             }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .background(WeReadColors.surfaceSoft, in: RoundedRectangle(cornerRadius: 12))
     }
 
     // MARK: - Actions
@@ -793,6 +972,7 @@ struct QuickNotesView: View {
     }
 
     private func startVoiceRecording() async {
+        isSearchFocused = false
         isComposerFocused = false
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         await speech.startRecording(existingText: draftText) { updatedText in
@@ -831,6 +1011,12 @@ struct QuickNotesView: View {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
     }
 
+    private func dismissKeyboard() {
+        isSearchFocused = false
+        isComposerFocused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+
     private func showToast(_ text: String) {
         toastMessage = text
         Task {
@@ -844,7 +1030,7 @@ struct QuickNotesView: View {
 
 struct VoiceWaveformBars: View {
     let level: Float
-    var barColor: Color = .red
+    var barColor: Color = WeReadColors.danger
 
     private let weights: [CGFloat] = [0.45, 0.85, 1.0, 0.72, 0.92, 0.55, 0.78]
 

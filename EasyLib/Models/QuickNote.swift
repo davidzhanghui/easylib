@@ -24,8 +24,8 @@ enum QuickNoteKind: String, CaseIterable, Identifiable, Codable {
 
     var tintColor: Color {
         switch self {
-        case .idea: return Color(red: 0.92, green: 0.56, blue: 0.14)
-        case .task: return Color("AccentColor")
+        case .idea: return WeReadColors.warmAmber
+        case .task: return WeReadColors.accent
         }
     }
 }
@@ -204,5 +204,35 @@ final class QuickNote {
         }
 
         return lines.joined(separator: "\n")
+    }
+}
+
+enum QuickNoteRichContentHelper {
+    private static let inlineBoldRegex = try? NSRegularExpression(pattern: #"\*\*[^\*\n]+?\*\*"#)
+    private static let inlineCodeRegex = try? NSRegularExpression(pattern: #"`[^`\n]+?`"#)
+    private static let inlineLinkRegex = try? NSRegularExpression(pattern: #"\[[^\[\]]+\]\([^)\s]+\)"#)
+
+    static func containsRichMarkdown(_ text: String) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+
+        let blocks = ChatMarkdownParser.parseCached(trimmed)
+        for block in blocks {
+            switch block {
+            case .heading, .table, .codeBlock, .mathBlock, .mermaid, .artifact, .blockquote, .listItem, .divider:
+                return true
+            case .paragraph(_, let body):
+                if ChatInlineMathParser.split(body).contains(where: \.isMath) {
+                    return true
+                }
+                let range = NSRange(location: 0, length: (body as NSString).length)
+                if inlineBoldRegex?.firstMatch(in: body, range: range) != nil
+                    || inlineCodeRegex?.firstMatch(in: body, range: range) != nil
+                    || inlineLinkRegex?.firstMatch(in: body, range: range) != nil {
+                    return true
+                }
+            }
+        }
+        return false
     }
 }

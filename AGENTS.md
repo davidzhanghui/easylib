@@ -24,13 +24,31 @@ EasyLib（轻阅）是一款面向个人使用的 iOS 本地电子书阅读器�
   - `PDFReaderEngineView.swift`：基于 `PDFKit` 的原生 PDF 阅读引擎（划线/波浪下划线、护眼主题滤镜、目录与书签）。
 - `EasyLib/Resources/`：离线前端与媒体资源（`reader_bridge.js`、`wifi_transfer.html`、`mermaid.min.js`、`KaTeX/`、`chat_mascot.gif`）。
 - `EasyLib/Views/`：
-  - `Common/`：`WeReadTheme.swift`（微信读书风格视觉令牌、卡片容器、下划线 Tab 栏、筛选胶囊与提示横幅）、`ScrollableTextField.swift`。
+  - `Common/`：`WeReadTheme.swift`（Claude Warm Editorial 暖纸陶土视觉令牌 `WeReadColors` / `EasyLibColors`、衬线展示排版 `EasyLibTypography`、UIKit 外观 `EasyLibThemeAppearance`、卡片容器、下划线 Tab 栏、筛选胶囊与暖炭提示横幅）、`ScrollableTextField.swift`。
   - `Bookshelf/`：书架、封面组件（`BookCoverView`）、Wi-Fi 传书页（`WiFiTransferView`）。
   - `Reader/`：阅读器壳层（`ReaderContainerView`）、目录/笔记/书签抽屉、设置面板、划线操作栏与想法弹窗。
   - `Chat/`：`AgentChatView.swift` / `+Messages.swift` / `+Composer.swift` / `+Actions.swift`、`AgentChatComponents.swift`、`ChatMarkdownView.swift`（带解析缓存）、`ChatMathRenderer.swift`、`ChatInlineMath.swift`、`LLMSettingsSheet.swift`。
   - `Library/`：在线文库浏览（`OnlineLibraryView`）与订阅源管理（`ManageFeedsSheet`）。
   - `QuickNotes/`：语音/文字速记列表与编辑器（`QuickNotesView`、`QuickNoteEditorSheet`）。
   - `Notes/` 与 `Profile/`：全局笔记汇总（`AllNotesView`）、我的与阅读报告（`ProfileSettingsView`）、阅读历史统计（`ReadingHistoryView`）。
+
+## 视觉与主题规范（Claude Warm Editorial）
+所有现有与**后续新增页面、弹窗、卡片及 Web 资源**必须统一遵循本项目的 **Claude Warm Editorial（暖纸陶土）** 主题，并自动跟随系统 Light / Dark 模式，禁止引入独立亮/暗切换或偏离该色系。
+
+- **单一令牌源**：全局样式定义于 `EasyLib/Views/Common/WeReadTheme.swift` 与 `EasyLib/Assets.xcassets/AccentColor.colorset`，所有视图通过 `WeReadColors`（或别名 `EasyLibColors`）与 `EasyLibTypography` 取值，禁止在视图中散落硬编码色值或系统冷灰。
+- **核心色板（Light 奶油暖纸 / Dark 暖炭夜色）**：
+  - 主品牌色 `accent`：`#CC785C` / `#D98A6C`（按压态 `accentActive` `#A9583E` / `#C47254`），仅用于核心 CTA、Tab 选中、进度条与重点交互。
+  - 页面画布 `pageBackground`（`shelfBackground`）：`#FAF9F5` / `#141311`（禁止纯白 `#FFFFFF` 或冷灰画布）。
+  - 表层与卡片：`surfaceSoft`（`#F5F0E8` / `#1E1D1A`）、`cardBackground`（`#FDFCF9` / `#211F1C`）、`secondaryCardBackground`（`#EFE9DE` / `#2A2723`）、`surfaceCreamStrong`（`#E8E0D2` / `#332F2A`）。
+  - 暖炭展示面：`surfaceDark`（`#181715` / `#100F0E`）、`surfaceDarkSoft`（`#1F1E1B` / `#181715`），用于 AI 代码块、划词操作条与 Toast 悬浮胶囊。
+  - 文字与细线：`ink`（`#141413` / `#FAF9F5`）、`bodyText`（`#3D3D3A` / `#D8D4CA`）、`mutedText`（`#6C6A64` / `#9E9A92`）、`hairline`（`#E6DFD8` / `rgba(250,249,245,0.11)`）。
+  - 辅助语义色：`accentTeal`（联网/TXT）、`warmAmber` / `bookmarkGold`（书签/灵感/连续阅读）、`freshGreen`（成功/完成）、`danger`（PDF/错误/危险操作/录音）。
+- **禁用颜色**：禁止在 `EasyLib/Views/` 中出现系统高饱和彩虹色（`.blue`、`.purple`、`.indigo`、`.cyan`、`.mint`）及系统冷灰背景（`Color(.secondarySystemGroupedBackground)`、`Color(.tertiarySystemGroupedBackground)`、`Color(.tertiarySystemFill)`、`Color(.systemBackground)`）。
+- **字体层级**：大标题（含导航栏 LargeTitle）、品牌名称、核心统计大数字、空状态标题与 Markdown H1/H2 使用 `EasyLibTypography` 衬线体（`.serif`，Regular/Medium）；正文、导航项、列表与按钮保持系统无衬线体；代码、百分比与访问码使用等宽字体（`.monospaced`）。
+- **卡片与导航栏布局**：
+  - 卡片优先采用「色块 + `hairline` 细边 + 极轻投影」，统一复用 `.weReadCard(...)`。
+  - 禁止在 `NavigationStack` 与主 `ScrollView` 之间直接包裹 `GeometryReader`（如需测量容器宽度，将其放在 `.background` 中读取），避免破坏原生大标题折叠与滚动边距计算。
+  - 导航栏 `scrollEdgeAppearance` 必须保持透明背景且不设置实色 `backgroundColor`，确保 iOS 26+ 原生大标题正常渲染。
 
 ## 安全与代码约定
 - **隐私与数据安全**：API Key 统一存于 `KeychainStore`（`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`），禁止明文落盘至 JSON 或 `Documents`；AI 聊天与附件存放于 `Application Support/AgentChat`（不在文件共享目录暴露）；书籍、封面、数据库与聊天数据启用 `completeUntilFirstUserAuthentication` 保护，缓存目录标记 `isExcludedFromBackup`。

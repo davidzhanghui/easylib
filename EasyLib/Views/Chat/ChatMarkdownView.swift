@@ -8,6 +8,7 @@ enum ChatMarkdownBlock: Identifiable, Equatable {
     case heading(id: Int, level: Int, text: String)
     case paragraph(id: Int, text: String)
     case codeBlock(id: Int, language: String, code: String, isClosed: Bool)
+    case artifact(id: Int, kind: ChatArtifactKind, code: String, isClosed: Bool)
     case mermaid(id: Int, code: String, isClosed: Bool)
     case blockquote(id: Int, text: String)
     case listItem(id: Int, marker: String, indentLevel: Int, text: String)
@@ -20,6 +21,7 @@ enum ChatMarkdownBlock: Identifiable, Equatable {
         case .heading(let id, _, _),
              .paragraph(let id, _),
              .codeBlock(let id, _, _, _),
+             .artifact(let id, _, _, _),
              .mermaid(id: let id, _, _),
              .blockquote(let id, _),
              .listItem(let id, _, _, _),
@@ -103,6 +105,8 @@ enum ChatMarkdownParser {
                 let codeBody = codeLines.joined(separator: "\n")
                 if lang.lowercased() == "mermaid" {
                     blocks.append(.mermaid(id: makeID(), code: codeBody, isClosed: closed))
+                } else if let artifactKind = ChatArtifactKind.detect(language: lang, code: codeBody) {
+                    blocks.append(.artifact(id: makeID(), kind: artifactKind, code: codeBody, isClosed: closed))
                 } else {
                     blocks.append(.codeBlock(id: makeID(), language: lang, code: codeBody, isClosed: closed))
                 }
@@ -118,7 +122,7 @@ enum ChatMarkdownParser {
                     bodyLines.append(inlineBody)
                     closed = true
                 }
-                while idx < lines.count {
+                while !closed && idx < lines.count {
                     let candidate = lines[idx].trimmingCharacters(in: .whitespaces)
                     if let prefix = blockMathClosing(in: candidate) {
                         if !prefix.isEmpty {
@@ -392,6 +396,8 @@ struct ChatMarkdownView: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var fullscreenMermaidCode: MermaidPreviewPayload?
+    @State private var fullscreenArtifact: ChatArtifactPayload?
+    @State private var shareFileItem: ChatShareFileItem?
 
     private var blocks: [ChatMarkdownBlock] {
         isStreaming ? ChatMarkdownParser.parse(text) : ChatMarkdownParser.parseCached(text)
@@ -409,8 +415,26 @@ struct ChatMarkdownView: View {
                 onCopy: {
                     UIPasteboard.general.string = payload.code
                     onCopyFeedback?("已复制 Mermaid 源码")
+                },
+                onFeedback: { msg in
+                    onCopyFeedback?(msg)
                 }
             )
+        }
+        .sheet(item: $fullscreenArtifact) { payload in
+            ChatArtifactFullscreenSheet(
+                payload: payload,
+                onCopy: {
+                    UIPasteboard.general.string = payload.code
+                    onCopyFeedback?("已复制 \(payload.kind.badgeLabel) 源码")
+                },
+                onFeedback: { msg in
+                    onCopyFeedback?(msg)
+                }
+            )
+        }
+        .sheet(item: $shareFileItem) { item in
+            ChatActivityShareSheet(items: [item.url])
         }
     }
 
@@ -418,8 +442,13 @@ struct ChatMarkdownView: View {
     private func blockView(_ block: ChatMarkdownBlock) -> some View {
         switch block {
         case .heading(_, let level, let content):
-            inlineMarkdownText(content, fontSize: headingFontSize(for: level), weight: .semibold)
-                .padding(.top, level <= 2 ? 4 : 2)
+            inlineMarkdownText(
+                content,
+                fontSize: headingFontSize(for: level),
+                weight: level <= 2 ? .medium : .semibold,
+                design: level <= 2 ? .serif : .default
+            )
+            .padding(.top, level <= 2 ? 4 : 2)
 
         case .paragraph(_, let content):
             inlineMarkdownText(content, fontSize: baseFontSize)
@@ -427,14 +456,14 @@ struct ChatMarkdownView: View {
         case .blockquote(_, let content):
             HStack(alignment: .top, spacing: 8) {
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(Color("AccentColor").opacity(0.65))
+                    .fill(WeReadColors.accent.opacity(0.75))
                     .frame(width: 3)
                 inlineMarkdownText(content, fontSize: baseFontSize - 0.5)
                     .foregroundStyle(.secondary)
             }
             .padding(.vertical, 4)
             .padding(.horizontal, 8)
-            .background(Color(.tertiarySystemGroupedBackground).opacity(0.65), in: RoundedRectangle(cornerRadius: 8))
+            .background(WeReadColors.surfaceSoft, in: RoundedRectangle(cornerRadius: 8))
 
         case .listItem(_, let marker, let indentLevel, let content):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -458,6 +487,42 @@ struct ChatMarkdownView: View {
                 onCopy: {
                     UIPasteboard.general.string = code
                     onCopyFeedback?("已复制代码")
+                },
+                onExport: {
+                    do {
+                        let ext = ChatArtifactExportService.fileExtension(forLanguage: language, code: code)
+                        let prefix = language.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "snippet" : language
+                        let fileName = ChatArtifactExportService.suggestedFileName(
+                            titleHint: nil,
+                            fallbackPrefix: prefix,
+                            fileExtension: ext
+                        )
+                        let url = try ChatArtifactExportService.writeTextFile(code, fileName: fileName)
+                        shareFileItem = ChatShareFileItem(url: url)
+                    } catch {
+                        onCopyFeedback?(error.localizedDescription)
+                    }
+                }
+            )
+
+        case .artifact(_, let kind, let code, let isClosed):
+            ChatArtifactCard(
+                kind: kind,
+                code: code,
+                isReadyToRender: isClosed || !isStreaming,
+                colorScheme: colorScheme,
+                onCopy: {
+                    UIPasteboard.general.string = code
+                    onCopyFeedback?("已复制 \(kind.badgeLabel) 源码")
+                },
+                onExpandFullscreen: { title in
+                    fullscreenArtifact = ChatArtifactPayload(kind: kind, code: code, title: title)
+                },
+                onShareFile: { url in
+                    shareFileItem = ChatShareFileItem(url: url)
+                },
+                onFeedback: { msg in
+                    onCopyFeedback?(msg)
                 }
             )
 
@@ -472,6 +537,12 @@ struct ChatMarkdownView: View {
                 },
                 onExpandFullscreen: {
                     fullscreenMermaidCode = MermaidPreviewPayload(code: code)
+                },
+                onShareFile: { url in
+                    shareFileItem = ChatShareFileItem(url: url)
+                },
+                onFeedback: { msg in
+                    onCopyFeedback?(msg)
                 }
             )
 
@@ -501,17 +572,27 @@ struct ChatMarkdownView: View {
     }
 
     @ViewBuilder
-    private func inlineMarkdownText(_ raw: String, fontSize: CGFloat, weight: Font.Weight = .regular) -> some View {
+    private func inlineMarkdownText(
+        _ raw: String,
+        fontSize: CGFloat,
+        weight: Font.Weight = .regular,
+        design: Font.Design = .default
+    ) -> some View {
         let segments = ChatInlineMathParser.split(raw)
         if segments.contains(where: { $0.isMath }) {
-            ChatInlineMathFlow(segments: segments, fontSize: fontSize, weight: weight, colorScheme: colorScheme)
+            ChatInlineMathFlow(segments: segments, fontSize: fontSize, weight: weight, colorScheme: colorScheme, design: design)
         } else {
-            plainInlineText(raw, fontSize: fontSize, weight: weight)
+            plainInlineText(raw, fontSize: fontSize, weight: weight, design: design)
         }
     }
 
     @ViewBuilder
-    private func plainInlineText(_ raw: String, fontSize: CGFloat, weight: Font.Weight = .regular) -> some View {
+    private func plainInlineText(
+        _ raw: String,
+        fontSize: CGFloat,
+        weight: Font.Weight = .regular,
+        design: Font.Design = .default
+    ) -> some View {
         Group {
             if let attr = try? AttributedString(
                 markdown: raw,
@@ -522,7 +603,7 @@ struct ChatMarkdownView: View {
                 Text(raw)
             }
         }
-        .font(.system(size: fontSize, weight: weight))
+        .font(.system(size: fontSize, weight: weight, design: design))
         .lineSpacing(3.5)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -534,7 +615,7 @@ struct ChatMarkdownView: View {
                 result[run.range].font = .system(size: baseSize - 1, design: .monospaced)
                 result[run.range].backgroundColor = colorScheme == .dark
                     ? Color.white.opacity(0.11)
-                    : Color.black.opacity(0.06)
+                    : Color(red: 0.937, green: 0.914, blue: 0.871)
             }
         }
         return result
@@ -543,10 +624,89 @@ struct ChatMarkdownView: View {
 
 // MARK: - Code Block Card with Lightweight Syntax Highlighting
 
+enum ChatCodeScrollPolicy {
+    static let maxInlineLines = 18
+    static let maxInlineHeight: CGFloat = 340
+
+    static func lineCount(for code: String) -> Int {
+        guard !code.isEmpty else { return 0 }
+        let normalized = code
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        return normalized.components(separatedBy: "\n").count
+    }
+
+    static func needsVerticalScroll(for code: String) -> Bool {
+        lineCount(for: code) > maxInlineLines
+    }
+}
+
+struct ChatScrollableCodeView: View {
+    let code: String
+    let language: String
+    let colorScheme: ColorScheme
+    var fontSize: CGFloat = 12
+    var lineSpacing: CGFloat = 3
+    var contentPadding: CGFloat = 10
+    var maxHeight: CGFloat = ChatCodeScrollPolicy.maxInlineHeight
+    var useSyntaxHighlighting: Bool = true
+    var forceDarkScrollIndicators: Bool = true
+
+    private var needsVerticalScroll: Bool {
+        ChatCodeScrollPolicy.needsVerticalScroll(for: code)
+    }
+
+    @ViewBuilder
+    private var codeContent: some View {
+        Group {
+            if useSyntaxHighlighting {
+                Text(CodeSyntaxHighlighter.highlight(code, language: language, isDark: colorScheme == .dark))
+            } else {
+                Text(code)
+            }
+        }
+        .font(.system(size: fontSize, design: .monospaced))
+        .lineSpacing(lineSpacing)
+        .textSelection(.enabled)
+        .fixedSize(horizontal: true, vertical: true)
+        .padding(contentPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var scrollContainer: some View {
+        if needsVerticalScroll {
+            ScrollView([.horizontal, .vertical], showsIndicators: true) {
+                codeContent
+            }
+            .frame(height: maxHeight)
+            .scrollIndicators(.visible)
+            .scrollIndicatorsFlash(onAppear: true)
+            .scrollIndicatorsFlash(trigger: needsVerticalScroll)
+        } else {
+            ScrollView(.horizontal, showsIndicators: true) {
+                codeContent
+            }
+            .scrollIndicators(.visible)
+            .scrollIndicatorsFlash(onAppear: true)
+        }
+    }
+
+    var body: some View {
+        if forceDarkScrollIndicators {
+            scrollContainer
+                .environment(\.colorScheme, .dark)
+        } else {
+            scrollContainer
+        }
+    }
+}
+
 private struct ChatCodeBlockCard: View {
     let language: String
     let code: String
     let onCopy: () -> Void
+    let onExport: () -> Void
 
     @Environment(\.colorScheme) private var colorScheme
     @State private var copied = false
@@ -557,15 +717,33 @@ private struct ChatCodeBlockCard: View {
     }
 
     var body: some View {
+        let lineCount = ChatCodeScrollPolicy.lineCount(for: code)
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 Image(systemName: "chevron.left.forwardslash.chevron.right")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WeReadColors.onDarkSoft)
                 Text(displayLanguage)
                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WeReadColors.onDarkSoft)
+                if lineCount > ChatCodeScrollPolicy.maxInlineLines {
+                    Text("· \(lineCount) 行")
+                        .font(.system(size: 10, weight: .medium, design: .monospaced))
+                        .foregroundStyle(WeReadColors.onDarkSoft.opacity(0.75))
+                }
                 Spacer()
+                Button {
+                    onExport()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "square.and.arrow.up")
+                        Text("导出")
+                    }
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(WeReadColors.onDarkSoft)
+                }
+                .buttonStyle(.plain)
+
                 Button {
                     onCopy()
                     copied = true
@@ -578,7 +756,7 @@ private struct ChatCodeBlockCard: View {
                         Text(copied ? "已复制" : "复制")
                     }
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(copied ? .green : .secondary)
+                    .foregroundStyle(copied ? WeReadColors.freshGreen : WeReadColors.onDarkSoft)
                 }
                 .buttonStyle(.plain)
             }
@@ -586,35 +764,34 @@ private struct ChatCodeBlockCard: View {
             .padding(.vertical, 7)
             .background(headerBackground)
 
-            Divider()
+            Rectangle()
+                .fill(Color.white.opacity(0.08))
+                .frame(height: 0.5)
 
-            ScrollView(.horizontal, showsIndicators: true) {
-                Text(CodeSyntaxHighlighter.highlight(code, language: language, isDark: colorScheme == .dark))
-                    .font(.system(size: 12, design: .monospaced))
-                    .lineSpacing(3)
-                    .textSelection(.enabled)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            ChatScrollableCodeView(
+                code: code,
+                language: language,
+                colorScheme: colorScheme
+            )
         }
         .background(bodyBackground)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.08), lineWidth: 0.75)
+                .stroke(Color.white.opacity(0.09), lineWidth: 0.75)
         )
     }
 
     private var headerBackground: Color {
-        colorScheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.04)
+        WeReadColors.surfaceDark
     }
 
     private var bodyBackground: Color {
-        colorScheme == .dark ? Color(white: 0.11) : Color(white: 0.965)
+        WeReadColors.surfaceDarkSoft
     }
 }
 
-private enum CodeSyntaxHighlighter {
+enum CodeSyntaxHighlighter {
     private static let keywordRegex = try? NSRegularExpression(
         pattern: #"\b(func|let|var|struct|class|enum|protocol|extension|import|return|if|else|guard|for|while|switch|case|default|break|continue|async|await|try|catch|throw|throws|public|private|internal|static|final|override|init|self|Self|nil|true|false|def|from|as|with|yield|lambda|None|True|False|const|function|export|interface|type|extends|implements|new|this|null|undefined|SELECT|FROM|WHERE|JOIN|ORDER|BY|GROUP|INSERT|INTO|UPDATE|DELETE|CREATE|TABLE|AND|OR|NOT|IN|package|go|defer|chan|map|fn|pub|mut|impl|trait|match|use|mod)\b"#
     )
@@ -630,7 +807,8 @@ private enum CodeSyntaxHighlighter {
 
     static func highlight(_ code: String, language: String, isDark: Bool) -> AttributedString {
         var result = AttributedString(code)
-        result.foregroundColor = isDark ? Color(white: 0.90) : Color(white: 0.14)
+        // Always render on warm charcoal surface (#1F1E1B / #181715) in Claude style
+        result.foregroundColor = Color(red: 0.980, green: 0.976, blue: 0.961) // #FAF9F5
 
         // Skip heavy regex on huge snippets to keep scrolling butter-smooth
         guard code.count <= 12_000 else { return result }
@@ -638,10 +816,10 @@ private enum CodeSyntaxHighlighter {
         let nsText = code as NSString
         let fullRange = NSRange(location: 0, length: nsText.length)
 
-        let numberColor = isDark ? Color(red: 0.71, green: 0.84, blue: 0.66) : Color(red: 0.11, green: 0.45, blue: 0.30)
-        let keywordColor = isDark ? Color(red: 0.98, green: 0.48, blue: 0.68) : Color(red: 0.67, green: 0.05, blue: 0.57)
-        let stringColor = isDark ? Color(red: 0.99, green: 0.56, blue: 0.46) : Color(red: 0.77, green: 0.10, blue: 0.09)
-        let commentColor = isDark ? Color(white: 0.54) : Color(white: 0.46)
+        let numberColor = Color(red: 0.529, green: 0.722, blue: 0.769)  // #87B8C4
+        let keywordColor = Color(red: 0.784, green: 0.596, blue: 0.725) // #C898B9
+        let stringColor = Color(red: 0.831, green: 0.639, blue: 0.486)  // #D4A37C
+        let commentColor = Color(red: 0.557, green: 0.545, blue: 0.510) // #8E8B82
 
         func apply(_ regex: NSRegularExpression?, color: Color) {
             guard let regex else { return }
@@ -684,7 +862,7 @@ private struct ChatTableCard: View {
                         }
                     }
                 }
-                .background(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
+                .background(WeReadColors.surfaceSoft)
 
                 Divider()
 
@@ -698,7 +876,7 @@ private struct ChatTableCard: View {
                             }
                         }
                     }
-                    .background(rowIndex % 2 == 1 ? (colorScheme == .dark ? Color.white.opacity(0.025) : Color.black.opacity(0.018)) : Color.clear)
+                    .background(rowIndex % 2 == 1 ? WeReadColors.surfaceSoft.opacity(0.45) : Color.clear)
 
                     if rowIndex < rows.count - 1 {
                         Divider()
@@ -709,7 +887,7 @@ private struct ChatTableCard: View {
         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .stroke(Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.10), lineWidth: 0.75)
+                .stroke(WeReadColors.hairline, lineWidth: 0.75)
         )
     }
 
@@ -760,9 +938,11 @@ private enum MermaidRuntimeLoader {
             ? "width=device-width, initial-scale=1.0, minimum-scale=0.4, maximum-scale=5.0, user-scalable=yes"
             : "width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
 
-        let bgHex = isDark ? "#1C1C1E" : "#FFFFFF"
-        let fgHex = isDark ? "#F2F2F7" : "#1C1C1E"
-        let themeName = isDark ? "dark" : "default"
+        let bgHex = isDark ? "#181715" : "#FAF9F5"
+        let fgHex = isDark ? "#FAF9F5" : "#141413"
+        let themeVariablesJS = isDark
+            ? "{ primaryColor: '#252320', primaryTextColor: '#FAF9F5', primaryBorderColor: '#D98A6C', lineColor: '#A09D96', secondaryColor: '#1F1E1B', tertiaryColor: '#181715', background: '#181715' }"
+            : "{ primaryColor: '#EFE9DE', primaryTextColor: '#141413', primaryBorderColor: '#CC785C', lineColor: '#6C6A64', secondaryColor: '#F5F0E8', tertiaryColor: '#FAF9F5', background: '#FAF9F5' }"
         let hasBundled = bundledScript != nil
         let cdnFallback = hasBundled
             ? ""
@@ -814,7 +994,8 @@ private enum MermaidRuntimeLoader {
             const source = (\(escapedJSON))[0] || '';
             mermaid.initialize({
               startOnLoad: false,
-              theme: '\(themeName)',
+              theme: 'base',
+              themeVariables: \(themeVariablesJS),
               securityLevel: 'loose',
               fontFamily: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',
               flowchart: { useMaxWidth: true, htmlLabels: true },
@@ -851,11 +1032,14 @@ private struct ChatMermaidCard: View {
     let colorScheme: ColorScheme
     let onCopy: () -> Void
     let onExpandFullscreen: () -> Void
+    let onShareFile: (URL) -> Void
+    var onFeedback: ((String) -> Void)?
 
     @State private var showSource = false
     @State private var renderedHeight: CGFloat = 200
     @State private var renderError: String?
     @State private var isRendering = true
+    @State private var isExportingPDF = false
     @State private var copied = false
 
     var body: some View {
@@ -864,7 +1048,7 @@ private struct ChatMermaidCard: View {
             HStack(spacing: 8) {
                 Image(systemName: "point.3.connected.trianglepath.dotted")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color("AccentColor"))
+                    .foregroundStyle(WeReadColors.accent)
                 Text("Mermaid 图表")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
@@ -894,6 +1078,31 @@ private struct ChatMermaidCard: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("全屏查看图表")
                     }
+
+                    Menu {
+                        Button {
+                            exportMermaidSource()
+                        } label: {
+                            Label("导出源码 (.mmd)", systemImage: "doc.text")
+                        }
+
+                        Button {
+                            exportMermaidPDF()
+                        } label: {
+                            Label("导出 PDF (.pdf)", systemImage: "doc.richtext")
+                        }
+                    } label: {
+                        if isExportingPDF {
+                            ProgressView()
+                                .controlSize(.mini)
+                        } else {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .disabled(isExportingPDF)
+                    .accessibilityLabel("导出 Mermaid 图表")
                 }
 
                 Button {
@@ -905,14 +1114,14 @@ private struct ChatMermaidCard: View {
                 } label: {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(copied ? .green : .secondary)
+                        .foregroundStyle(copied ? WeReadColors.freshGreen : .secondary)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("复制 Mermaid 源码")
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(colorScheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.04))
+            .background(WeReadColors.surfaceSoft)
 
             Divider()
 
@@ -936,19 +1145,21 @@ private struct ChatMermaidCard: View {
                         HStack(spacing: 5) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .font(.caption2)
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(WeReadColors.warmAmber)
                             Text("图表渲染失败，已显示源码：\(renderError)")
                                 .font(.system(size: 11))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(2)
                         }
                     }
-                    ScrollView(.horizontal, showsIndicators: true) {
-                        Text(code)
-                            .font(.system(size: 12, design: .monospaced))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    ChatScrollableCodeView(
+                        code: code,
+                        language: "mermaid",
+                        colorScheme: colorScheme,
+                        contentPadding: 0,
+                        useSyntaxHighlighting: false,
+                        forceDarkScrollIndicators: false
+                    )
                 }
                 .padding(10)
             } else {
@@ -980,15 +1191,56 @@ private struct ChatMermaidCard: View {
                 }
             }
         }
-        .background(colorScheme == .dark ? Color(white: 0.11) : Color.white)
+        .background(WeReadColors.cardBackground)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(Color.primary.opacity(colorScheme == .dark ? 0.15 : 0.09), lineWidth: 0.75)
+                .stroke(WeReadColors.hairline, lineWidth: 0.75)
         )
         .onChange(of: code) { _, _ in
             renderError = nil
             isRendering = true
+        }
+    }
+
+    private func exportMermaidSource() {
+        do {
+            let fileName = ChatArtifactExportService.suggestedFileName(
+                titleHint: nil,
+                fallbackPrefix: "mermaid-diagram",
+                fileExtension: "mmd"
+            )
+            let url = try ChatArtifactExportService.writeTextFile(code, fileName: fileName)
+            onShareFile(url)
+        } catch {
+            onFeedback?(error.localizedDescription)
+        }
+    }
+
+    private func exportMermaidPDF() {
+        guard !isExportingPDF else { return }
+        isExportingPDF = true
+        Task { @MainActor in
+            defer { isExportingPDF = false }
+            do {
+                let md = "```mermaid\n\(code)\n```"
+                let html = ChatArtifactExportService.buildMarkdownHTML(
+                    markdown: md,
+                    title: "Mermaid 图表",
+                    isDark: false,
+                    includeBundledAssets: true
+                )
+                let pdfData = try await ChatArtifactExportService.renderPDF(fromHTML: html)
+                let fileName = ChatArtifactExportService.suggestedFileName(
+                    titleHint: nil,
+                    fallbackPrefix: "mermaid-diagram",
+                    fileExtension: "pdf"
+                )
+                let url = try ChatArtifactExportService.writeExportFile(data: pdfData, fileName: fileName)
+                onShareFile(url)
+            } catch {
+                onFeedback?(error.localizedDescription)
+            }
         }
     }
 }
@@ -996,14 +1248,17 @@ private struct ChatMermaidCard: View {
 private struct MermaidFullscreenSheet: View {
     let code: String
     let onCopy: () -> Void
+    var onFeedback: ((String) -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @State private var showSource = false
+    @State private var isExportingPDF = false
+    @State private var shareFileItem: ChatShareFileItem?
 
     var body: some View {
         NavigationStack {
-            Group {
+            ZStack {
                 if showSource {
                     ScrollView {
                         Text(code)
@@ -1022,6 +1277,19 @@ private struct MermaidFullscreenSheet: View {
                     )
                     .ignoresSafeArea(edges: .bottom)
                 }
+
+                if isExportingPDF {
+                    Color.black.opacity(0.22)
+                        .ignoresSafeArea()
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text("正在生成 PDF…")
+                            .font(.subheadline.weight(.medium))
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 14)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
             }
             .navigationTitle("Mermaid 图表")
             .navigationBarTitleDisplayMode(.inline)
@@ -1030,15 +1298,76 @@ private struct MermaidFullscreenSheet: View {
                     Button(showSource ? "图表" : "源码") {
                         showSource.toggle()
                     }
-                    Button {
-                        onCopy()
+                    Menu {
+                        Button {
+                            exportMermaidSource()
+                        } label: {
+                            Label("导出源码 (.mmd)", systemImage: "doc.text")
+                        }
+                        Button {
+                            exportMermaidPDF()
+                        } label: {
+                            Label("导出 PDF (.pdf)", systemImage: "doc.richtext")
+                        }
+                        Divider()
+                        Button {
+                            onCopy()
+                        } label: {
+                            Label("复制源码", systemImage: "doc.on.doc")
+                        }
                     } label: {
-                        Image(systemName: "doc.on.doc")
+                        Image(systemName: "square.and.arrow.up")
                     }
+                    .disabled(isExportingPDF)
+                    .accessibilityLabel("导出 Mermaid 图表")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("关闭") { dismiss() }
                 }
+            }
+            .sheet(item: $shareFileItem) { item in
+                ChatActivityShareSheet(items: [item.url])
+            }
+        }
+    }
+
+    private func exportMermaidSource() {
+        do {
+            let fileName = ChatArtifactExportService.suggestedFileName(
+                titleHint: nil,
+                fallbackPrefix: "mermaid-diagram",
+                fileExtension: "mmd"
+            )
+            let url = try ChatArtifactExportService.writeTextFile(code, fileName: fileName)
+            shareFileItem = ChatShareFileItem(url: url)
+        } catch {
+            onFeedback?(error.localizedDescription)
+        }
+    }
+
+    private func exportMermaidPDF() {
+        guard !isExportingPDF else { return }
+        isExportingPDF = true
+        Task { @MainActor in
+            defer { isExportingPDF = false }
+            do {
+                let md = "```mermaid\n\(code)\n```"
+                let html = ChatArtifactExportService.buildMarkdownHTML(
+                    markdown: md,
+                    title: "Mermaid 图表",
+                    isDark: false,
+                    includeBundledAssets: true
+                )
+                let pdfData = try await ChatArtifactExportService.renderPDF(fromHTML: html)
+                let fileName = ChatArtifactExportService.suggestedFileName(
+                    titleHint: nil,
+                    fallbackPrefix: "mermaid-diagram",
+                    fileExtension: "pdf"
+                )
+                let url = try ChatArtifactExportService.writeExportFile(data: pdfData, fileName: fileName)
+                shareFileItem = ChatShareFileItem(url: url)
+            } catch {
+                onFeedback?(error.localizedDescription)
             }
         }
     }

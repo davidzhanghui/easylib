@@ -64,9 +64,9 @@ enum ChatSlashCommand: String, CaseIterable, Identifiable {
 
     var tintColor: Color {
         switch self {
-        case .clear: return .blue
-        case .fork: return .purple
-        case .compact: return .orange
+        case .clear: return WeReadColors.accentTeal
+        case .fork: return WeReadColors.accent
+        case .compact: return WeReadColors.warmAmber
         }
     }
 
@@ -102,8 +102,10 @@ enum ChatTimestampFormatter {
 
 struct AgentChatView: View {
     @Binding var toastMessage: String?
+    var isActiveTab: Bool = true
 
     @Environment(\.modelContext) var modelContext
+    @Environment(\.scenePhase) var scenePhase
     let store = ChatStore.shared
 
     @State var inputText = ""
@@ -125,6 +127,8 @@ struct AgentChatView: View {
     @State var activeGenerationStartedAt: Date?
     @State var streamingTask: Task<Void, Never>?
     @State var expandedReasoningIDs: Set<UUID> = []
+    @State var expandedStatsIDs: Set<UUID> = []
+    @State var reasoningSheetTarget: ChatReasoningSheetTarget?
     @State var expandedSourceIDs: Set<UUID> = []
 
     @State var isAutoScrollEnabled = true
@@ -140,6 +144,8 @@ struct AgentChatView: View {
     @State var showLLMSettings = false
     @State var previewImage: PreviewImageItem?
     @State var previewFileAttachment: ChatFileAttachment?
+    @State var exportedChatFileItem: ChatShareFileItem?
+    @State var isExportingChatFile = false
     @State var copiedMessageID: UUID?
     @FocusState var isInputFocused: Bool
     @Environment(\.colorScheme) var colorScheme
@@ -196,23 +202,25 @@ struct AgentChatView: View {
                 HStack(spacing: 0) {
                     if usePersistentSidebar && isSplitSidebarVisible {
                         ChatSessionsDrawerView(
-                            onSelect: { conv in
+                            onSelect: { convID in
                                 stopStreaming()
-                                store.selectConversation(id: conv.id)
+                                store.selectConversation(id: convID)
                             },
                             onNewConversation: {
                                 stopStreaming()
                                 _ = store.createConversation()
                             },
-                            onExportQuickNote: { conv, kind in
-                                exportConversationToQuickNote(conv, kind: kind)
+                            onExportQuickNote: { convID, kind in
+                                if let conv = store.conversation(id: convID) {
+                                    exportConversationToQuickNote(conv, kind: kind)
+                                }
                             },
-                            onDeleteConversation: { conv in
-                                if conv.id == store.activeConversationID {
+                            onDeleteConversation: { convID in
+                                if convID == store.activeConversationID {
                                     stopStreaming()
                                     audioService.stopTTS()
                                 }
-                                store.deleteConversation(id: conv.id)
+                                store.deleteConversation(id: convID)
                             },
                             onClose: {
                                 withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
@@ -262,7 +270,20 @@ struct AgentChatView: View {
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 8)
                                 .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.chatContentMaxWidth)
-                                .background(Color.blue.opacity(0.10))
+                                .background(WeReadColors.accentTeal.opacity(0.11))
+                            } else if isExportingChatFile {
+                                HStack(spacing: 8) {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                    Text("正在生成导出文件…")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.chatContentMaxWidth)
+                                .background(WeReadColors.surfaceSoft)
                             } else if let conv = currentConversation,
                                       let summary = conv.compressedContext,
                                       !summary.isEmpty {
@@ -272,7 +293,7 @@ struct AgentChatView: View {
                                     HStack(spacing: 6) {
                                         Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
                                             .font(.caption)
-                                            .foregroundStyle(Color("AccentColor"))
+                                            .foregroundStyle(WeReadColors.accent)
                                         Text("已自动压缩前 \(conv.compressedThroughMessageCount) 条历史上下文（第 \(max(1, conv.compressionCount)) 次）")
                                             .font(.caption2.weight(.medium))
                                             .foregroundStyle(.secondary)
@@ -280,12 +301,12 @@ struct AgentChatView: View {
                                         Spacer()
                                         Text("查看记忆")
                                             .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(Color("AccentColor"))
+                                            .foregroundStyle(WeReadColors.accent)
                                     }
                                     .padding(.horizontal, 14)
                                     .padding(.vertical, 7)
                                     .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.chatContentMaxWidth)
-                                    .background(Color(.secondarySystemGroupedBackground))
+                                    .background(WeReadColors.surfaceSoft)
                                 }
                                 .buttonStyle(.plain)
                                 Divider()
@@ -299,20 +320,11 @@ struct AgentChatView: View {
                                             emptyChatHero
                                                 .weReadReadableWidth(maxWidth: 640)
                                         } else {
-                                            LazyVStack(spacing: 12) {
-                                                ForEach(currentMessages) { msg in
-                                                    messageRow(msg)
-                                                        .id(msg.id)
-                                                }
-
-                                                Color.clear
-                                                    .frame(height: 1)
-                                                    .id(bottomAnchorID)
-                                            }
-                                            .padding(.horizontal, isRegularWidth ? 20 : 12)
-                                            .padding(.top, 10)
-                                            .padding(.bottom, 16)
-                                            .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.chatContentMaxWidth)
+                                            messageListStack
+                                                .padding(.horizontal, isRegularWidth ? 20 : 12)
+                                                .padding(.top, 10)
+                                                .padding(.bottom, 16)
+                                                .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.chatContentMaxWidth)
                                         }
                                     }
                                     .scrollDismissesKeyboard(.interactively)
@@ -335,9 +347,17 @@ struct AgentChatView: View {
                                                 }
                                             }
                                     )
-                                    .onChange(of: currentConversation?.id) { _, _ in
+                                    .task(id: currentConversation?.id) {
+                                        reasoningSheetTarget = nil
                                         isAutoScrollEnabled = true
                                         isNearBottom = true
+                                        isUserScrollActive = false
+                                        guard !currentMessages.isEmpty else { return }
+                                        await Task.yield()
+                                        guard !Task.isCancelled else { return }
+                                        scrollToBottom(proxy: proxy, animated: false)
+                                        try? await Task.sleep(for: .milliseconds(50))
+                                        guard !Task.isCancelled, isAutoScrollEnabled, !isUserScrollActive else { return }
                                         scrollToBottom(proxy: proxy, animated: false)
                                     }
                                     .onChange(of: currentMessages.count) { _, _ in
@@ -383,6 +403,7 @@ struct AgentChatView: View {
                                     }
                                 }
                             }
+                            .id(currentConversation?.id)
 
                             // Floating elevated composer bar
                             composerBar
@@ -446,6 +467,19 @@ struct AgentChatView: View {
                                             systemImage: taskExported ? "checkmark.circle.fill" : "checklist"
                                         )
                                     }
+
+                                    Menu {
+                                        ForEach(ChatExportFormat.allCases) { format in
+                                            Button {
+                                                exportConversation(conv, format: format)
+                                            } label: {
+                                                Label(format.menuTitle, systemImage: format.systemImage)
+                                            }
+                                        }
+                                    } label: {
+                                        Label("导出整段会话", systemImage: "square.and.arrow.up")
+                                    }
+                                    .disabled(isExportingChatFile)
 
                                     Divider()
 
@@ -532,6 +566,21 @@ struct AgentChatView: View {
                         }
                         .presentationDetents([.medium, .large])
                     }
+                    .sheet(item: $reasoningSheetTarget) { target in
+                        if let msg = currentMessages.first(where: { $0.id == target.id }) {
+                            ChatReasoningSheetView(
+                                message: msg,
+                                isStreaming: isStreaming && msg.id == currentMessages.last?.id && msg.content.isEmpty,
+                                onClose: { reasoningSheetTarget = nil }
+                            )
+                        } else {
+                            Color.clear
+                                .onAppear { reasoningSheetTarget = nil }
+                        }
+                    }
+                    .sheet(item: $exportedChatFileItem) { item in
+                        ChatActivityShareSheet(items: [item.url])
+                    }
                     .photosPicker(
                         isPresented: $showPhotoPicker,
                         selection: $selectedPhotoItems,
@@ -608,9 +657,9 @@ struct AgentChatView: View {
                 // Left-side slide-over sessions drawer cleanly bounded above bottom Tab Bar
                 if !usePersistentSidebar && (drawerProgress > 0.001 || isDrawerOpen) {
                     ChatSessionsDrawerView(
-                        onSelect: { conv in
+                        onSelect: { convID in
                             stopStreaming()
-                            store.selectConversation(id: conv.id)
+                            store.selectConversation(id: convID)
                             withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
                                 isDrawerOpen = false
                                 drawerDragOffset = 0
@@ -624,15 +673,17 @@ struct AgentChatView: View {
                                 drawerDragOffset = 0
                             }
                         },
-                        onExportQuickNote: { conv, kind in
-                            exportConversationToQuickNote(conv, kind: kind)
+                        onExportQuickNote: { convID, kind in
+                            if let conv = store.conversation(id: convID) {
+                                exportConversationToQuickNote(conv, kind: kind)
+                            }
                         },
-                        onDeleteConversation: { conv in
-                            if conv.id == store.activeConversationID {
+                        onDeleteConversation: { convID in
+                            if convID == store.activeConversationID {
                                 stopStreaming()
                                 audioService.stopTTS()
                             }
-                            store.deleteConversation(id: conv.id)
+                            store.deleteConversation(id: convID)
                         },
                         onClose: {
                             withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
@@ -670,6 +721,35 @@ struct AgentChatView: View {
                     .zIndex(20)
                 }
             }
+        }
+        .onAppear {
+            if isActiveTab {
+                handleChatTabBecameActive()
+            }
+        }
+        .onChange(of: isActiveTab) { oldValue, newValue in
+            if !oldValue && newValue {
+                handleChatTabBecameActive()
+            } else if oldValue && !newValue {
+                store.recordChatTabActivity()
+            }
+        }
+        .onChange(of: scenePhase) { oldPhase, newPhase in
+            guard isActiveTab else { return }
+            if oldPhase == .active && newPhase != .active {
+                store.recordChatTabActivity()
+            } else if newPhase == .active && oldPhase != .active {
+                handleChatTabBecameActive()
+            }
+        }
+    }
+
+    private func handleChatTabBecameActive() {
+        if store.handleChatTabEntered(isBusy: isBusy) {
+            isDrawerOpen = false
+            drawerDragOffset = 0
+            showCompressedContextSheet = false
+            reasoningSheetTarget = nil
         }
     }
 
@@ -794,7 +874,7 @@ struct AgentChatView: View {
     var missingProviderBanner: some View {
         HStack(spacing: 10) {
             Image(systemName: "sparkles")
-                .foregroundStyle(.orange)
+                .foregroundStyle(WeReadColors.warmAmber)
             Text("尚未配置或启用大模型，先配置 API 即可开始对话")
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -808,7 +888,7 @@ struct AgentChatView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(Color.orange.opacity(0.10))
+        .background(WeReadColors.warmAmber.opacity(0.10))
     }
 
     var timeOfDayGreeting: String {
@@ -863,8 +943,8 @@ struct AgentChatView: View {
 
             VStack(spacing: 7) {
                 Text(timeOfDayGreeting)
-                    .font(.system(size: 19, weight: .bold))
-                    .foregroundStyle(.primary)
+                    .font(EasyLibTypography.displayMedium)
+                    .foregroundStyle(WeReadColors.ink)
                     .multilineTextAlignment(.center)
 
                 Text("我是你的轻阅 AI 搭子 ✨ 发文字、拍张图、丢份 PDF/TXT，或直接开口说给我听")
@@ -885,28 +965,28 @@ struct AgentChatView: View {
             ) {
                 quickPromptCard(
                     icon: "checklist",
-                    tint: .orange,
+                    tint: WeReadColors.warmAmber,
                     title: "梳理今日待办",
                     subtitle: "按优先级列出最重要的 3 件事",
                     prompt: "帮我梳理今天最重要的 3 件待办事项，按优先级列出清单"
                 )
                 quickPromptCard(
                     icon: "book.pages.fill",
-                    tint: .blue,
+                    tint: WeReadColors.accent,
                     title: "拆解一本书",
                     subtitle: "用第一性原理提炼核心框架",
                     prompt: "我最近在读一本书，帮我用第一性原理提炼核心框架"
                 )
                 quickPromptCard(
                     icon: "lightbulb.fill",
-                    tint: .yellow,
+                    tint: WeReadColors.warmAmber,
                     title: "头脑风暴灵感",
                     subtitle: "生成 5 个值得记录的思考选题",
                     prompt: "帮我头脑风暴 5 个值得记录的深度思考选题"
                 )
                 quickPromptCard(
                     icon: "point.3.connected.trianglepath.dotted",
-                    tint: .purple,
+                    tint: WeReadColors.accentTeal,
                     title: "画张架构图",
                     subtitle: "用 Mermaid 图解一个技术概念",
                     prompt: "用 Mermaid 流程图帮我清晰图解 HTTP/HTTPS 握手与数据传输过程"

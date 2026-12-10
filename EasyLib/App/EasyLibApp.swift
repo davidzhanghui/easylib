@@ -117,6 +117,7 @@ struct EasyLibApp: App {
     private let containerResult: ModelContainerFactory.Result
 
     init() {
+        EasyLibThemeAppearance.configureUIKit()
         let result = ModelContainerFactory.makeContainer()
         self.containerResult = result
         _storeRecoveryAlertMessage = State(initialValue: result.recoveryNotice)

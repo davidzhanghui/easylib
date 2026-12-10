@@ -3,6 +3,7 @@ import UIKit
 
 struct ReaderSettingsSheet: View {
     let bookFormat: BookFormat
+    var isArticleMode: Bool = false
     @Environment(ReaderSettings.self) private var settings
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -222,11 +223,12 @@ struct ReaderSettingsSheet: View {
                         .frame(width: 44, alignment: .leading)
 
                     HStack(spacing: 10) {
+                        let currentMode = settings.pageTurnMode(for: bookFormat, isArticle: isArticleMode)
                         ForEach(PageTurnMode.allCases) { mode in
-                            let selected = settings.pageTurnMode == mode
+                            let selected = currentMode == mode
                             Button {
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                settings.pageTurnMode = mode
+                                settings.setPageTurnMode(mode, for: bookFormat, isArticle: isArticleMode)
                             } label: {
                                 Label(mode.displayName, systemImage: mode.systemImage)
                                     .font(.footnote.weight(selected ? .semibold : .regular))

@@ -175,7 +175,7 @@ struct OnlineLibraryView: View {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: favoritesStore.items.isEmpty ? "star" : "star.fill")
-                                .foregroundStyle(favoritesStore.items.isEmpty ? Color.primary : Color.orange)
+                                .foregroundStyle(favoritesStore.items.isEmpty ? WeReadColors.ink : WeReadColors.warmAmber)
                             Text(favoritesStore.items.isEmpty ? "收藏" : "收藏(\(favoritesStore.items.count))")
                                 .font(.subheadline.weight(.medium))
                         }
@@ -460,7 +460,7 @@ struct OnlineLibraryView: View {
     private func errorBanner(_ message: String) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+                .foregroundStyle(WeReadColors.warmAmber)
             Text(message)
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -472,7 +472,7 @@ struct OnlineLibraryView: View {
             .font(.caption.weight(.semibold))
         }
         .padding(12)
-        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(WeReadColors.warmAmber.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private var filterBar: some View {
@@ -1179,7 +1179,7 @@ struct LibraryFavoritesManagementView: View {
             if isManaging {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(isSelected ? Color("AccentColor") : .secondary)
+                    .foregroundStyle(isSelected ? WeReadColors.accent : .secondary)
                     .padding(.top, 36)
             }
 
@@ -1199,7 +1199,7 @@ struct LibraryFavoritesManagementView: View {
                                     .foregroundStyle(.secondary)
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
-                                    .background(Color(.tertiarySystemFill), in: Capsule())
+                                    .background(WeReadColors.surfaceSoft, in: Capsule())
                             }
                             if !record.feedTitle.isEmpty {
                                 Text(record.feedTitle)
@@ -1216,7 +1216,7 @@ struct LibraryFavoritesManagementView: View {
                                 } label: {
                                     Image(systemName: "star.fill")
                                         .font(.subheadline)
-                                        .foregroundStyle(.orange)
+                                        .foregroundStyle(WeReadColors.warmAmber)
                                         .frame(width: 28, height: 28)
                                         .contentShape(Rectangle())
                                 }
@@ -1253,7 +1253,7 @@ struct LibraryFavoritesManagementView: View {
                         if let localBook {
                             Label(localBook.progressPercentageText, systemImage: "checkmark.circle.fill")
                                 .font(.caption)
-                                .foregroundStyle(localBook.progress >= 0.999 ? .green : .secondary)
+                                .foregroundStyle(localBook.progress >= 0.999 ? WeReadColors.freshGreen : .secondary)
                         } else {
                             Text("点击在线下载并阅读")
                                 .font(.caption2)
@@ -1408,8 +1408,8 @@ private struct LibraryArticleCoverThumbnail: View {
         ZStack(alignment: .bottomLeading) {
             LinearGradient(
                 colors: [
-                    Color(red: 0.23, green: 0.34, blue: 0.48),
-                    Color(red: 0.14, green: 0.22, blue: 0.33)
+                    Color(red: 0.49, green: 0.31, blue: 0.25),
+                    Color(red: 0.32, green: 0.19, blue: 0.15)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing

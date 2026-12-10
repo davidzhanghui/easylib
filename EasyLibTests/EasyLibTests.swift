@@ -2571,6 +2571,1321 @@ final class EasyLibTests: XCTestCase {
         XCTAssertTrue(reloaded.items.isEmpty)
         XCTAssertFalse(reloaded.isDeleted(articleID: art2.id, feedURL: feed2.feedURL))
     }
+
+    func testClaudeWarmThemeTokensAndDefaults() throws {
+        let suiteName = "com.easylib.tests.theme.\(UUID().uuidString)"
+        guard let suite = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Failed to create isolated UserDefaults suite")
+            return
+        }
+        defer { suite.removePersistentDomain(forName: suiteName) }
+
+        let settings = ReaderSettings(defaults: suite)
+        XCTAssertEqual(settings.theme, .ivory, "Fresh settings should default to warm cream ivory theme")
+
+        XCTAssertEqual(ReaderTheme.ivory.backgroundHex, "#FAF9F5")
+        XCTAssertEqual(ReaderTheme.slate.backgroundHex, "#252320")
+        XCTAssertEqual(ReaderTheme.dark.backgroundHex, "#181715")
+
+        let lightTraits = UITraitCollection(userInterfaceStyle: .light)
+        let darkTraits = UITraitCollection(userInterfaceStyle: .dark)
+        let lightPage = UIColor(WeReadColors.pageBackground).resolvedColor(with: lightTraits)
+        let darkPage = UIColor(WeReadColors.pageBackground).resolvedColor(with: darkTraits)
+        let lightCard = UIColor(WeReadColors.cardBackground).resolvedColor(with: lightTraits)
+        let darkCard = UIColor(WeReadColors.cardBackground).resolvedColor(with: darkTraits)
+
+        XCTAssertNotEqual(lightPage, darkPage)
+        XCTAssertNotEqual(lightCard, darkCard)
+
+        let htmlURL = try XCTUnwrap(Bundle.main.url(forResource: "wifi_transfer", withExtension: "html"))
+        let html = try String(contentsOf: htmlURL, encoding: .utf8)
+        XCTAssertTrue(html.contains("#FAF9F5"))
+        XCTAssertTrue(html.contains("#CC785C"))
+        XCTAssertFalse(html.contains("#1B87F5"))
+    }
+
+    // MARK: - Chat Artifact Preview & Multi-Format Export Tests
+
+    func testChatArtifactDetectionAndParserBlocks() {
+        XCTAssertEqual(ChatArtifactKind.detect(language: "html", code: "<div>Hi</div>"), .html)
+        XCTAssertEqual(ChatArtifactKind.detect(language: " HTM ", code: "<p>Test</p>"), .html)
+        XCTAssertEqual(ChatArtifactKind.detect(language: "xhtml", code: "<html></html>"), .html)
+        XCTAssertEqual(ChatArtifactKind.detect(language: "svg", code: "<svg></svg>"), .svg)
+        XCTAssertEqual(
+            ChatArtifactKind.detect(language: "xml", code: "<svg viewBox=\"0 0 10 10\"></svg>"),
+            .svg
+        )
+        XCTAssertNil(ChatArtifactKind.detect(language: "xml", code: "<root><item>1</item></root>"))
+        XCTAssertNil(ChatArtifactKind.detect(language: "swift", code: "let x = 1"))
+
+        let sample = """
+        ```html
+        <div>Hello</div>
+        ```
+
+        ```svg
+        <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/></svg>
+        ```
+
+        ```xml
+        <svg viewBox="0 0 10 10"><rect width="10" height="10"/></svg>
+        ```
+
+        ```xml
+        <config><enabled>true</enabled></config>
+        ```
+
+        ```html
+        <div>Streaming...
+        """
+
+        let direct = ChatMarkdownParser.parse(sample)
+        let cached = ChatMarkdownParser.parseCached(sample)
+        XCTAssertEqual(direct, cached)
+        XCTAssertEqual(direct.count, 5)
+
+        if case .artifact(_, .html, let code, true) = direct[0] {
+            XCTAssertEqual(code, "<div>Hello</div>")
+        } else {
+            XCTFail("Expected closed HTML artifact at index 0")
+        }
+
+        if case .artifact(_, .svg, _, true) = direct[1] {
+        } else {
+            XCTFail("Expected closed SVG artifact at index 1")
+        }
+
+        if case .artifact(_, .svg, _, true) = direct[2] {
+        } else {
+            XCTFail("Expected XML containing <svg> to be detected as SVG artifact at index 2")
+        }
+
+        if case .codeBlock(_, "xml", _, true) = direct[3] {
+        } else {
+            XCTFail("Expected plain XML to remain codeBlock at index 3")
+        }
+
+        if case .artifact(_, .html, _, false) = direct[4] {
+        } else {
+            XCTFail("Expected unclosed streaming HTML block at index 4")
+        }
+    }
+
+    func testChatArtifactFileExtensionAndFileNameSanitization() {
+        XCTAssertEqual(ChatArtifactExportService.fileExtension(forLanguage: "html"), "html")
+        XCTAssertEqual(ChatArtifactExportService.fileExtension(forLanguage: "htm"), "html")
+        XCTAssertEqual(ChatArtifactExportService.fileExtension(forLanguage: "svg"), "svg")
+        XCTAssertEqual(
+            ChatArtifactExportService.fileExtension(forLanguage: "xml", code: "<svg></svg>"),
+            "svg"
+        )
+        XCTAssertEqual(
+            ChatArtifactExportService.fileExtension(forLanguage: "xml", code: "<plist></plist>"),
+            "xml"
+        )
+        XCTAssertEqual(ChatArtifactExportService.fileExtension(forLanguage: "swift"), "swift")
+        XCTAssertEqual(ChatArtifactExportService.fileExtension(forLanguage: "python3"), "py")
+        XCTAssertEqual(ChatArtifactExportService.fileExtension(forLanguage: "javascript"), "js")
+        XCTAssertEqual(ChatArtifactExportService.fileExtension(forLanguage: "markdown"), "md")
+        XCTAssertEqual(ChatArtifactExportService.fileExtension(forLanguage: "mermaid"), "mmd")
+        XCTAssertEqual(ChatArtifactExportService.fileExtension(forLanguage: ""), "txt")
+        XCTAssertEqual(ChatArtifactExportService.fileExtension(forLanguage: "unknown_lang"), "txt")
+
+        let htmlDoc = "<html><head><title>  项目 &amp; 架构   总览  </title></head><body></body></html>"
+        XCTAssertEqual(ChatArtifactExportService.extractTitle(fromHTML: htmlDoc), "项目 & 架构 总览")
+
+        let mdDoc = "前言\n## 次级标题\n# **核心** `设计` 文档\n正文"
+        XCTAssertEqual(ChatArtifactExportService.extractTitle(fromMarkdown: mdDoc), "核心 设计 文档")
+
+        let sanitized = ChatArtifactExportService.sanitizeFileName("../bad/path:name*?\"<>|\n.txt", fallback: "fallback")
+        XCTAssertFalse(sanitized.contains("/"))
+        XCTAssertFalse(sanitized.contains(":"))
+        XCTAssertFalse(sanitized.contains("*"))
+        XCTAssertFalse(sanitized.contains("?"))
+        XCTAssertFalse(sanitized.contains("<"))
+        XCTAssertFalse(sanitized.contains(">"))
+        XCTAssertFalse(sanitized.contains("|"))
+        XCTAssertEqual(ChatArtifactExportService.sanitizeFileName("...///...", fallback: "report"), "report")
+
+        let fileName = ChatArtifactExportService.suggestedFileName(
+            titleHint: "测试/报告:2026",
+            fallbackPrefix: "export",
+            fileExtension: "pdf",
+            date: Date(timeIntervalSince1970: 1_700_000_000)
+        )
+        XCTAssertTrue(fileName.hasSuffix(".pdf"))
+        XCTAssertFalse(fileName.contains("/"))
+        XCTAssertFalse(fileName.contains(":"))
+    }
+
+    func testChatArtifactPreviewAndMarkdownHTMLGeneration() {
+        // HTML fragment wrapping + bridge injection only when non-interactive
+        let fragmentPreview = ChatArtifactExportService.buildPreviewHTML(
+            kind: .html,
+            source: "<div class=\"card\">Hello</div>",
+            isDark: false,
+            interactive: false
+        )
+        XCTAssertTrue(fragmentPreview.contains("<!DOCTYPE html>"))
+        XCTAssertTrue(fragmentPreview.contains("artifactBridge"))
+        XCTAssertTrue(fragmentPreview.contains("<div class=\"card\">Hello</div>"))
+
+        // Complete HTML preservation without bridge in interactive mode
+        let fullHTML = "<!DOCTYPE html><html><head><title>Full</title></head><body><h1>Hi</h1></body></html>"
+        let interactiveFull = ChatArtifactExportService.buildPreviewHTML(
+            kind: .html,
+            source: fullHTML,
+            isDark: false,
+            interactive: true
+        )
+        XCTAssertTrue(interactiveFull.contains("<title>Full</title>"))
+        XCTAssertTrue(interactiveFull.contains("name=\"viewport\""))
+        XCTAssertFalse(interactiveFull.contains("artifactBridge"))
+
+        // SVG wrapping + xmlns injection
+        let svgRaw = "<svg viewBox=\"0 0 100 100\"><circle cx=\"50\" cy=\"50\" r=\"40\"/></svg>"
+        let svgExport = ChatArtifactExportService.buildExportableArtifactText(kind: .svg, source: svgRaw)
+        XCTAssertTrue(svgExport.contains("xmlns=\"http://www.w3.org/2000/svg\""))
+        let svgPreview = ChatArtifactExportService.buildPreviewHTML(
+            kind: .svg,
+            source: svgRaw,
+            isDark: true,
+            interactive: false
+        )
+        XCTAssertTrue(svgPreview.contains("#svg-stage"))
+        XCTAssertTrue(svgPreview.contains("artifactBridge"))
+
+        // Markdown to HTML: tables, lists, code blocks, XSS & javascript: link sanitization
+        let md = """
+        # 测试报告
+
+        包含 <script>alert(1)</script> 和 [危险链接](javascript:alert(2)) 以及 [安全链接](https://example.com)。
+
+        - 第一项
+        - 第二项
+
+        | 列A | 列B |
+        | --- | --- |
+        | 1 | 2 |
+
+        ```swift
+        let v = "<tag>"
+        ```
+        """
+        let mdHTML = ChatArtifactExportService.buildMarkdownHTML(markdown: md, title: "报告 <1>")
+        XCTAssertTrue(mdHTML.contains("<title>报告 &lt;1&gt;</title>"))
+        XCTAssertTrue(mdHTML.contains("&lt;script&gt;alert(1)&lt;/script&gt;"))
+        XCTAssertFalse(mdHTML.contains("<script>alert(1)</script>"))
+        XCTAssertFalse(mdHTML.contains("javascript:alert(2)"))
+        XCTAssertTrue(mdHTML.contains("href=\"https://example.com\""))
+        XCTAssertTrue(mdHTML.contains("<table><thead><tr><th>列A</th><th>列B</th></tr></thead>"))
+        XCTAssertTrue(mdHTML.contains("<ul><li>第一项</li><li>第二项</li></ul>"))
+        XCTAssertTrue(mdHTML.contains("&lt;tag&gt;"))
+
+        // Conversation Markdown export
+        let conv = ChatConversation(
+            title: "技术讨论",
+            messages: [
+                ChatMessage(role: .user, content: "帮我总结一下"),
+                ChatMessage(role: .assistant, content: "好的，核心要点如下。", modelName: "DeepSeek-V3"),
+                ChatMessage(role: .assistant, content: "失败消息", isError: true)
+            ]
+        )
+        let convMD = ChatArtifactExportService.buildConversationMarkdown(conv)
+        XCTAssertTrue(convMD.contains("# 技术讨论"))
+        XCTAssertTrue(convMD.contains("## 我"))
+        XCTAssertTrue(convMD.contains("## DeepSeek-V3"))
+        XCTAssertTrue(convMD.contains("---"))
+        XCTAssertFalse(convMD.contains("失败消息"))
+    }
+
+    @MainActor
+    func testChatArtifactFileWriteAndPDFRendering() async throws {
+        let textURL = try ChatArtifactExportService.writeTextFile("print('hello')", fileName: "demo.py")
+        defer { try? FileManager.default.removeItem(at: textURL) }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: textURL.path))
+        XCTAssertEqual(textURL.pathExtension, "py")
+        let readBack = try String(contentsOf: textURL, encoding: .utf8)
+        XCTAssertEqual(readBack, "print('hello')")
+
+        let html = ChatArtifactExportService.buildMarkdownHTML(
+            markdown: "# PDF 导出测试\n\n这是一段用于验证离屏 `WKWebView` 导出 PDF 能力的内容。",
+            title: "PDF 测试"
+        )
+        let pdfData = try await ChatArtifactExportService.renderPDF(fromHTML: html)
+        XCTAssertTrue(pdfData.starts(with: Data("%PDF".utf8)))
+        let doc = PDFDocument(data: pdfData)
+        XCTAssertNotNil(doc)
+        XCTAssertGreaterThanOrEqual(doc?.pageCount ?? 0, 1)
+    }
+
+    // MARK: - Vertical Scroll Mode Tests (PDF / TXT / EPUB / Long Article)
+
+    @MainActor
+    func testPDFVerticalScrollModeInitialRestoreScaleAndIncrementalAnnotations() {
+        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 595, height: 842))
+        let pdfData = renderer.pdfData { ctx in
+            for idx in 1...15 {
+                ctx.beginPage()
+                let title = "PDF 第 \(idx) 页测试正文内容" as NSString
+                title.draw(
+                    at: CGPoint(x: 48, y: 60),
+                    withAttributes: [.font: UIFont.systemFont(ofSize: 20)]
+                )
+            }
+        }
+        guard let doc = PDFDocument(data: pdfData) else {
+            XCTFail("Failed to create test PDFDocument")
+            return
+        }
+        XCTAssertEqual(doc.pageCount, 15)
+
+        var reportedPages: [(page: Int, total: Int, excerpt: String)] = []
+        let initialHighlights = [
+            PDFHighlightPayload(
+                id: UUID(),
+                pageIndex: 2,
+                color: .yellow,
+                style: .marker,
+                rectsJSON: "[[48,700,120,24]]"
+            )
+        ]
+
+        let view = PDFReaderEngineView(
+            document: doc,
+            initialPageIndex: 9,
+            highlights: initialHighlights,
+            theme: .ivory,
+            pageTurnMode: .scroll,
+            wideScreenTwoColumn: false,
+            command: nil,
+            onPageChanged: { pageIdx, total, excerpt in
+                reportedPages.append((pageIdx, total, excerpt))
+            },
+            onToggleChrome: {},
+            onSelectionChanged: { _ in },
+            onHighlightTapped: { _ in },
+            onPullBookmarkOffsetChanged: { _ in },
+            onPullBookmarkReleased: { _ in }
+        )
+
+        let coordinator = view.makeCoordinator()
+        let pdfView = EasyLibPDFView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        pdfView.autoScales = true
+        pdfView.document = doc
+        coordinator.pdfView = pdfView
+        coordinator.pendingInitialPageIndex = 9
+        coordinator.applyDisplayMode(.scroll, twoUpEnabled: false)
+        coordinator.applyTheme(.ivory)
+        coordinator.syncAnnotations(initialHighlights)
+
+        XCTAssertEqual(pdfView.displayMode, .singlePageContinuous)
+        XCTAssertEqual(pdfView.displayDirection, .vertical)
+        XCTAssertFalse(pdfView.displaysAsBook)
+
+        let bounds = PDFScrollHelper.resolvedScaleBounds(fitScale: 0.1)
+        XCTAssertEqual(bounds.min, 0.25, accuracy: 0.001)
+        XCTAssertEqual(bounds.max, 4.0, accuracy: 0.001)
+
+        // First valid layout restores pendingInitialPageIndex (page index 9 => page 10)
+        coordinator.handleBoundsChanged(size: CGSize(width: 390, height: 844))
+        XCTAssertNil(coordinator.pendingInitialPageIndex)
+        if let current = pdfView.currentPage {
+            XCTAssertEqual(doc.index(for: current), 9)
+        } else {
+            XCTFail("Expected currentPage after initial restore")
+        }
+
+        // Duplicate page reporting is deduplicated
+        let countAfterRestore = reportedPages.count
+        coordinator.reportCurrentPage()
+        XCTAssertEqual(reportedPages.count, countAfterRestore)
+
+        // Incremental annotation sync tracks only affected pages
+        let nextHighlights = [
+            PDFHighlightPayload(
+                id: UUID(),
+                pageIndex: 4,
+                color: .green,
+                style: .underline,
+                rectsJSON: "[[48,680,140,20]]"
+            )
+        ]
+        let pagesToSync = PDFScrollHelper.pagesRequiringAnnotationSync(
+            previous: coordinator.annotatedPageIndices,
+            next: nextHighlights
+        )
+        XCTAssertEqual(pagesToSync, Set([2, 4]))
+
+        coordinator.syncAnnotations(nextHighlights)
+        XCTAssertEqual(coordinator.annotatedPageIndices, Set([4]))
+        XCTAssertTrue((doc.page(at: 2)?.annotations.filter { ($0.userName ?? "").hasPrefix("easylib:") } ?? []).isEmpty)
+        XCTAssertEqual(doc.page(at: 4)?.annotations.filter { ($0.userName ?? "").hasPrefix("easylib:") }.count, 1)
+    }
+
+    @MainActor
+    func testTXTVerticalScrollCachingChromeUpdateAndAnchorRelayout() async throws {
+        let p1 = Array(repeating: "江湖夜雨十年灯，且把旧事酿新茶，莫问前路几万里。", count: 4).joined()
+        let sampleTXT = """
+        第一章 初入江湖
+        \(p1)
+
+        第二章 夜雨十年
+        \(Array(1...45).map { "第 \($0) 段：\(p1)" }.joined(separator: "\n"))
+
+        第三章 远山如黛
+        \(p1)
+        """
+        let parsed = TXTParser.parse(text: sampleTXT, title: "测试长篇TXT")
+        XCTAssertEqual(parsed.chapters.count, 3)
+
+        // O(1) identifier equality check for htmlString sources
+        let srcA = ReflowableContentSource.htmlString(html: "<html>A</html>", identifier: "book-ch-1")
+        let srcB = ReflowableContentSource.htmlString(html: "<html>B</html>", identifier: "book-ch-1")
+        let srcC = ReflowableContentSource.htmlString(html: "<html>A</html>", identifier: "book-ch-2")
+        XCTAssertEqual(srcA, srcB)
+        XCTAssertNotEqual(srcA, srcC)
+
+        let bridgeJS = ReflowableWebReaderView.bridgeJavaScript
+        XCTAssertFalse(bridgeJS.isEmpty)
+
+        let harness = try TestBridgeWebViewHarness(bridgeJS: bridgeJS)
+        let ch2HTML = TXTParser.renderChapterHTML(parsed.chapters[1])
+        try await harness.loadHTML(ch2HTML)
+
+        let cfg: [String: Any] = [
+            "bg": "#FAF9F5",
+            "fg": "#141413",
+            "muted": "#6C6A64",
+            "isDark": false,
+            "fontSize": 17,
+            "lineHeight": 1.65,
+            "fontFamily": "-apple-system, sans-serif",
+            "margin": 22,
+            "mode": "scroll",
+            "columnCount": 1,
+            "hasPrevChapter": true,
+            "prevChapterTitle": "第一章 初入江湖",
+            "hasNextChapter": true,
+            "nextChapterTitle": "第三章 远山如黛",
+            "isArticle": false,
+            "viewportWidth": 390,
+            "viewportHeight": 844,
+            "topPad": 42,
+            "bottomPad": 56,
+            "initialProgress": 0.45
+        ]
+        _ = try await harness.evalJSON("window.EasyLib.configure(\(jsonLiteral(cfg)))")
+        try await Task.sleep(for: .milliseconds(80))
+
+        // Verify Warm Editorial theme tokens & bidirectional chapter nav cards
+        let inspectResult = try await harness.evalDict("""
+        (() => {
+          const css = document.getElementById('easylib-injected-style')?.textContent || '';
+          const prevTitle = document.querySelector('#easylib-prev-chapter-btn .el-next-title')?.textContent || '';
+          const nextTitle = document.querySelector('#easylib-next-chapter-btn .el-next-title')?.textContent || '';
+          const y = window.scrollY || 0;
+          return { hasWarm: css.includes('#CC785C'), hasBlue: css.includes('#1B87F5'), prevTitle, nextTitle, scrollY: y };
+        })()
+        """)
+        XCTAssertEqual(inspectResult["hasWarm"] as? Bool, true)
+        XCTAssertEqual(inspectResult["hasBlue"] as? Bool, false)
+        XCTAssertEqual(inspectResult["prevTitle"] as? String, "第一章 初入江湖")
+        XCTAssertEqual(inspectResult["nextTitle"] as? String, "第三章 远山如黛")
+        let scrollYBefore = (inspectResult["scrollY"] as? Double) ?? 0
+        XCTAssertGreaterThan(scrollYBefore, 100)
+
+        // Lightweight updateScrollChrome updates titles without resetting scrollY
+        let chromePayload: [String: Any] = [
+            "hasPrevChapter": true,
+            "prevChapterTitle": "第一章 更新标题",
+            "hasNextChapter": true,
+            "nextChapterTitle": "第三章 更新标题",
+            "isArticle": false
+        ]
+        let afterChrome = try await harness.evalDict("""
+        (() => {
+          window.EasyLib.updateScrollChrome(\(jsonLiteral(chromePayload)));
+          return {
+            scrollY: window.scrollY || 0,
+            nextTitle: document.querySelector('#easylib-next-chapter-btn .el-next-title')?.textContent || ''
+          };
+        })()
+        """)
+        XCTAssertEqual(afterChrome["nextTitle"] as? String, "第三章 更新标题")
+        XCTAssertEqual((afterChrome["scrollY"] as? Double) ?? -1, scrollYBefore, accuracy: 2.0)
+
+        // Changing fontSize via relayout preserves reading position near the same anchor
+        var relayoutCfg = cfg
+        relayoutCfg["fontSize"] = 22
+        relayoutCfg.removeValue(forKey: "initialProgress")
+        let afterRelayout = try await harness.evalDict("""
+        (() => {
+          const m = window.EasyLib.relayout(\(jsonLiteral(relayoutCfg)));
+          return { scrollY: window.scrollY || 0, progress: m.progress };
+        })()
+        """)
+        let progressAfter = (afterRelayout["progress"] as? Double) ?? 0
+        XCTAssertGreaterThan(progressAfter, 0.25)
+        XCTAssertLessThan(progressAfter, 0.70)
+    }
+
+    @MainActor
+    func testEPUBVerticalScrollTransitionsBoundaryGuardsAndFailureRecovery() async throws {
+        // Boundary guards in ReaderPaginationHelper
+        XCTAssertFalse(
+            ReaderPaginationHelper.shouldTriggerVerticalChapterSwipe(
+                dragStartOffsetY: 1580,
+                currentOffsetY: 1640,
+                maxOffsetY: 1600,
+                velocityY: 0.4,
+                translationY: -60,
+                hasNextChapter: false
+            )
+        )
+        XCTAssertTrue(
+            ReaderPaginationHelper.shouldTriggerVerticalPreviousChapterSwipe(
+                dragStartOffsetY: 5,
+                currentOffsetY: -34,
+                velocityY: -0.25,
+                translationY: 42,
+                hasPreviousChapter: true
+            )
+        )
+        XCTAssertFalse(
+            ReaderPaginationHelper.shouldTriggerVerticalPreviousChapterSwipe(
+                dragStartOffsetY: 5,
+                currentOffsetY: -34,
+                velocityY: -0.25,
+                translationY: 42,
+                hasPreviousChapter: false
+            )
+        )
+
+        // Build & parse multi-chapter EPUB
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("easylib-epub-scroll-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let epubURL = tempDir.appendingPathComponent("scroll.epub")
+        let extractDir = tempDir.appendingPathComponent("extracted", isDirectory: true)
+
+        let containerXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+          <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+        </container>
+        """
+        let contentOPF = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="BookId">
+          <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>EPUB 滚动测试</dc:title></metadata>
+          <manifest>
+            <item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/>
+            <item id="ch2" href="ch2.xhtml" media-type="application/xhtml+xml"/>
+          </manifest>
+          <spine><itemref idref="ch1"/><itemref idref="ch2"/></spine>
+        </package>
+        """
+        let paragraphs = Array(1...30).map { "<p>第 \($0) 段 EPUB 正文，用来测试垂直滚动排版、锚点跳转以及首屏可见摘录提取性能。</p>" }.joined()
+        let ch1HTML = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><body><h1>第一章</h1>\(paragraphs)</body></html>"
+        let ch2HTML = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><body><h1>第二章</h1>\(paragraphs)<h2 id=\"sec2\">第二节 目标锚点</h2>\(paragraphs)</body></html>"
+        let zipData = TestZipBuilder.buildZip(files: [
+            ("mimetype", Data("application/epub+zip".utf8), false),
+            ("META-INF/container.xml", Data(containerXML.utf8), true),
+            ("OEBPS/content.opf", Data(contentOPF.utf8), true),
+            ("OEBPS/ch1.xhtml", Data(ch1HTML.utf8), true),
+            ("OEBPS/ch2.xhtml", Data(ch2HTML.utf8), true)
+        ])
+        try zipData.write(to: epubURL)
+
+        let epub = try EPUBParser.parse(epubURL: epubURL, extractDirectory: extractDir)
+        XCTAssertEqual(epub.spine.count, 2)
+
+        let harness = try TestBridgeWebViewHarness(bridgeJS: ReflowableWebReaderView.bridgeJavaScript)
+        try await harness.loadFileURL(epub.spine[1].fileURL, readAccessURL: epub.rootDirectory)
+
+        let cfg: [String: Any] = [
+            "bg": "#FAF9F5",
+            "fg": "#141413",
+            "muted": "#6C6A64",
+            "isDark": false,
+            "fontSize": 18,
+            "lineHeight": 1.65,
+            "fontFamily": "-apple-system, sans-serif",
+            "margin": 22,
+            "mode": "scroll",
+            "columnCount": 1,
+            "hasPrevChapter": true,
+            "prevChapterTitle": epub.spine[0].title,
+            "hasNextChapter": false,
+            "nextChapterTitle": "",
+            "isArticle": false,
+            "viewportWidth": 390,
+            "viewportHeight": 844,
+            "topPad": 42,
+            "bottomPad": 56,
+            "anchor": "sec2"
+        ]
+        _ = try await harness.evalJSON("window.EasyLib.configure(\(jsonLiteral(cfg)))")
+        try await Task.sleep(for: .milliseconds(60))
+
+        let anchorCheck = try await harness.evalDict("""
+        (() => {
+          const el = document.getElementById('sec2');
+          const rect = el ? el.getBoundingClientRect() : null;
+          const rep = window.EasyLib.reportProgress(true);
+          const caption = document.querySelector('#easylib-scroll-footer .el-end-caption')?.textContent || '';
+          return {
+            scrollY: window.scrollY || 0,
+            topInViewport: rect ? rect.top : -1,
+            excerpt: rep.excerpt || '',
+            caption
+          };
+        })()
+        """)
+        XCTAssertGreaterThan((anchorCheck["scrollY"] as? Double) ?? 0, 200)
+        // Target heading sits below topPad (~42..60px) rather than hidden under top HUD
+        XCTAssertGreaterThanOrEqual((anchorCheck["topInViewport"] as? Double) ?? -1, 30)
+        XCTAssertFalse(((anchorCheck["excerpt"] as? String) ?? "").isEmpty)
+        XCTAssertEqual(anchorCheck["caption"] as? String, "— 已读完本书末尾 —")
+
+        // Verify Coordinator failure recovery clears pendingFallbackTransition without locking
+        let readerView = ReflowableWebReaderView(
+            source: .epubFile(fileURL: epub.spine[0].fileURL, readAccessURL: epub.rootDirectory),
+            previousSource: nil,
+            nextSource: .epubFile(fileURL: epub.spine[1].fileURL, readAccessURL: epub.rootDirectory),
+            chapterIndex: 0,
+            chapterTitle: "第一章",
+            initialProgress: 0,
+            initialAnchor: nil,
+            highlights: [],
+            previousHighlights: [],
+            nextHighlights: [],
+            theme: .ivory,
+            fontSize: 18,
+            lineHeight: 1.65,
+            fontFamily: .system,
+            pageTurnMode: .scroll,
+            horizontalMargin: 22,
+            command: nil,
+            onProgressChange: { _, _, _, _ in },
+            onToggleChrome: {},
+            onRequestNextChapter: {},
+            onRequestPreviousChapter: {},
+            onSelectionChanged: { _ in },
+            onHighlightTapped: { _ in },
+            onPullBookmarkOffsetChanged: { _ in },
+            onPullBookmarkReleased: { _ in }
+        )
+        let hostView = ReaderWebHostView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let coordinator = readerView.makeCoordinator()
+        coordinator.attachHostView(hostView)
+        coordinator.loadActiveContent(source: readerView.source, progress: 0, anchor: nil)
+
+        let snapshot = UIView(frame: hostView.bounds)
+        hostView.addSubview(snapshot)
+        coordinator.pendingFallbackTransition = ReflowableWebReaderView.PendingFallbackTransition(
+            direction: .next,
+            snapshot: snapshot,
+            initialOverscroll: 32
+        )
+        coordinator.isTransitioningChapter = true
+        hostView.isAnimatingTransition = true
+
+        if let active = coordinator.activeChannel {
+            coordinator.channelDidFailNavigation(active, error: NSError(domain: "test", code: -1))
+        }
+        XCTAssertNil(coordinator.pendingFallbackTransition)
+        XCTAssertFalse(coordinator.isTransitioningChapter)
+        XCTAssertFalse(hostView.isAnimatingTransition)
+        XCTAssertNil(snapshot.superview)
+    }
+
+    @MainActor
+    func testLongArticleVerticalScrollImageLayoutProgressAndScrubber() async throws {
+        XCTAssertTrue(ReaderPaginationHelper.isSingleUnitProgressScrubber(totalUnits: 1, isPDF: false))
+        XCTAssertFalse(ReaderPaginationHelper.isSingleUnitProgressScrubber(totalUnits: 3, isPDF: false))
+        XCTAssertFalse(ReaderPaginationHelper.isSingleUnitProgressScrubber(totalUnits: 1, isPDF: true))
+
+        let bodyParagraphs = Array(1...50).map {
+            "<p>长文第 \($0) 段：深度技术拆解与长图排版在移动阅读器中应保持完整比例、清晰行距与顺滑进度定位。</p>"
+        }.joined(separator: "\n")
+        let tallSVG = """
+        <svg viewBox="0 0 340 1600" width="340" height="1600" xmlns="http://www.w3.org/2000/svg">
+          <rect width="340" height="1600" fill="#EFE9DE"/>
+          <text x="24" y="80" font-size="22">Tall Architecture Diagram</text>
+        </svg>
+        """
+        let articleHTML = """
+        <!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>长文测试</title></head>
+        <body><h1>长文深度阅读</h1>\(bodyParagraphs)\(tallSVG)\(bodyParagraphs)</body></html>
+        """
+
+        let harness = try TestBridgeWebViewHarness(bridgeJS: ReflowableWebReaderView.bridgeJavaScript)
+        try await harness.loadHTML(articleHTML)
+
+        let cfg: [String: Any] = [
+            "bg": "#FAF9F5",
+            "fg": "#141413",
+            "muted": "#6C6A64",
+            "isDark": false,
+            "fontSize": 17,
+            "lineHeight": 1.7,
+            "fontFamily": "-apple-system, sans-serif",
+            "margin": 20,
+            "mode": "scroll",
+            "columnCount": 1,
+            "hasPrevChapter": false,
+            "prevChapterTitle": "",
+            "hasNextChapter": false,
+            "nextChapterTitle": "",
+            "isArticle": true,
+            "viewportWidth": 390,
+            "viewportHeight": 844,
+            "topPad": 42,
+            "bottomPad": 56,
+            "initialProgress": 0.0
+        ]
+        _ = try await harness.evalJSON("window.EasyLib.configure(\(jsonLiteral(cfg)))")
+        try await Task.sleep(for: .milliseconds(60))
+
+        let check = try await harness.evalDict("""
+        (() => {
+          const svg = document.querySelector('#easylib-content svg');
+          const rect = svg ? svg.getBoundingClientRect() : null;
+          const caption = document.querySelector('#easylib-scroll-footer .el-end-caption')?.textContent || '';
+          const seekRes = window.EasyLib.seekToProgress(0.5, false);
+          return {
+            svgHeight: rect ? rect.height : 0,
+            caption,
+            seekProgress: seekRes.progress
+          };
+        })()
+        """)
+        // Tall illustration must NOT be squashed to viewport height in scroll mode
+        XCTAssertGreaterThan((check["svgHeight"] as? Double) ?? 0, 1000)
+        XCTAssertEqual(check["caption"] as? String, "— 全文完 —")
+        let seekProgress = (check["seekProgress"] as? Double) ?? 0
+        XCTAssertEqual(seekProgress, 0.5, accuracy: 0.05)
+    }
+
+    func testReaderSettingsDefaultPageTurnModeForPDFAndArticle() {
+        let suiteName = "com.easylib.tests.pageturn.\(UUID().uuidString)"
+        guard let suite = UserDefaults(suiteName: suiteName) else {
+            XCTFail("Failed to create isolated UserDefaults suite")
+            return
+        }
+        defer { suite.removePersistentDomain(forName: suiteName) }
+
+        let settings = ReaderSettings(defaults: suite)
+
+        // Default modes: EPUB/TXT -> paginated; PDF & long article -> scroll
+        XCTAssertEqual(settings.pageTurnMode(for: .epub, isArticle: false), .paginated)
+        XCTAssertEqual(settings.pageTurnMode(for: .txt, isArticle: false), .paginated)
+        XCTAssertEqual(settings.pageTurnMode(for: .pdf, isArticle: false), .scroll)
+        XCTAssertEqual(settings.pageTurnMode(for: .epub, isArticle: true), .scroll)
+        XCTAssertEqual(settings.pageTurnMode(for: .txt, isArticle: true), .scroll)
+
+        // Updating PDF or article mode does not overwrite EPUB/TXT preference, and persists cleanly
+        settings.setPageTurnMode(.paginated, for: .pdf, isArticle: false)
+        settings.setPageTurnMode(.paginated, for: .epub, isArticle: true)
+        settings.setPageTurnMode(.scroll, for: .epub, isArticle: false)
+
+        let reloaded = ReaderSettings(defaults: suite)
+        XCTAssertEqual(reloaded.pageTurnMode(for: .pdf, isArticle: false), .paginated)
+        XCTAssertEqual(reloaded.pageTurnMode(for: .epub, isArticle: true), .paginated)
+        XCTAssertEqual(reloaded.pageTurnMode(for: .epub, isArticle: false), .scroll)
+        XCTAssertEqual(reloaded.pageTurnMode(for: .txt, isArticle: false), .scroll)
+    }
+
+    func testChatReasoningPresentationThreshold() {
+        // Empty & whitespace-only
+        XCTAssertEqual(ChatReasoningPresentation.lineCount(for: ""), 0)
+        XCTAssertEqual(ChatReasoningPresentation.lineCount(for: "  \n\t\r\n "), 0)
+        XCTAssertFalse(ChatReasoningPresentation.shouldPresentInSheet(for: ""))
+        XCTAssertFalse(ChatReasoningPresentation.shouldPresentInSheet(for: "  \n\t "))
+
+        // Short single-line & multi-line within thresholds
+        XCTAssertFalse(ChatReasoningPresentation.shouldPresentInSheet(for: "先分析需求，再整理结论。"))
+        let eightShortLines = (1...8).map { "step \($0)" }.joined(separator: "\n")
+        XCTAssertEqual(ChatReasoningPresentation.lineCount(for: eightShortLines), 8)
+        XCTAssertFalse(ChatReasoningPresentation.shouldPresentInSheet(for: eightShortLines))
+
+        // Exact character threshold (320 -> inline, 321 -> sheet)
+        let exactCharLimit = String(repeating: "a", count: ChatReasoningPresentation.inlineMaxCharacters)
+        XCTAssertFalse(ChatReasoningPresentation.shouldPresentInSheet(for: exactCharLimit))
+        XCTAssertFalse(ChatReasoningPresentation.shouldPresentInSheet(for: "  \n\(exactCharLimit)\n  "))
+        let overCharLimit = String(repeating: "a", count: ChatReasoningPresentation.inlineMaxCharacters + 1)
+        XCTAssertTrue(ChatReasoningPresentation.shouldPresentInSheet(for: overCharLimit))
+
+        // Exact line-count threshold (8 -> inline, 9 -> sheet), including CRLF normalization
+        let nineShortLinesCRLF = (1...9).map { "line \($0)" }.joined(separator: "\r\n")
+        XCTAssertEqual(ChatReasoningPresentation.lineCount(for: nineShortLinesCRLF), 9)
+        XCTAssertTrue(ChatReasoningPresentation.shouldPresentInSheet(for: nineShortLinesCRLF))
+
+        // Long multi-paragraph reasoning
+        let longReasoning = """
+        First paragraph analyzing the problem carefully and listing edge cases.
+        Second paragraph comparing candidate algorithms and time complexity.
+
+        - Check boundary 1
+        - Check boundary 2
+        - Check boundary 3
+        - Check boundary 4
+        - Check boundary 5
+        - Check boundary 6
+        """
+        XCTAssertTrue(ChatReasoningPresentation.shouldPresentInSheet(for: longReasoning))
+    }
+
+    func testChatCodeScrollPolicyThresholds() {
+        XCTAssertEqual(ChatCodeScrollPolicy.lineCount(for: ""), 0)
+        XCTAssertFalse(ChatCodeScrollPolicy.needsVerticalScroll(for: ""))
+
+        XCTAssertEqual(ChatCodeScrollPolicy.lineCount(for: "print(\"hello\")"), 1)
+        XCTAssertFalse(ChatCodeScrollPolicy.needsVerticalScroll(for: "print(\"hello\")"))
+
+        let eighteenLines = (1...ChatCodeScrollPolicy.maxInlineLines).map { "let x\($0) = \($0)" }.joined(separator: "\n")
+        XCTAssertEqual(ChatCodeScrollPolicy.lineCount(for: eighteenLines), ChatCodeScrollPolicy.maxInlineLines)
+        XCTAssertFalse(ChatCodeScrollPolicy.needsVerticalScroll(for: eighteenLines))
+
+        let nineteenLines = (1...(ChatCodeScrollPolicy.maxInlineLines + 1)).map { "let x\($0) = \($0)" }.joined(separator: "\n")
+        XCTAssertEqual(ChatCodeScrollPolicy.lineCount(for: nineteenLines), ChatCodeScrollPolicy.maxInlineLines + 1)
+        XCTAssertTrue(ChatCodeScrollPolicy.needsVerticalScroll(for: nineteenLines))
+
+        let nineteenLinesCRLF = (1...19).map { "line \($0)" }.joined(separator: "\r\n")
+        XCTAssertEqual(ChatCodeScrollPolicy.lineCount(for: nineteenLinesCRLF), 19)
+        XCTAssertTrue(ChatCodeScrollPolicy.needsVerticalScroll(for: nineteenLinesCRLF))
+
+        let sixLinesCR = (1...6).map { "line \($0)" }.joined(separator: "\r")
+        XCTAssertEqual(ChatCodeScrollPolicy.lineCount(for: sixLinesCR), 6)
+        XCTAssertFalse(ChatCodeScrollPolicy.needsVerticalScroll(for: sixLinesCR))
+
+        let longHTML = (["<!DOCTYPE html>", "<html>", "<body>"] + (1...20).map { "  <p>Row \($0)</p>" } + ["</body>", "</html>"]).joined(separator: "\n")
+        XCTAssertEqual(ChatCodeScrollPolicy.lineCount(for: longHTML), 25)
+        XCTAssertTrue(ChatCodeScrollPolicy.needsVerticalScroll(for: longHTML))
+    }
+
+    @MainActor
+    func testMarkdownExportWithKaTeXMathAndPDF() async throws {
+        let md = """
+        # 1. 黎曼 ζ 函数
+
+        黎曼 ζ 函数最初定义为：
+
+        $$\\zeta(s)=1+\\frac1{2^s}+\\frac1{3^s}+\\frac1{4^s}+\\cdots$$
+
+        当实部 \\(\\operatorname{Re}(s)>1\\) 时级数收敛，在 \\(s=1\\) 处有极点，且 $E=mc^2$。
+
+        \\[
+        \\sum_{n=1}^{\\infty} \\frac{1}{n^s} = \\prod_{p} \\frac{1}{1 - p^{-s}}
+        \\]
+
+        价格 $100 与行内代码 `$x$` 不应被误判为公式。
+        """
+
+        let html = ChatArtifactExportService.buildMarkdownHTML(
+            markdown: md,
+            title: "公式导出测试",
+            isDark: false,
+            includeBundledAssets: true
+        )
+
+        XCTAssertTrue(html.contains("<div class=\"easylib-math-src\" data-display=\"true\">"))
+        XCTAssertTrue(html.contains("<span class=\"easylib-math-src\" data-display=\"false\">\\operatorname{Re}(s)&gt;1</span>"))
+        XCTAssertTrue(html.contains("<span class=\"easylib-math-src\" data-display=\"false\">s=1</span>"))
+        XCTAssertTrue(html.contains("<span class=\"easylib-math-src\" data-display=\"false\">E=mc^2</span>"))
+        XCTAssertTrue(html.contains("价格 $100"))
+        XCTAssertTrue(html.contains("<code class=\"inline-code\">$x$</code>"))
+        XCTAssertTrue(html.contains("katex.render("))
+        XCTAssertTrue(html.contains("data:font/woff2;base64,"))
+        XCTAssertFalse(html.contains("format(\"woff2\") format(\"woff2\")"))
+
+        let pdfData = try await ChatArtifactExportService.renderPDF(fromHTML: html)
+        XCTAssertTrue(pdfData.starts(with: Data("%PDF".utf8)))
+        let doc = PDFDocument(data: pdfData)
+        XCTAssertNotNil(doc)
+        XCTAssertGreaterThanOrEqual(doc?.pageCount ?? 0, 1)
+    }
+
+    func testChatMessageStatsSummaryFormatting() {
+        let date = Date(timeIntervalSince1970: 1_765_327_680)
+        let usage = ChatTokenUsage(
+            promptTokens: 20_187,
+            completionTokens: 5_212,
+            totalTokens: 25_399,
+            isEstimated: false
+        )
+        let detailed = ChatMessageStatsSummary.make(
+            createdAt: date,
+            durationSeconds: 120,
+            tokenUsage: usage
+        )
+        XCTAssertTrue(detailed.isExpandable)
+        XCTAssertTrue(detailed.compact.contains("2m0s"))
+        XCTAssertTrue(detailed.compact.contains("Token 25,399"))
+        XCTAssertFalse(detailed.compact.contains("耗时"))
+        XCTAssertFalse(detailed.compact.contains("输入"))
+        XCTAssertTrue(detailed.full.contains("耗时 2m0s"))
+        XCTAssertTrue(detailed.full.contains("输入 20,187 / 输出 5,212"))
+
+        let minimal = ChatMessageStatsSummary.make(
+            createdAt: date,
+            durationSeconds: nil,
+            tokenUsage: nil
+        )
+        XCTAssertEqual(minimal.compact.count, 11) // MM-dd HH:mm
+        XCTAssertEqual(minimal.full.count, 16)    // yyyy-MM-dd HH:mm
+        XCTAssertTrue(minimal.isExpandable)
+    }
+
+    func testQuickNoteRichContentDetectionAndReplyQuickNotePolicy() {
+        // QuickNoteRichContentHelper
+        XCTAssertFalse(QuickNoteRichContentHelper.containsRichMarkdown(""))
+        XCTAssertFalse(QuickNoteRichContentHelper.containsRichMarkdown("记得明天买牛奶和面包"))
+        XCTAssertTrue(QuickNoteRichContentHelper.containsRichMarkdown("## 1. 猜想的表述"))
+        XCTAssertTrue(QuickNoteRichContentHelper.containsRichMarkdown("这里满足 \\(S^3\\) 条件"))
+        XCTAssertTrue(QuickNoteRichContentHelper.containsRichMarkdown("\\[\nM^3 \\cong S^3\n\\]"))
+        XCTAssertTrue(QuickNoteRichContentHelper.containsRichMarkdown("| A | B |\n| --- | --- |\n| 1 | 2 |"))
+        XCTAssertTrue(QuickNoteRichContentHelper.containsRichMarkdown("```swift\nlet a = 1\n```"))
+        XCTAssertTrue(QuickNoteRichContentHelper.containsRichMarkdown("- 球面\n- 环面"))
+
+        // ChatReplyQuickNotePolicy
+        XCTAssertTrue(ChatReplyQuickNotePolicy.canConvertToQuickNote("这是一段普通的总结建议。"))
+        XCTAssertTrue(ChatReplyQuickNotePolicy.canConvertToQuickNote("## 结论\n\n- 要点一\n- 要点二\n\n\\(E=mc^2\\)"))
+        XCTAssertTrue(ChatReplyQuickNotePolicy.canConvertToQuickNote("```markdown\n# 标题\n```"))
+
+        XCTAssertFalse(ChatReplyQuickNotePolicy.canConvertToQuickNote(""))
+        XCTAssertFalse(ChatReplyQuickNotePolicy.canConvertToQuickNote("<!DOCTYPE html><html><body><h1>Hi</h1></body></html>"))
+        XCTAssertFalse(ChatReplyQuickNotePolicy.canConvertToQuickNote("```html\n<div>hello</div>\n```"))
+        XCTAssertFalse(ChatReplyQuickNotePolicy.canConvertToQuickNote("这是生成的网页：\n\n```html\n<html><body>Hi</body></html>\n```"))
+        XCTAssertFalse(ChatReplyQuickNotePolicy.canConvertToQuickNote("```svg\n<svg viewBox=\"0 0 10 10\"></svg>\n```"))
+        XCTAssertFalse(ChatReplyQuickNotePolicy.canConvertToQuickNote("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>"))
+        XCTAssertFalse(ChatReplyQuickNotePolicy.canConvertToQuickNote("<?xml version=\"1.0\"?><root/>"))
+        XCTAssertFalse(ChatReplyQuickNotePolicy.canConvertToQuickNote("{\"status\": \"ok\", \"count\": 3}"))
+        XCTAssertFalse(ChatReplyQuickNotePolicy.canConvertToQuickNote("```python\nprint('hello')\n```"))
+        XCTAssertFalse(ChatReplyQuickNotePolicy.canConvertToQuickNote("```mermaid\ngraph TD\nA-->B\n```"))
+    }
+
+    func testChatStoreSortsConversationsByCreatedAtInsteadOfUpdatedAt() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("easylib-chat-sort-\(UUID().uuidString)", isDirectory: true)
+        let scopedKeychain = KeychainStore.scoped(for: root)
+        let suiteName = "easylib.test.sort.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer {
+            scopedKeychain.deleteAll()
+            defaults.removePersistentDomain(forName: suiteName)
+            try? fm.removeItem(at: root)
+        }
+
+        let store = ChatStore(baseDirectory: root, keychain: scopedKeychain, userDefaults: defaults)
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let cOld = store.createConversation(title: "较早会话", createdAt: t0)
+        let cNew = store.createConversation(title: "较新会话", createdAt: t0.addingTimeInterval(300))
+
+        // Updating cOld much later must NOT move it ahead of cNew in sortedConversations
+        store.appendMessage(ChatMessage(role: .user, content: "继续聊旧会话"), to: cOld.id)
+        store.renameConversation(id: cOld.id, title: "较早会话·重命名")
+
+        XCTAssertEqual(store.sortedConversations.map(\.id), [cNew.id, cOld.id])
+
+        // Pinning keeps pinned conversations on top, also sorted by createdAt descending within the pinned group
+        store.togglePinConversation(id: cOld.id)
+        XCTAssertEqual(store.sortedConversations.map(\.id), [cOld.id, cNew.id])
+
+        let cNewestPinned = store.createConversation(title: "最新置顶", createdAt: t0.addingTimeInterval(600))
+        store.togglePinConversation(id: cNewestPinned.id)
+        XCTAssertEqual(store.sortedConversations.map(\.id), [cNewestPinned.id, cOld.id, cNew.id])
+
+        let reloaded = ChatStore(baseDirectory: root, keychain: scopedKeychain, userDefaults: defaults)
+        XCTAssertEqual(reloaded.sortedConversations.map(\.id), [cNewestPinned.id, cOld.id, cNew.id])
+    }
+
+    func testChatTabIdleTimeoutCreatesNewConversationAfterOneHour() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("easylib-chat-idle-\(UUID().uuidString)", isDirectory: true)
+        let scopedKeychain = KeychainStore.scoped(for: root)
+        let suiteName = "easylib.test.idle.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer {
+            scopedKeychain.deleteAll()
+            defaults.removePersistentDomain(forName: suiteName)
+            try? fm.removeItem(at: root)
+        }
+
+        let store = ChatStore(baseDirectory: root, keychain: scopedKeychain, userDefaults: defaults)
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let firstConv = store.createConversation(title: "上一轮对话", createdAt: t0)
+        store.appendMessage(ChatMessage(role: .user, content: "帮我总结这本书"), to: firstConv.id)
+        store.recordChatTabActivity(at: t0)
+
+        // 1. Within 1 hour -> stay on existing conversation
+        let didCreateBeforeOneHour = store.handleChatTabEntered(at: t0.addingTimeInterval(3599))
+        XCTAssertFalse(didCreateBeforeOneHour)
+        XCTAssertEqual(store.activeConversationID, firstConv.id)
+        XCTAssertEqual(store.conversations.count, 1)
+
+        // 2. Over 1 hour while busy -> do not interrupt active generation
+        let didCreateWhileBusy = store.handleChatTabEntered(at: t0.addingTimeInterval(3599 + 3600), isBusy: true)
+        XCTAssertFalse(didCreateWhileBusy)
+        XCTAssertEqual(store.activeConversationID, firstConv.id)
+        XCTAssertEqual(store.conversations.count, 1)
+
+        // 3. Over 1 hour when idle -> creates and enters a fresh blank conversation
+        let tEnterOverHour = t0.addingTimeInterval(3599 + 3600 + 3601)
+        let didCreateAfterOneHour = store.handleChatTabEntered(at: tEnterOverHour, isBusy: false)
+        XCTAssertTrue(didCreateAfterOneHour)
+        XCTAssertEqual(store.conversations.count, 2)
+        let freshConv = try XCTUnwrap(store.activeConversation)
+        XCTAssertNotEqual(freshConv.id, firstConv.id)
+        XCTAssertTrue(freshConv.messages.isEmpty)
+
+        // 4. Staying on the fresh blank conversation after another 2 hours -> do not duplicate blank conversations
+        let didDuplicateBlank = store.handleChatTabEntered(at: tEnterOverHour.addingTimeInterval(7200))
+        XCTAssertFalse(didDuplicateBlank)
+        XCTAssertEqual(store.conversations.count, 2)
+        XCTAssertEqual(store.activeConversationID, freshConv.id)
+
+        // 5. Cold relaunch within 1 hour restores the last active conversation; over 1 hour creates a new one
+        let targetConv = store.createConversation(title: "最近会话", createdAt: tEnterOverHour.addingTimeInterval(7300))
+        store.appendMessage(ChatMessage(role: .user, content: "继续聊"), to: targetConv.id)
+        let tColdBase = tEnterOverHour.addingTimeInterval(7310)
+        store.recordChatTabActivity(at: tColdBase)
+
+        let relaunchedWithinHour = ChatStore(baseDirectory: root, keychain: scopedKeychain, userDefaults: defaults)
+        XCTAssertEqual(relaunchedWithinHour.activeConversationID, targetConv.id)
+        XCTAssertFalse(relaunchedWithinHour.handleChatTabEntered(at: tColdBase.addingTimeInterval(1800)))
+        XCTAssertEqual(relaunchedWithinHour.activeConversationID, targetConv.id)
+
+        let relaunchedAfterHour = ChatStore(baseDirectory: root, keychain: scopedKeychain, userDefaults: defaults)
+        XCTAssertEqual(relaunchedAfterHour.activeConversationID, targetConv.id)
+        XCTAssertTrue(relaunchedAfterHour.handleChatTabEntered(at: tColdBase.addingTimeInterval(1800 + 3601)))
+        XCTAssertNotEqual(relaunchedAfterHour.activeConversationID, targetConv.id)
+        XCTAssertTrue(relaunchedAfterHour.activeConversation?.messages.isEmpty == true)
+
+        // 6. Upgrade fallback: no lastChatTabUsedAt stored, uses latest conversation updatedAt
+        let fallbackRoot = fm.temporaryDirectory.appendingPathComponent("easylib-chat-fallback-\(UUID().uuidString)", isDirectory: true)
+        let fallbackKeychain = KeychainStore.scoped(for: fallbackRoot)
+        let fallbackSuite = "easylib.test.idle.fallback.\(UUID().uuidString)"
+        let fallbackDefaults = UserDefaults(suiteName: fallbackSuite)!
+        defer {
+            fallbackKeychain.deleteAll()
+            fallbackDefaults.removePersistentDomain(forName: fallbackSuite)
+            try? fm.removeItem(at: fallbackRoot)
+        }
+        let legacyStore = ChatStore(baseDirectory: fallbackRoot, keychain: fallbackKeychain, userDefaults: fallbackDefaults)
+        let oldConv = legacyStore.createConversation(title: "升级前旧会话", createdAt: t0)
+        legacyStore.appendMessage(ChatMessage(role: .user, content: "旧消息"), to: oldConv.id)
+        // Verify fallback by clearing key via explicit key name and reloading
+        fallbackDefaults.removeObject(forKey: "AgentChat.lastChatTabUsedAt")
+        let upgradedStore = ChatStore(baseDirectory: fallbackRoot, keychain: fallbackKeychain, userDefaults: fallbackDefaults)
+        XCTAssertNil(upgradedStore.lastChatTabUsedAt)
+        XCTAssertTrue(upgradedStore.handleChatTabEntered(at: Date().addingTimeInterval(3605)))
+        XCTAssertNotEqual(upgradedStore.activeConversationID, oldConv.id)
+    }
+
+    func testChatStorageEnginePerConversationLZFSELazyLoadAndLegacyMigration() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("easylib-storage-migrate-\(UUID().uuidString)", isDirectory: true)
+        let scopedKeychain = KeychainStore.scoped(for: root)
+        let suiteName = "easylib.test.storage.migrate.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer {
+            scopedKeychain.deleteAll()
+            defaults.removePersistentDomain(forName: suiteName)
+            try? fm.removeItem(at: root)
+        }
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+
+        // 1. Seed a legacy single-file chat_conversations.json with 2 rich conversations
+        let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+        let longBody = String(repeating: "<html><body><h1>量化分析</h1><p>这是一段可以高比例压缩的中文与 HTML 文本。</p></body></html>\n", count: 80)
+        let convOlder = ChatConversation(
+            id: UUID(),
+            title: "早期遗留会话",
+            messages: [
+                ChatMessage(role: .user, content: "请帮我写一段排版网页", createdAt: t0),
+                ChatMessage(role: .assistant, content: longBody, reasoningContent: String(repeating: "思考步骤分析：", count: 60), createdAt: t0.addingTimeInterval(5))
+            ],
+            createdAt: t0,
+            updatedAt: t0.addingTimeInterval(5)
+        )
+        let convNewer = ChatConversation(
+            id: UUID(),
+            title: "最新会话",
+            messages: [
+                ChatMessage(role: .user, content: "你好", createdAt: t0.addingTimeInterval(600)),
+                ChatMessage(role: .assistant, content: "你好！很高兴为你服务。", createdAt: t0.addingTimeInterval(605))
+            ],
+            createdAt: t0.addingTimeInterval(600),
+            updatedAt: t0.addingTimeInterval(605)
+        )
+
+        let legacyURL = root.appendingPathComponent("chat_conversations.json")
+        let legacyData = try JSONEncoder().encode([convOlder, convNewer])
+        try legacyData.write(to: legacyURL)
+
+        // 2. Initializing ChatStore migrates to index + per-conversation LZFSE files and deletes legacy JSON
+        let store = ChatStore(baseDirectory: root, keychain: scopedKeychain, userDefaults: defaults)
+        XCTAssertFalse(fm.fileExists(atPath: legacyURL.path), "旧版 chat_conversations.json 迁移完成后应自动清理")
+        XCTAssertTrue(fm.fileExists(atPath: store.storageEngine.indexFileURL.path))
+        XCTAssertTrue(fm.fileExists(atPath: store.storageEngine.conversationFileURL(for: convOlder.id).path))
+        XCTAssertTrue(fm.fileExists(atPath: store.storageEngine.conversationFileURL(for: convNewer.id).path))
+
+        // Verify LZFSE compression ratio significantly shrinks repetitive text
+        let olderCompressedBytes = ChatStorageEngine.fileSizeBytes(at: store.storageEngine.conversationFileURL(for: convOlder.id))
+        let olderRawBytes = try JSONEncoder().encode(convOlder).count
+        XCTAssertGreaterThan(olderCompressedBytes, 0)
+        XCTAssertLessThan(olderCompressedBytes, Int64(olderRawBytes / 2), "LZFSE 压缩文件应明显小于原始 JSON")
+
+        // Verify small payload falls back safely and round-trips through ChatLZFSECodec
+        let smallData = Data("{\"a\":1}".utf8)
+        XCTAssertEqual(ChatLZFSECodec.decompress(ChatLZFSECodec.compress(smallData)), smallData)
+
+        // 3. Re-initializing loads ONLY the index and active conversation lazily
+        let reloaded = ChatStore(baseDirectory: root, keychain: scopedKeychain, userDefaults: defaults)
+        XCTAssertEqual(reloaded.conversationIndex.map(\.id), [convNewer.id, convOlder.id])
+        XCTAssertEqual(reloaded.activeConversationID, convNewer.id)
+        XCTAssertTrue(reloaded.isConversationLoaded(id: convNewer.id))
+        XCTAssertFalse(reloaded.isConversationLoaded(id: convOlder.id), "非当前会话启动时不应提前加载到内存")
+
+        // Filtering index searches without crashing and returns matching entries
+        XCTAssertEqual(reloaded.filteredConversationIndex(matching: "量化分析").map(\.id), [convOlder.id])
+
+        // Selecting convOlder loads it on demand and preserves full body
+        reloaded.selectConversation(id: convOlder.id)
+        XCTAssertTrue(reloaded.isConversationLoaded(id: convOlder.id))
+        XCTAssertEqual(reloaded.activeConversation?.messages.last?.content, longBody)
+    }
+
+    func testChatStorageExternalizedLargeArtifactsDeduplicationAndCleanup() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("easylib-storage-blobs-\(UUID().uuidString)", isDirectory: true)
+        let scopedKeychain = KeychainStore.scoped(for: root)
+        let suiteName = "easylib.test.storage.blobs.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer {
+            scopedKeychain.deleteAll()
+            defaults.removePersistentDomain(forName: suiteName)
+            try? fm.removeItem(at: root)
+        }
+
+        let store = ChatStore(baseDirectory: root, keychain: scopedKeychain, userDefaults: defaults)
+        let conv = store.createConversation(title: "超大产物测试")
+
+        let hugeHTML = "<!DOCTYPE html><html><body>" + String(repeating: "<section>超长 HTML 内容块 0123456789</section>\n", count: 900) + "</body></html>"
+        let hugeReasoning = String(repeating: "深度推理过程文本块 ABCDEFG。\n", count: 1_500)
+        XCTAssertGreaterThan(hugeHTML.utf8.count, ChatStorageEngine.externalBlobThresholdBytes)
+        XCTAssertGreaterThan(hugeReasoning.utf8.count, ChatStorageEngine.externalBlobThresholdBytes)
+
+        let msg = ChatMessage(role: .assistant, content: hugeHTML, reasoningContent: hugeReasoning)
+        store.appendMessage(msg, to: conv.id)
+
+        let blobsDir = store.storageEngine.blobsDirectoryURL
+        let blobFilesBeforeFork = try fm.contentsOfDirectory(at: blobsDir, includingPropertiesForKeys: nil)
+        XCTAssertEqual(blobFilesBeforeFork.count, 2, "正文与思考超过 32KB 均应独立外置为 Blobs")
+
+        let convFileRaw = try Data(contentsOf: store.storageEngine.conversationFileURL(for: conv.id))
+        let convJSON = String(data: try XCTUnwrap(ChatLZFSECodec.decompress(convFileRaw)), encoding: .utf8) ?? ""
+        XCTAssertFalse(convJSON.contains("超长 HTML 内容块"), "主会话文件不应内联超大 HTML")
+
+        // Reload and verify transparent restoration from Blobs
+        let reloaded = ChatStore(baseDirectory: root, keychain: scopedKeychain, userDefaults: defaults)
+        let restoredMsg = try XCTUnwrap(reloaded.conversation(id: conv.id)?.messages.first)
+        XCTAssertEqual(restoredMsg.content, hugeHTML)
+        XCTAssertEqual(restoredMsg.reasoningContent, hugeReasoning)
+
+        // Forking deduplicates identical content-addressed blobs (count stays 2)
+        let forked = try XCTUnwrap(reloaded.forkConversation(id: conv.id))
+        let blobFilesAfterFork = try fm.contentsOfDirectory(at: blobsDir, includingPropertiesForKeys: nil)
+        XCTAssertEqual(blobFilesAfterFork.count, 2, "分叉会话应复用同一份内容寻址 Blobs")
+
+        // Deleting original keeps shared blobs intact for forked conversation
+        reloaded.deleteConversation(id: conv.id)
+        let blobsAfterDeletingSource = try fm.contentsOfDirectory(at: blobsDir, includingPropertiesForKeys: nil)
+        XCTAssertEqual(blobsAfterDeletingSource.count, 2)
+        XCTAssertEqual(reloaded.conversation(id: forked.id)?.messages.first?.content, hugeHTML)
+
+        // Deleting the last referencing conversation sweeps all orphaned blobs
+        reloaded.deleteConversation(id: forked.id)
+        let blobsAfterDeletingAll = try fm.contentsOfDirectory(at: blobsDir, includingPropertiesForKeys: nil)
+        XCTAssertTrue(blobsAfterDeletingAll.isEmpty, "最后一个引用会话删除后应彻底回收外置 Blobs")
+    }
+
+    func testChatStorageReasoningPruningOldSessionCleanupAndBreakdown() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("easylib-storage-prune-\(UUID().uuidString)", isDirectory: true)
+        let scopedKeychain = KeychainStore.scoped(for: root)
+        let suiteName = "easylib.test.storage.prune.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer {
+            scopedKeychain.deleteAll()
+            defaults.removePersistentDomain(forName: suiteName)
+            try? fm.removeItem(at: root)
+        }
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+
+        let now = Date()
+        let day45Ago = now.addingTimeInterval(-45 * 24 * 60 * 60)
+        let day2Ago = now.addingTimeInterval(-2 * 24 * 60 * 60)
+
+        let hugeOldReasoning = String(repeating: "旧会话长思考内容 12345。", count: 2_000)
+        let oldUnpinned = ChatConversation(
+            id: UUID(),
+            title: "45天前普通会话",
+            isPinned: false,
+            messages: [
+                ChatMessage(role: .assistant, content: "保留下来的最终回答", reasoningContent: hugeOldReasoning, createdAt: day45Ago)
+            ],
+            createdAt: day45Ago,
+            updatedAt: day45Ago
+        )
+        let oldPinned = ChatConversation(
+            id: UUID(),
+            title: "45天前置顶会话",
+            isPinned: true,
+            messages: [
+                ChatMessage(role: .assistant, content: "置顶回答", reasoningContent: "置顶思考应当受保护", createdAt: day45Ago)
+            ],
+            createdAt: day45Ago,
+            updatedAt: day45Ago
+        )
+        let recentUnpinned = ChatConversation(
+            id: UUID(),
+            title: "2天前新会话",
+            isPinned: false,
+            messages: [
+                ChatMessage(role: .assistant, content: "最近回答", reasoningContent: "最近思考不应被30天策略删掉", createdAt: day2Ago)
+            ],
+            createdAt: day2Ago,
+            updatedAt: day2Ago
+        )
+
+        let legacyURL = root.appendingPathComponent("chat_conversations.json")
+        try JSONEncoder().encode([oldUnpinned, oldPinned, recentUnpinned]).write(to: legacyURL)
+
+        let store = ChatStore(baseDirectory: root, keychain: scopedKeychain, userDefaults: defaults)
+
+        // Seed a dummy cached TTS file & verify breakdown reports non-zero sizes
+        let ttsFile = store.ttsCacheDirectoryURL.appendingPathComponent("\(recentUnpinned.messages[0].id.uuidString)_test.wav")
+        try Data(repeating: 0x01, count: 2048).write(to: ttsFile)
+
+        let initialBreakdown = store.storageBreakdown()
+        XCTAssertEqual(initialBreakdown.conversationCount, 3)
+        XCTAssertEqual(initialBreakdown.pinnedConversationCount, 1)
+        XCTAssertEqual(initialBreakdown.reasoningMessageCount, 3)
+        XCTAssertEqual(initialBreakdown.externalBlobCount, 1)
+        XCTAssertGreaterThan(initialBreakdown.externalBlobsDiskBytes, 0)
+        XCTAssertGreaterThan(initialBreakdown.ttsCacheDiskBytes, 0)
+
+        // 1. Prune reasoning older than 30 days (unpinned only) -> clears oldUnpinned reasoning + sweeps its large reasoning blob, keeps reply text
+        let prune30Result = store.pruneReasoningContent(olderThanDays: 30, includePinned: false, now: now)
+        XCTAssertEqual(prune30Result.affectedConversations, 1)
+        XCTAssertEqual(prune30Result.affectedMessages, 1)
+        XCTAssertEqual(prune30Result.removedFiles, 1)
+        XCTAssertEqual(store.conversation(id: oldUnpinned.id)?.messages.first?.content, "保留下来的最终回答")
+        XCTAssertEqual(store.conversation(id: oldUnpinned.id)?.messages.first?.reasoningContent, "")
+        XCTAssertEqual(store.conversation(id: oldPinned.id)?.messages.first?.reasoningContent, "置顶思考应当受保护")
+        XCTAssertEqual(store.conversation(id: recentUnpinned.id)?.messages.first?.reasoningContent, "最近思考不应被30天策略删掉")
+
+        // 2. Delete unpinned conversations older than 30 days -> removes oldUnpinned, keeps oldPinned and recentUnpinned
+        let deleteOldResult = store.deleteUnpinnedConversations(olderThanDays: 30, now: now)
+        XCTAssertEqual(deleteOldResult.affectedConversations, 1)
+        XCTAssertEqual(Set(store.conversationIndex.map(\.id)), [oldPinned.id, recentUnpinned.id])
+
+        // 3. Clear transient caches -> removes TTS cache file
+        let cacheClearResult = store.clearTransientCaches()
+        XCTAssertGreaterThanOrEqual(cacheClearResult.removedFiles, 1)
+        XCTAssertEqual(store.storageBreakdown().ttsCacheDiskBytes, 0)
+    }
+
+    private func jsonLiteral(_ dict: [String: Any]) throws -> String {
+        let data = try JSONSerialization.data(withJSONObject: dict)
+        return String(data: data, encoding: .utf8) ?? "{}"
+    }
+}
+
+@MainActor
+private final class TestBridgeWebViewHarness: NSObject, WKNavigationDelegate {
+    let webView: WKWebView
+    private var navContinuation: CheckedContinuation<Void, Error>?
+    private var finished = false
+
+    init(bridgeJS: String) throws {
+        let controller = WKUserContentController()
+        let script = WKUserScript(source: bridgeJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
+        controller.addUserScript(script)
+
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.userContentController = controller
+
+        self.webView = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
+        super.init()
+        self.webView.navigationDelegate = self
+    }
+
+    func loadHTML(_ html: String) async throws {
+        try await awaitNavigation {
+            webView.loadHTMLString(html, baseURL: nil)
+        }
+    }
+
+    func loadFileURL(_ fileURL: URL, readAccessURL: URL) async throws {
+        try await awaitNavigation {
+            webView.loadFileURL(fileURL, allowingReadAccessTo: readAccessURL)
+        }
+    }
+
+    func evalDict(_ js: String) async throws -> [String: Any] {
+        let raw = try await webView.evaluateJavaScript(js)
+        return (raw as? [String: Any]) ?? [:]
+    }
+
+    @discardableResult
+    func evalJSON(_ js: String) async throws -> Any? {
+        try await webView.evaluateJavaScript(js)
+    }
+
+    private func awaitNavigation(_ start: () -> Void) async throws {
+        finished = false
+        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Void, Error>) in
+            navContinuation = cont
+            start()
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(8))
+                self.completeNavigation(with: .failure(NSError(domain: "TestBridge", code: -2)))
+            }
+        }
+    }
+
+    private func completeNavigation(with result: Result<Void, Error>) {
+        guard !finished else { return }
+        finished = true
+        let cont = navContinuation
+        navContinuation = nil
+        switch result {
+        case .success:
+            cont?.resume()
+        case .failure(let error):
+            cont?.resume(throwing: error)
+        }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        completeNavigation(with: .success(()))
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        completeNavigation(with: .failure(error))
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        completeNavigation(with: .failure(error))
+    }
 }
 
 // MARK: - Minimal Test ZIP Builder (Stored & Raw Deflate)

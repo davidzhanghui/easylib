@@ -209,7 +209,7 @@ struct ReaderTOCSheet: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 7)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                    .background(WeReadColors.surfaceSoft, in: RoundedRectangle(cornerRadius: 10))
 
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) {
@@ -218,9 +218,9 @@ struct ReaderTOCSheet: View {
                     } label: {
                         Image(systemName: "arrow.up.arrow.down")
                             .font(.subheadline)
-                            .foregroundStyle(isReversedOrder ? Color("AccentColor") : .secondary)
+                            .foregroundStyle(isReversedOrder ? WeReadColors.accent : .secondary)
                             .frame(width: 34, height: 34)
-                            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                            .background(WeReadColors.surfaceSoft, in: RoundedRectangle(cornerRadius: 10))
                     }
                     .accessibilityLabel("切换目录正序或倒序")
 
@@ -231,9 +231,9 @@ struct ReaderTOCSheet: View {
                     } label: {
                         Image(systemName: "location.fill")
                             .font(.caption)
-                            .foregroundStyle(Color("AccentColor"))
+                            .foregroundStyle(WeReadColors.accent)
                             .frame(width: 34, height: 34)
-                            .background(Color("AccentColor").opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                            .background(WeReadColors.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                     }
                     .accessibilityLabel("定位到当前章节")
                 }
@@ -312,7 +312,7 @@ struct ReaderTOCSheet: View {
                                     HStack(alignment: .top, spacing: 6) {
                                         Image(systemName: "quote.bubble.fill")
                                             .font(.caption)
-                                            .foregroundStyle(Color("AccentColor"))
+                                            .foregroundStyle(WeReadColors.accent)
                                             .padding(.top, 2)
                                         Text(highlight.note)
                                             .font(.footnote)
@@ -321,7 +321,7 @@ struct ReaderTOCSheet: View {
                                     }
                                     .padding(8)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
+                                    .background(WeReadColors.surfaceSoft, in: RoundedRectangle(cornerRadius: 8))
                                 }
 
                                 HStack {
@@ -379,7 +379,7 @@ struct ReaderTOCSheet: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                        .background(WeReadColors.surfaceSoft, in: RoundedRectangle(cornerRadius: 10))
 
                         Button {
                             withAnimation(.easeInOut(duration: 0.2)) {
@@ -388,9 +388,9 @@ struct ReaderTOCSheet: View {
                         } label: {
                             Image(systemName: sortBookmarksByChapter ? "list.number" : "clock")
                                 .font(.subheadline)
-                                .foregroundStyle(sortBookmarksByChapter ? Color("AccentColor") : .secondary)
+                                .foregroundStyle(sortBookmarksByChapter ? WeReadColors.accent : .secondary)
                                 .frame(width: 34, height: 34)
-                                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                                .background(WeReadColors.surfaceSoft, in: RoundedRectangle(cornerRadius: 10))
                         }
                         .accessibilityLabel(sortBookmarksByChapter ? "按时间排序" : "按章节顺序排序")
 
@@ -404,11 +404,11 @@ struct ReaderTOCSheet: View {
                         } label: {
                             Text(isManagingBookmarks ? "完成" : "管理")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(isManagingBookmarks ? .white : Color("AccentColor"))
+                                .foregroundStyle(isManagingBookmarks ? .white : WeReadColors.accent)
                                 .padding(.horizontal, 10)
                                 .frame(height: 34)
                                 .background(
-                                    isManagingBookmarks ? Color("AccentColor") : Color("AccentColor").opacity(0.12),
+                                    isManagingBookmarks ? WeReadColors.accent : WeReadColors.accent.opacity(0.12),
                                     in: RoundedRectangle(cornerRadius: 10)
                                 )
                         }
@@ -441,12 +441,12 @@ struct ReaderTOCSheet: View {
                                         if isManagingBookmarks {
                                             Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                                                 .font(.title3)
-                                                .foregroundStyle(isSelected ? Color("AccentColor") : .secondary)
+                                                .foregroundStyle(isSelected ? WeReadColors.accent : .secondary)
                                                 .padding(.top, 2)
                                         } else {
                                             Image(systemName: "bookmark.fill")
                                                 .font(.caption)
-                                                .foregroundStyle(Color(red: 0.72, green: 0.49, blue: 0.21))
+                                                .foregroundStyle(WeReadColors.bookmarkGold)
                                                 .padding(.top, 3)
                                         }
 
@@ -459,15 +459,15 @@ struct ReaderTOCSheet: View {
                                                 if isCurrentSpot {
                                                     Text("当前页")
                                                         .font(.caption2.weight(.semibold))
-                                                        .foregroundStyle(Color("AccentColor"))
+                                                        .foregroundStyle(WeReadColors.accent)
                                                         .padding(.horizontal, 6)
                                                         .padding(.vertical, 1.5)
-                                                        .background(Color("AccentColor").opacity(0.12), in: Capsule())
+                                                        .background(WeReadColors.accent.opacity(0.12), in: Capsule())
                                                 }
                                                 Spacer()
                                                 Text(bookmark.progressText)
                                                     .font(.caption.weight(.medium).monospacedDigit())
-                                                    .foregroundStyle(Color("AccentColor"))
+                                                    .foregroundStyle(WeReadColors.accent)
                                             }
 
                                             if !bookmark.excerpt.isEmpty {

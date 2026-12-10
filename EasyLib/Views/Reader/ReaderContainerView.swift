@@ -18,10 +18,37 @@ struct ReaderContainerView: View {
         isArticleMode || book.isLibraryArticle
     }
 
+    private var activePageTurnMode: PageTurnMode {
+        settings.pageTurnMode(for: book.format, isArticle: isArticleReader)
+    }
+
     private struct SavedReadingSpot {
         let chapterIndex: Int
         let chapterProgress: Double
         let overallProgress: Double
+    }
+
+    private final class ReadingSessionTracker {
+        var startDate: Date?
+        var startProgress: Double = 0
+        var flushedSeconds: Int = 0
+    }
+
+    private final class TXTHTMLRenderCache {
+        private var storage: [Int: String] = [:]
+
+        func html(for chapter: TXTChapter) -> String {
+            if let cached = storage[chapter.index] {
+                return cached
+            }
+            let rendered = TXTParser.renderChapterHTML(chapter)
+            storage[chapter.index] = rendered
+            return rendered
+        }
+
+        func clear() {
+            storage.removeAll()
+        }
     }
 
     @Environment(\.dismiss) private var dismiss
@@ -87,14 +114,14 @@ struct ReaderContainerView: View {
     @State private var showNewNoteEditor = false
     @State private var editingHighlight: Highlight?
 
-    // Per-session reading duration tracking
-    @State private var sessionStartDate: Date?
-    @State private var sessionStartProgress: Double = 0
-    @State private var sessionElapsedSeconds: Int = 0
+    // Per-session reading duration tracking (stored outside SwiftUI diff to avoid 1Hz redraws)
+    @State private var sessionTracker = ReadingSessionTracker()
+    @State private var txtHTMLCache = TXTHTMLRenderCache()
+    @State private var displayedSessionMinutes: Int = 0
     @State private var progressSaveTask: Task<Void, Never>?
 
-    // Tick every 1 second for accurate per-session duration tracking
-    private let readingTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+    // Flush elapsed reading seconds every 15 seconds rather than forcing 1Hz SwiftUI view updates
+    private let readingTimer = Timer.publish(every: 15, on: .main, in: .common).autoconnect()
 
     private var totalUnits: Int {
         switch book.format {
@@ -121,6 +148,20 @@ struct ReaderContainerView: View {
         }
     }
 
+    private var previousChapterTitle: String? {
+        guard currentChapterIndex > 0 else { return nil }
+        switch book.format {
+        case .epub:
+            guard let spine = epubData?.spine, spine.indices.contains(currentChapterIndex - 1) else { return nil }
+            return spine[currentChapterIndex - 1].title
+        case .txt:
+            guard let chapters = txtData?.chapters, chapters.indices.contains(currentChapterIndex - 1) else { return nil }
+            return chapters[currentChapterIndex - 1].title
+        case .pdf:
+            return nil
+        }
+    }
+
     private var nextChapterTitle: String? {
         guard currentChapterIndex + 1 < totalUnits else { return nil }
         switch book.format {
@@ -133,6 +174,13 @@ struct ReaderContainerView: View {
         case .pdf:
             return nil
         }
+    }
+
+    private var usesSingleUnitProgressScrubber: Bool {
+        ReaderPaginationHelper.isSingleUnitProgressScrubber(
+            totalUnits: totalUnits,
+            isPDF: book.format == .pdf
+        )
     }
 
     private var overallProgress: Double {
@@ -156,7 +204,7 @@ struct ReaderContainerView: View {
                 currentPageInChapter: currentPageInChapter,
                 totalPagesInChapter: totalPagesInChapter,
                 isPDF: book.format == .pdf,
-                isPaginated: settings.pageTurnMode == .paginated
+                isPaginated: activePageTurnMode == .paginated
             )
         }
     }
@@ -196,7 +244,7 @@ struct ReaderContainerView: View {
         guard txt.chapters.indices.contains(index) else { return nil }
         let chapter = txt.chapters[index]
         return .htmlString(
-            html: TXTParser.renderChapterHTML(chapter),
+            html: txtHTMLCache.html(for: chapter),
             identifier: "\(book.id.uuidString)-ch-\(chapter.index)"
         )
     }
@@ -234,7 +282,7 @@ struct ReaderContainerView: View {
                     Spacer()
                     Image(systemName: "exclamationmark.triangle")
                         .font(.largeTitle)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(WeReadColors.warmAmber)
                     Text(error)
                         .font(.subheadline)
                         .foregroundStyle(settings.theme.textColor)
@@ -266,8 +314,8 @@ struct ReaderContainerView: View {
                 .offset(y: isArticleReader ? 0 : pullBookmarkOffset)
                 .animation(.interactiveSpring(response: 0.28, dampingFraction: 0.85), value: pullBookmarkOffset == 0)
 
-                // Pull-up next chapter banner (Scroll mode)
-                if settings.pageTurnMode == .scroll && pullNextChapterOffset > 1 && pendingSelection == nil {
+                // Pull-up next chapter banner (Scroll mode, suppressed on final chapter or single-unit articles)
+                if activePageTurnMode == .scroll && nextChapterTitle != nil && pullNextChapterOffset > 1 && pendingSelection == nil {
                     VStack {
                         Spacer()
                         PullNextChapterBanner(
@@ -363,11 +411,8 @@ struct ReaderContainerView: View {
         }
         .onReceive(readingTimer) { _ in
             guard !isLoading && loadError == nil && scenePhase == .active else { return }
-            book.readingSeconds += 1
-            sessionElapsedSeconds += 1
-            if sessionElapsedSeconds % 15 == 0 {
-                persistReadingProgress()
-            }
+            flushSessionReadingSeconds()
+            persistReadingProgress()
         }
         .onChange(of: scenePhase) { _, newPhase in
             switch newPhase {
@@ -375,9 +420,10 @@ struct ReaderContainerView: View {
                 finalizeReadingSession()
                 persistReadingProgress()
             case .inactive:
+                flushSessionReadingSeconds()
                 persistReadingProgress()
             case .active:
-                if !isLoading && loadError == nil && sessionStartDate == nil {
+                if !isLoading && loadError == nil && sessionTracker.startDate == nil {
                     beginReadingSession()
                 }
             @unknown default:
@@ -396,7 +442,7 @@ struct ReaderContainerView: View {
                 currentChapterProgress: currentChapterProgress,
                 currentPageInChapter: currentPageInChapter,
                 totalPagesInChapter: totalPagesInChapter,
-                isPaginated: settings.pageTurnMode == .paginated,
+                isPaginated: activePageTurnMode == .paginated,
                 isArticleMode: isArticleReader,
                 selectedTab: isArticleReader ? .toc : initialPanelTab,
                 onSelectTOC: { item in
@@ -422,7 +468,7 @@ struct ReaderContainerView: View {
                         currentPageInChapter: currentPageInChapter,
                         totalPagesInChapter: totalPagesInChapter,
                         isPDF: book.format == .pdf,
-                        isPaginated: settings.pageTurnMode == .paginated
+                        isPaginated: activePageTurnMode == .paginated
                     )
                     if !alreadyOnBookmarkSpot && savedReadingSpot == nil {
                         persistReadingProgress()
@@ -444,7 +490,7 @@ struct ReaderContainerView: View {
             .presentationDetents([.large])
         }
         .sheet(isPresented: $showSettingsSheet) {
-            ReaderSettingsSheet(bookFormat: book.format)
+            ReaderSettingsSheet(bookFormat: book.format, isArticleMode: isArticleReader)
                 .presentationDetents([.medium, .height(480)])
                 .presentationDragIndicator(.visible)
         }
@@ -506,7 +552,9 @@ struct ReaderContainerView: View {
                     nextSource: epubSource(at: currentChapterIndex + 1, in: epub),
                     chapterIndex: currentChapterIndex,
                     chapterTitle: spineItem.title,
+                    previousChapterTitle: previousChapterTitle,
                     nextChapterTitle: nextChapterTitle,
+                    isArticleMode: isArticleReader,
                     initialProgress: currentChapterProgress,
                     initialAnchor: pendingAnchor,
                     highlights: currentChapterHighlightsPayload,
@@ -516,7 +564,7 @@ struct ReaderContainerView: View {
                     fontSize: settings.fontSize,
                     lineHeight: settings.lineHeight,
                     fontFamily: settings.fontFamily,
-                    pageTurnMode: settings.pageTurnMode,
+                    pageTurnMode: activePageTurnMode,
                     horizontalMargin: settings.horizontalMargin,
                     wideScreenTwoColumn: settings.wideScreenTwoColumn,
                     command: reflowCommand,
@@ -544,14 +592,16 @@ struct ReaderContainerView: View {
                 let chapter = txt.chapters[currentChapterIndex]
                 ReflowableWebReaderView(
                     source: .htmlString(
-                        html: TXTParser.renderChapterHTML(chapter),
+                        html: txtHTMLCache.html(for: chapter),
                         identifier: "\(book.id.uuidString)-ch-\(chapter.index)"
                     ),
                     previousSource: txtSource(at: currentChapterIndex - 1, in: txt),
                     nextSource: txtSource(at: currentChapterIndex + 1, in: txt),
                     chapterIndex: currentChapterIndex,
                     chapterTitle: chapter.title,
+                    previousChapterTitle: previousChapterTitle,
                     nextChapterTitle: nextChapterTitle,
+                    isArticleMode: isArticleReader,
                     initialProgress: currentChapterProgress,
                     initialAnchor: nil,
                     highlights: currentChapterHighlightsPayload,
@@ -561,7 +611,7 @@ struct ReaderContainerView: View {
                     fontSize: settings.fontSize,
                     lineHeight: settings.lineHeight,
                     fontFamily: settings.fontFamily,
-                    pageTurnMode: settings.pageTurnMode,
+                    pageTurnMode: activePageTurnMode,
                     horizontalMargin: settings.horizontalMargin,
                     wideScreenTwoColumn: settings.wideScreenTwoColumn,
                     command: reflowCommand,
@@ -591,18 +641,20 @@ struct ReaderContainerView: View {
                     initialPageIndex: currentChapterIndex,
                     highlights: allPDFHighlightsPayload,
                     theme: settings.theme,
-                    pageTurnMode: settings.pageTurnMode,
+                    pageTurnMode: activePageTurnMode,
                     wideScreenTwoColumn: settings.wideScreenTwoColumn,
                     command: pdfCommand,
                     onPageChanged: { pageIndex, totalPages, excerpt in
                         currentChapterIndex = pageIndex
                         currentPageInChapter = pageIndex + 1
                         totalPagesInChapter = totalPages
-                        currentExcerpt = excerpt
+                        if !excerpt.isEmpty {
+                            currentExcerpt = excerpt
+                        }
                         if !isScrubbing {
                             scrubberValue = Double(pageIndex)
                         }
-                        persistReadingProgress()
+                        scheduleDebouncedProgressSave()
                     },
                     onToggleChrome: { showChrome.toggle() },
                     onSelectionChanged: { if !isArticleReader { pendingSelection = $0 } },
@@ -658,6 +710,8 @@ struct ReaderContainerView: View {
                 HStack {
                     if book.format == .pdf {
                         Text("第 \(currentChapterIndex + 1) / \(totalUnits) 页")
+                    } else if totalUnits <= 1 {
+                        Text("第 \(currentPageInChapter)/\(totalPagesInChapter) 页")
                     } else {
                         Text("第 \(currentChapterIndex + 1)/\(totalUnits) 章 · 本章 \(currentPageInChapter)/\(totalPagesInChapter) 页")
                     }
@@ -710,9 +764,9 @@ struct ReaderContainerView: View {
                     HStack(spacing: 6) {
                         Text(currentChapterTitle)
                             .lineLimit(1)
-                        if sessionElapsedSeconds >= 60 {
+                        if displayedSessionMinutes >= 1 {
                             Text("·")
-                            Text("本次 \(sessionElapsedSeconds / 60) 分钟")
+                            Text("本次 \(displayedSessionMinutes) 分钟")
                                 .foregroundStyle(WeReadColors.accent)
                         }
                     }
@@ -731,7 +785,7 @@ struct ReaderContainerView: View {
                     } label: {
                         Image(systemName: isFav ? "star.fill" : "star")
                             .font(.title3)
-                            .foregroundStyle(isFav ? Color.orange : settings.theme.textColor)
+                            .foregroundStyle(isFav ? WeReadColors.warmAmber : settings.theme.textColor)
                             .frame(width: 36, height: 36)
                             .contentShape(Rectangle())
                     }
@@ -763,17 +817,28 @@ struct ReaderContainerView: View {
 
             Spacer()
 
-            // Live chapter/page scrubbing preview bubble (WeRead style)
+            // Live chapter/page/article scrubbing preview bubble (WeRead style)
             if isScrubbing {
-                let previewIdx = min(max(Int(scrubberValue.rounded()), 0), max(totalUnits - 1, 0))
                 VStack(spacing: 4) {
-                    Text(book.format == .pdf ? "跳转到第 \(previewIdx + 1) 页" : "第 \(previewIdx + 1) / \(totalUnits) 章")
-                        .font(.caption2.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(WeReadColors.accent)
-                    Text(titleForChapterUnit(at: previewIdx))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(settings.theme.textColor)
-                        .lineLimit(1)
+                    if usesSingleUnitProgressScrubber {
+                        let pct = Int((min(max(scrubberValue, 0), 1) * 100).rounded())
+                        Text("跳转到 \(pct)%")
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(WeReadColors.accent)
+                        Text(currentChapterTitle)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(settings.theme.textColor)
+                            .lineLimit(1)
+                    } else {
+                        let previewIdx = min(max(Int(scrubberValue.rounded()), 0), max(totalUnits - 1, 0))
+                        Text(book.format == .pdf ? "跳转到第 \(previewIdx + 1) 页" : "第 \(previewIdx + 1) / \(totalUnits) 章")
+                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(WeReadColors.accent)
+                        Text(titleForChapterUnit(at: previewIdx))
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(settings.theme.textColor)
+                            .lineLimit(1)
+                    }
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 10)
@@ -791,48 +856,82 @@ struct ReaderContainerView: View {
             // Bottom bar
             VStack(spacing: 14) {
                 HStack(spacing: 12) {
-                    Button {
-                        if book.format == .pdf {
-                            pdfCommand = PDFNavigationCommand(token: UUID(), action: .previousPage)
-                        } else {
-                            goToPreviousChapter()
+                    if usesSingleUnitProgressScrubber {
+                        Button {
+                            reflowCommand = ReflowableNavigationCommand(token: UUID(), action: .previousPage)
+                        } label: {
+                            Text("上一屏")
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 4)
                         }
-                    } label: {
-                        Text(book.format == .pdf ? "上一页" : "上一章")
-                            .font(.caption.weight(.medium))
-                            .padding(.horizontal, 4)
-                    }
-                    .disabled(currentChapterIndex <= 0)
+                        .disabled(currentChapterProgress <= 0.001 && currentPageInChapter <= 1)
 
-                    Slider(
-                        value: $scrubberValue,
-                        in: 0...Double(max(totalUnits - 1, 1)),
-                        step: 1
-                    ) { editing in
-                        withAnimation(.easeOut(duration: 0.16)) {
-                            isScrubbing = editing
-                        }
-                        if !editing {
-                            let target = Int(scrubberValue.rounded())
-                            if target != currentChapterIndex {
-                                jumpToChapter(target, progress: 0, anchor: nil)
+                        Slider(
+                            value: $scrubberValue,
+                            in: 0.0...1.0
+                        ) { editing in
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                isScrubbing = editing
+                            }
+                            if !editing {
+                                let clamped = min(max(scrubberValue, 0), 1)
+                                jumpToChapter(currentChapterIndex, progress: clamped, anchor: nil)
                             }
                         }
-                    }
-                    .tint(WeReadColors.accent)
+                        .tint(WeReadColors.accent)
 
-                    Button {
-                        if book.format == .pdf {
-                            pdfCommand = PDFNavigationCommand(token: UUID(), action: .nextPage)
-                        } else {
-                            goToNextChapter()
+                        Button {
+                            reflowCommand = ReflowableNavigationCommand(token: UUID(), action: .nextPage)
+                        } label: {
+                            Text("下一屏")
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 4)
                         }
-                    } label: {
-                        Text(book.format == .pdf ? "下一页" : "下一章")
-                            .font(.caption.weight(.medium))
-                            .padding(.horizontal, 4)
+                        .disabled(currentChapterProgress >= 0.999 && currentPageInChapter >= totalPagesInChapter)
+                    } else {
+                        Button {
+                            if book.format == .pdf {
+                                pdfCommand = PDFNavigationCommand(token: UUID(), action: .previousPage)
+                            } else {
+                                goToPreviousChapter()
+                            }
+                        } label: {
+                            Text(book.format == .pdf ? "上一页" : "上一章")
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 4)
+                        }
+                        .disabled(currentChapterIndex <= 0)
+
+                        Slider(
+                            value: $scrubberValue,
+                            in: 0...Double(max(totalUnits - 1, 1)),
+                            step: 1
+                        ) { editing in
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                isScrubbing = editing
+                            }
+                            if !editing {
+                                let target = Int(scrubberValue.rounded())
+                                if target != currentChapterIndex {
+                                    jumpToChapter(target, progress: 0, anchor: nil)
+                                }
+                            }
+                        }
+                        .tint(WeReadColors.accent)
+
+                        Button {
+                            if book.format == .pdf {
+                                pdfCommand = PDFNavigationCommand(token: UUID(), action: .nextPage)
+                            } else {
+                                goToNextChapter()
+                            }
+                        } label: {
+                            Text(book.format == .pdf ? "下一页" : "下一章")
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 4)
+                        }
+                        .disabled(currentChapterIndex >= totalUnits - 1)
                     }
-                    .disabled(currentChapterIndex >= totalUnits - 1)
                 }
                 .padding(.horizontal, 16)
 
@@ -900,7 +999,7 @@ struct ReaderContainerView: View {
         HStack(spacing: 10) {
             Image(systemName: "bookmark.fill")
                 .font(.caption)
-                .foregroundStyle(Color(red: 0.78, green: 0.52, blue: 0.20))
+                .foregroundStyle(WeReadColors.bookmarkGold)
 
             Text("书签浏览")
                 .font(.caption.weight(.medium))
@@ -929,7 +1028,7 @@ struct ReaderContainerView: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(Color("AccentColor"), in: Capsule())
+                    .background(WeReadColors.accent, in: Capsule())
             }
             .buttonStyle(.plain)
         }
@@ -1028,16 +1127,33 @@ struct ReaderContainerView: View {
     // MARK: - Reading Session Lifecycle
 
     private func beginReadingSession() {
-        sessionStartDate = Date()
-        sessionStartProgress = savedReadingSpot?.overallProgress ?? overallProgress
-        sessionElapsedSeconds = 0
+        sessionTracker.startDate = Date()
+        sessionTracker.startProgress = savedReadingSpot?.overallProgress ?? overallProgress
+        sessionTracker.flushedSeconds = 0
+        displayedSessionMinutes = 0
+    }
+
+    private func flushSessionReadingSeconds() {
+        guard let start = sessionTracker.startDate else { return }
+        let totalElapsed = max(Int(Date().timeIntervalSince(start)), 0)
+        let delta = max(totalElapsed - sessionTracker.flushedSeconds, 0)
+        if delta > 0 {
+            book.readingSeconds += delta
+            sessionTracker.flushedSeconds = totalElapsed
+        }
+        let mins = totalElapsed / 60
+        if mins != displayedSessionMinutes {
+            displayedSessionMinutes = mins
+        }
     }
 
     private func finalizeReadingSession() {
-        guard let start = sessionStartDate else { return }
-        let elapsed = sessionElapsedSeconds
-        sessionStartDate = nil
-        sessionElapsedSeconds = 0
+        guard let start = sessionTracker.startDate else { return }
+        flushSessionReadingSeconds()
+        let elapsed = sessionTracker.flushedSeconds
+        sessionTracker.startDate = nil
+        sessionTracker.flushedSeconds = 0
+        displayedSessionMinutes = 0
 
         guard elapsed >= 5 else { return }
         let session = ReadingSession(
@@ -1047,7 +1163,7 @@ struct ReaderContainerView: View {
             startedAt: start,
             endedAt: Date(),
             durationSeconds: elapsed,
-            startProgress: sessionStartProgress,
+            startProgress: sessionTracker.startProgress,
             endProgress: savedReadingSpot?.overallProgress ?? overallProgress
         )
         modelContext.insert(session)
@@ -1080,6 +1196,7 @@ struct ReaderContainerView: View {
                 let parsed = try await Task.detached(priority: .userInitiated) {
                     try TXTParser.parse(fileURL: fileURL, fallbackTitle: bookTitle)
                 }.value
+                txtHTMLCache.clear()
                 txtData = parsed
                 tocItems = parsed.toc
                 book.totalChapters = max(parsed.chapters.count, 1)
@@ -1111,7 +1228,7 @@ struct ReaderContainerView: View {
             let targetProgress = initialChapterProgress ?? savedProgress
             currentChapterIndex = min(max(targetChapter, 0), max(totalUnits - 1, 0))
             currentChapterProgress = min(max(targetProgress, 0), 1)
-            scrubberValue = Double(currentChapterIndex)
+            scrubberValue = usesSingleUnitProgressScrubber ? currentChapterProgress : Double(currentChapterIndex)
             if !preserveReadingProgress {
                 book.lastOpenedAt = Date()
             }
@@ -1133,6 +1250,9 @@ struct ReaderContainerView: View {
             currentChapterProgress = clamped
             currentPageInChapter = page
             totalPagesInChapter = totalPages
+            if usesSingleUnitProgressScrubber && !isScrubbing {
+                scrubberValue = clamped
+            }
             scheduleDebouncedProgressSave()
         }
         if !excerpt.isEmpty && excerpt != currentExcerpt {
@@ -1153,13 +1273,16 @@ struct ReaderContainerView: View {
                 reflowCommand = ReflowableNavigationCommand(token: UUID(), action: .scrollToAnchor(anchor))
             } else {
                 currentChapterProgress = progress
+                if usesSingleUnitProgressScrubber && !isScrubbing {
+                    scrubberValue = progress
+                }
                 reflowCommand = ReflowableNavigationCommand(token: UUID(), action: .seekToProgress(progress))
             }
         } else {
             currentChapterIndex = clamped
             currentChapterProgress = progress
             pendingAnchor = anchor
-            scrubberValue = Double(clamped)
+            scrubberValue = usesSingleUnitProgressScrubber ? progress : Double(clamped)
         }
         persistReadingProgress()
     }
@@ -1344,8 +1467,8 @@ private struct PullBookmarkBanner: View {
                 BookmarkRibbonShape()
                     .fill(
                         isBookmarked
-                            ? (isReady ? Color.white.opacity(0.45) : Color(red: 0.72, green: 0.49, blue: 0.21))
-                            : (isReady ? Color(red: 0.76, green: 0.50, blue: 0.18) : Color.white.opacity(0.35))
+                            ? (isReady ? Color.white.opacity(0.45) : WeReadColors.bookmarkGold)
+                            : (isReady ? WeReadColors.bookmarkGold : Color.white.opacity(0.35))
                     )
                     .frame(width: 22, height: max(offset + 20, 44))
                     .padding(.trailing, 24)

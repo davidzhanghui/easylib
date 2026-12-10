@@ -9,7 +9,7 @@ struct HighlightActionBar: View {
     let onCopy: () -> Void
     let onCancel: () -> Void
 
-    private let barBackground = Color(red: 0.145, green: 0.153, blue: 0.173) // #25272C
+    private let barBackground = WeReadColors.surfaceDark
 
     var body: some View {
         VStack(spacing: 10) {
@@ -58,7 +58,7 @@ struct HighlightActionBar: View {
                         Text("取消")
                             .font(.system(size: 10, weight: .medium))
                     }
-                    .foregroundStyle(Color.white.opacity(0.65))
+                    .foregroundStyle(WeReadColors.onDarkSoft)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
                     .contentShape(Rectangle())
@@ -74,7 +74,7 @@ struct HighlightActionBar: View {
             HStack(spacing: 14) {
                 Text("点击配色立即\(selectedStyle.displayName)")
                     .font(.system(size: 11))
-                    .foregroundStyle(Color.white.opacity(0.58))
+                    .foregroundStyle(WeReadColors.onDarkSoft)
 
                 Spacer(minLength: 4)
 
@@ -126,7 +126,7 @@ struct HighlightActionBar: View {
                     .font(.system(size: 10, weight: isActive ? .semibold : .medium))
             }
             .foregroundStyle(
-                accentOverride ?? (isActive ? WeReadColors.accent : Color.white.opacity(0.92))
+                accentOverride ?? (isActive ? WeReadColors.accent : WeReadColors.onDark)
             )
             .frame(maxWidth: .infinity)
             .padding(.vertical, 4)

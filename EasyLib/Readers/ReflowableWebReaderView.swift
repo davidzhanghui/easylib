@@ -5,6 +5,17 @@ import WebKit
 enum ReflowableContentSource: Equatable {
     case epubFile(fileURL: URL, readAccessURL: URL)
     case htmlString(html: String, identifier: String)
+
+    static func == (lhs: ReflowableContentSource, rhs: ReflowableContentSource) -> Bool {
+        switch (lhs, rhs) {
+        case (.epubFile(let lFile, let lRoot), .epubFile(let rFile, let rRoot)):
+            return lFile == rFile && lRoot == rRoot
+        case (.htmlString(_, let lId), .htmlString(_, let rId)):
+            return lId == rId
+        default:
+            return false
+        }
+    }
 }
 
 struct HighlightRenderPayload: Codable, Equatable {
@@ -181,8 +192,10 @@ enum ReaderPaginationHelper {
         currentOffsetY: CGFloat,
         maxOffsetY: CGFloat,
         velocityY: CGFloat,
-        translationY: CGFloat
+        translationY: CGFloat,
+        hasNextChapter: Bool = true
     ) -> Bool {
+        guard hasNextChapter else { return false }
         let safeMaxY = max(maxOffsetY, 0)
         let overscroll = currentOffsetY - safeMaxY
         // Never trigger when dragging back downward or flinging downward.
@@ -199,6 +212,29 @@ enum ReaderPaginationHelper {
             return true
         }
         return false
+    }
+
+    static func shouldTriggerVerticalPreviousChapterSwipe(
+        dragStartOffsetY: CGFloat,
+        currentOffsetY: CGFloat,
+        velocityY: CGFloat,
+        translationY: CGFloat,
+        hasPreviousChapter: Bool
+    ) -> Bool {
+        guard hasPreviousChapter else { return false }
+        // Never trigger when dragging back upward or flinging upward.
+        if translationY < 0 || velocityY > 0.05 { return false }
+        let overscrollTop = -currentOffsetY
+        if overscrollTop >= 28 { return true }
+        let startedNearTop = dragStartOffsetY <= 24
+        if startedNearTop && overscrollTop >= 6 && (velocityY <= -0.20 || translationY >= 38) {
+            return true
+        }
+        return false
+    }
+
+    static func isSingleUnitProgressScrubber(totalUnits: Int, isPDF: Bool) -> Bool {
+        !isPDF && totalUnits <= 1
     }
 }
 
@@ -278,7 +314,9 @@ struct ReflowableWebReaderView: UIViewRepresentable {
     let nextSource: ReflowableContentSource?
     let chapterIndex: Int
     let chapterTitle: String
+    var previousChapterTitle: String? = nil
     var nextChapterTitle: String? = nil
+    var isArticleMode: Bool = false
     let initialProgress: Double
     let initialAnchor: String?
     let highlights: [HighlightRenderPayload]
@@ -450,6 +488,22 @@ struct ReflowableWebReaderView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             isDocumentReady = true
             coordinator?.channelDidFinishNavigation(self)
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            let nsError = error as NSError
+            if nsError.code == NSURLErrorCancelled { return }
+            coordinator?.channelDidFailNavigation(self, error: error)
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            let nsError = error as NSError
+            if nsError.code == NSURLErrorCancelled { return }
+            coordinator?.channelDidFailNavigation(self, error: error)
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            coordinator?.channelWebContentDidTerminate(self)
         }
 
         func webView(

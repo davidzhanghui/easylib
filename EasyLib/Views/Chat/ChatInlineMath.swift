@@ -107,6 +107,7 @@ struct ChatInlineMathFlow: View {
     let fontSize: CGFloat
     let weight: Font.Weight
     let colorScheme: ColorScheme
+    var design: Font.Design = .default
 
     private var isDark: Bool { colorScheme == .dark }
 
@@ -145,7 +146,7 @@ struct ChatInlineMathFlow: View {
                             .padding(.horizontal, 1.5)
                         } else {
                             Text(markdownText(segment.content))
-                                .font(.system(size: fontSize, weight: weight))
+                                .font(.system(size: fontSize, weight: weight, design: design))
                                 .lineSpacing(3.5)
                         }
                     }
@@ -168,7 +169,7 @@ struct ChatInlineMathFlow: View {
                 result[run.range].font = .system(size: fontSize - 1, design: .monospaced)
                 result[run.range].backgroundColor = isDark
                     ? Color.white.opacity(0.11)
-                    : Color.black.opacity(0.06)
+                    : Color(red: 0.937, green: 0.914, blue: 0.871)
             }
         }
         return result

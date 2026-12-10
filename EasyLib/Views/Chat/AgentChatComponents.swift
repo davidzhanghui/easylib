@@ -7,24 +7,18 @@ import UIKit
 struct ChatSessionsDrawerView: View {
     private let store = ChatStore.shared
 
-    let onSelect: (ChatConversation) -> Void
+    let onSelect: (UUID) -> Void
     let onNewConversation: () -> Void
-    let onExportQuickNote: (ChatConversation, QuickNoteKind) -> Void
-    let onDeleteConversation: (ChatConversation) -> Void
+    let onExportQuickNote: (UUID, QuickNoteKind) -> Void
+    let onDeleteConversation: (UUID) -> Void
     let onClose: () -> Void
 
     @State private var searchText = ""
-    @State private var renamingConv: ChatConversation?
+    @State private var renamingEntry: ChatConversationIndexEntry?
     @State private var renameDraft = ""
 
-    private var filteredConversations: [ChatConversation] {
-        let all = store.sortedConversations
-        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return all }
-        return all.filter { conv in
-            conv.title.lowercased().contains(q)
-                || conv.messages.contains(where: { $0.content.lowercased().contains(q) })
-        }
+    private var filteredEntries: [ChatConversationIndexEntry] {
+        store.filteredConversationIndex(matching: searchText)
     }
 
     var body: some View {
@@ -32,14 +26,15 @@ struct ChatSessionsDrawerView: View {
             // Drawer header
             HStack(spacing: 10) {
                 Text("会话列表")
-                    .font(.headline)
+                    .font(EasyLibTypography.displaySmall)
+                    .foregroundStyle(WeReadColors.ink)
                 Spacer()
                 Button {
                     onNewConversation()
                 } label: {
                     Image(systemName: "square.and.pencil")
                         .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(Color("AccentColor"))
+                        .foregroundStyle(WeReadColors.accent)
                         .frame(width: 30, height: 30)
                 }
                 .accessibilityLabel("新建对话")
@@ -79,14 +74,14 @@ struct ChatSessionsDrawerView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(WeReadColors.cardBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(WeReadColors.surfaceSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .padding(.horizontal, 14)
             .padding(.bottom, 10)
 
             Divider()
 
-            // Minimal single-title session list
-            if store.conversations.isEmpty {
+            // Minimal single-title session list (backed by lightweight index)
+            if store.conversationIndex.isEmpty {
                 Spacer()
                 VStack(spacing: 8) {
                     Image(systemName: "bubble.left.and.bubble.right")
@@ -97,7 +92,7 @@ struct ChatSessionsDrawerView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-            } else if filteredConversations.isEmpty {
+            } else if filteredEntries.isEmpty {
                 Spacer()
                 Text("未找到匹配的会话")
                     .font(.subheadline)
@@ -106,20 +101,20 @@ struct ChatSessionsDrawerView: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 4) {
-                        ForEach(filteredConversations) { conv in
-                            let isActive = conv.id == store.activeConversationID
+                        ForEach(filteredEntries) { entry in
+                            let isActive = entry.id == store.activeConversationID
                             HStack(spacing: 8) {
                                 Button {
-                                    onSelect(conv)
+                                    onSelect(entry.id)
                                 } label: {
                                     VStack(alignment: .leading, spacing: 2.5) {
                                         HStack(spacing: 6) {
-                                            if conv.isPinned {
+                                            if entry.isPinned {
                                                 Image(systemName: "pin.fill")
                                                     .font(.system(size: 10))
                                                     .foregroundStyle(WeReadColors.warmOrange)
                                             }
-                                            Text(conv.title)
+                                            Text(entry.title)
                                                 .font(.system(size: 14, weight: isActive ? .semibold : .regular))
                                                 .foregroundStyle(isActive ? WeReadColors.accent : .primary)
                                                 .lineLimit(1)
@@ -128,9 +123,9 @@ struct ChatSessionsDrawerView: View {
                                         }
 
                                         HStack(spacing: 5) {
-                                            Text(conv.messages.isEmpty ? "空白对话" : "\(conv.messages.count) 条消息")
+                                            Text(entry.messageCount == 0 ? "空白对话" : "\(entry.messageCount) 条消息")
                                             Text("·")
-                                            Text(conv.updatedAt, format: .dateTime.month().day().hour().minute())
+                                            Text(entry.createdAt, format: .dateTime.month().day().hour().minute())
                                         }
                                         .font(.system(size: 10.5).monospacedDigit())
                                         .foregroundStyle(.tertiary)
@@ -143,43 +138,41 @@ struct ChatSessionsDrawerView: View {
 
                                 Menu {
                                     Button {
-                                        store.togglePinConversation(id: conv.id)
+                                        store.togglePinConversation(id: entry.id)
                                     } label: {
-                                        Label(conv.isPinned ? "取消置顶" : "置顶会话", systemImage: conv.isPinned ? "pin.slash" : "pin")
+                                        Label(entry.isPinned ? "取消置顶" : "置顶会话", systemImage: entry.isPinned ? "pin.slash" : "pin")
                                     }
 
                                     Button {
-                                        renameDraft = conv.title
-                                        renamingConv = conv
+                                        renameDraft = entry.title
+                                        renamingEntry = entry
                                     } label: {
                                         Label("重命名", systemImage: "pencil")
                                     }
 
-                                    if !conv.messages.isEmpty {
-                                        let ideaDone = conv.exportedIdeaFingerprint == conv.formattedForQuickNote(kind: .idea).trimmingCharacters(in: .whitespacesAndNewlines)
-                                        let taskDone = conv.exportedTaskFingerprint == conv.formattedForQuickNote(kind: .task).trimmingCharacters(in: .whitespacesAndNewlines)
+                                    if entry.messageCount > 0 {
                                         Divider()
                                         Button {
-                                            onExportQuickNote(conv, .idea)
+                                            onExportQuickNote(entry.id, .idea)
                                         } label: {
                                             Label(
-                                                ideaDone ? "已生成「灵感」" : "复制生成「灵感」",
-                                                systemImage: ideaDone ? "checkmark.circle.fill" : "lightbulb.fill"
+                                                entry.isIdeaExported ? "已生成「灵感」" : "复制生成「灵感」",
+                                                systemImage: entry.isIdeaExported ? "checkmark.circle.fill" : "lightbulb.fill"
                                             )
                                         }
                                         Button {
-                                            onExportQuickNote(conv, .task)
+                                            onExportQuickNote(entry.id, .task)
                                         } label: {
                                             Label(
-                                                taskDone ? "已生成「待办」" : "复制生成「待办」",
-                                                systemImage: taskDone ? "checkmark.circle.fill" : "checklist"
+                                                entry.isTaskExported ? "已生成「待办」" : "复制生成「待办」",
+                                                systemImage: entry.isTaskExported ? "checkmark.circle.fill" : "checklist"
                                             )
                                         }
                                     }
 
                                     Divider()
                                     Button(role: .destructive) {
-                                        onDeleteConversation(conv)
+                                        onDeleteConversation(entry.id)
                                     } label: {
                                         Label("删除会话", systemImage: "trash")
                                     }
@@ -194,45 +187,43 @@ struct ChatSessionsDrawerView: View {
                             .padding(.horizontal, 12)
                             .padding(.vertical, 9)
                             .background(
-                                isActive ? WeReadColors.accent.opacity(0.11) : WeReadColors.cardBackground,
+                                isActive ? WeReadColors.secondaryCardBackground : WeReadColors.cardBackground,
                                 in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                             )
                             .contextMenu {
                                 Button {
-                                    store.togglePinConversation(id: conv.id)
+                                    store.togglePinConversation(id: entry.id)
                                 } label: {
-                                    Label(conv.isPinned ? "取消置顶" : "置顶会话", systemImage: conv.isPinned ? "pin.slash" : "pin")
+                                    Label(entry.isPinned ? "取消置顶" : "置顶会话", systemImage: entry.isPinned ? "pin.slash" : "pin")
                                 }
                                 Button {
-                                    renameDraft = conv.title
-                                    renamingConv = conv
+                                    renameDraft = entry.title
+                                    renamingEntry = entry
                                 } label: {
                                     Label("重命名", systemImage: "pencil")
                                 }
-                                if !conv.messages.isEmpty {
-                                    let ideaDone = conv.exportedIdeaFingerprint == conv.formattedForQuickNote(kind: .idea).trimmingCharacters(in: .whitespacesAndNewlines)
-                                    let taskDone = conv.exportedTaskFingerprint == conv.formattedForQuickNote(kind: .task).trimmingCharacters(in: .whitespacesAndNewlines)
+                                if entry.messageCount > 0 {
                                     Divider()
                                     Button {
-                                        onExportQuickNote(conv, .idea)
+                                        onExportQuickNote(entry.id, .idea)
                                     } label: {
                                         Label(
-                                            ideaDone ? "已生成「灵感」" : "复制生成「灵感」",
-                                            systemImage: ideaDone ? "checkmark.circle.fill" : "lightbulb.fill"
+                                            entry.isIdeaExported ? "已生成「灵感」" : "复制生成「灵感」",
+                                            systemImage: entry.isIdeaExported ? "checkmark.circle.fill" : "lightbulb.fill"
                                         )
                                     }
                                     Button {
-                                        onExportQuickNote(conv, .task)
+                                        onExportQuickNote(entry.id, .task)
                                     } label: {
                                         Label(
-                                            taskDone ? "已生成「待办」" : "复制生成「待办」",
-                                            systemImage: taskDone ? "checkmark.circle.fill" : "checklist"
+                                            entry.isTaskExported ? "已生成「待办」" : "复制生成「待办」",
+                                            systemImage: entry.isTaskExported ? "checkmark.circle.fill" : "checklist"
                                         )
                                     }
                                 }
                                 Divider()
                                 Button(role: .destructive) {
-                                    onDeleteConversation(conv)
+                                    onDeleteConversation(entry.id)
                                 } label: {
                                     Label("删除会话", systemImage: "trash")
                                 }
@@ -245,16 +236,16 @@ struct ChatSessionsDrawerView: View {
             }
         }
         .alert("重命名会话", isPresented: Binding(
-            get: { renamingConv != nil },
-            set: { if !$0 { renamingConv = nil } }
+            get: { renamingEntry != nil },
+            set: { if !$0 { renamingEntry = nil } }
         )) {
             TextField("会话标题", text: $renameDraft)
-            Button("取消", role: .cancel) { renamingConv = nil }
+            Button("取消", role: .cancel) { renamingEntry = nil }
             Button("保存") {
-                if let target = renamingConv {
+                if let target = renamingEntry {
                     store.renameConversation(id: target.id, title: renameDraft)
                 }
-                renamingConv = nil
+                renamingEntry = nil
             }
         }
     }
@@ -382,7 +373,7 @@ struct TypingDotsView: View {
         HStack(spacing: 4) {
             ForEach(0..<3, id: \.self) { index in
                 Circle()
-                    .fill(Color("AccentColor").opacity(0.85))
+                    .fill(WeReadColors.accent.opacity(0.85))
                     .frame(width: 6, height: 6)
                     .scaleEffect(animate ? 1.0 : 0.45)
                     .opacity(animate ? 1.0 : 0.35)
@@ -408,7 +399,7 @@ struct VoiceWaveformView: View {
         HStack(spacing: 2.5) {
             ForEach(0..<heights.count, id: \.self) { idx in
                 RoundedRectangle(cornerRadius: 1.5, style: .continuous)
-                    .fill(Color.red)
+                    .fill(WeReadColors.danger)
                     .frame(width: 2.5, height: active ? heights[idx] : 4)
                     .animation(
                         .easeInOut(duration: 0.42)
@@ -421,6 +412,169 @@ struct VoiceWaveformView: View {
         .frame(height: 16)
         .onAppear {
             active = true
+        }
+    }
+}
+
+// MARK: - Deep Thinking Reasoning Sheet
+
+struct ChatReasoningSheetTarget: Identifiable, Equatable {
+    let id: UUID
+}
+
+struct ChatReasoningSheetView: View {
+    let message: ChatMessage
+    let isStreaming: Bool
+    let onClose: () -> Void
+
+    @State private var selectedDetent: PresentationDetent = .large
+    @State private var didCopy = false
+    @State private var feedbackMessage: String?
+    @State private var copyResetTask: Task<Void, Never>?
+    @State private var feedbackTask: Task<Void, Never>?
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var trimmedReasoning: String {
+        ChatReasoningPresentation.trimmedText(for: message.reasoningContent)
+    }
+
+    private var modelDisplayName: String {
+        if let name = message.modelName, !name.isEmpty {
+            return name
+        }
+        return "AI 助手"
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    // Header summary bar
+                    HStack(spacing: 8) {
+                        ZStack {
+                            Circle()
+                                .fill(WeReadColors.accent.opacity(0.14))
+                                .frame(width: 24, height: 24)
+                            Image(systemName: "brain.head.profile")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(WeReadColors.accent)
+                        }
+
+                        Text(modelDisplayName)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(WeReadColors.ink)
+
+                        Spacer(minLength: 8)
+
+                        if isStreaming {
+                            HStack(spacing: 6) {
+                                TypingDotsView()
+                                Text("思考中 · \(trimmedReasoning.count) 字")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(WeReadColors.mutedText)
+                            }
+                        } else {
+                            Text("共 \(trimmedReasoning.count) 字")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(WeReadColors.mutedText)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(
+                        WeReadColors.surfaceSoft,
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(WeReadColors.hairline, lineWidth: 0.6)
+                    )
+
+                    // Reasoning content card
+                    ChatMarkdownView(
+                        text: message.reasoningContent,
+                        isStreaming: isStreaming,
+                        baseFontSize: 13.5,
+                        onCopyFeedback: { showFeedback($0) }
+                    )
+                    .foregroundStyle(WeReadColors.bodyText)
+                    .textSelection(.enabled)
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        WeReadColors.cardBackground,
+                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(WeReadColors.cardBorder(for: colorScheme), lineWidth: 0.6)
+                    )
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.chatContentMaxWidth)
+            }
+            .background(WeReadColors.pageBackground)
+            .overlay(alignment: .bottom) {
+                if let feedbackMessage {
+                    Text(feedbackMessage)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(WeReadColors.onDark)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(WeReadColors.surfaceDark, in: Capsule())
+                        .padding(.bottom, 18)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+            }
+            .navigationTitle("深度思考过程")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        UIPasteboard.general.string = message.reasoningContent
+                        didCopy = true
+                        showFeedback("已复制思考过程")
+                        copyResetTask?.cancel()
+                        copyResetTask = Task {
+                            try? await Task.sleep(for: .milliseconds(1500))
+                            guard !Task.isCancelled else { return }
+                            didCopy = false
+                        }
+                    } label: {
+                        Label(didCopy ? "已复制" : "复制", systemImage: didCopy ? "checkmark" : "doc.on.doc")
+                            .font(.subheadline)
+                            .foregroundStyle(didCopy ? WeReadColors.freshGreen : WeReadColors.accent)
+                    }
+
+                    Button("关闭") {
+                        onClose()
+                    }
+                    .foregroundStyle(WeReadColors.bodyText)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large], selection: $selectedDetent)
+        .presentationDragIndicator(.visible)
+        .presentationBackground(WeReadColors.pageBackground)
+        .onDisappear {
+            copyResetTask?.cancel()
+            feedbackTask?.cancel()
+        }
+    }
+
+    private func showFeedback(_ text: String) {
+        feedbackTask?.cancel()
+        withAnimation(.easeInOut(duration: 0.18)) {
+            feedbackMessage = text
+        }
+        feedbackTask = Task {
+            try? await Task.sleep(for: .milliseconds(1600))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.2)) {
+                feedbackMessage = nil
+            }
         }
     }
 }

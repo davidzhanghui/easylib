@@ -50,6 +50,7 @@ struct BookshelfView: View {
 
     @State private var searchText = ""
     @FocusState private var isSearchFocused: Bool
+    @State private var isKeyboardVisible = false
     @State private var selectedTab: BookshelfTab = .defaultOrder
     @State private var showFileImporter = false
     @State private var showWiFiTransfer = false
@@ -65,6 +66,10 @@ struct BookshelfView: View {
     @State private var selectedBookIDs: Set<UUID> = []
     @State private var bookPendingDelete: Book?
     @State private var showBatchDeleteConfirm = false
+
+    private var isAnyKeyboardActive: Bool {
+        isSearchFocused || isKeyboardVisible
+    }
 
     private var isRegularWidth: Bool {
         horizontalSizeClass == .regular
@@ -275,6 +280,15 @@ struct BookshelfView: View {
                     isDropTargeted = targeted
                 }
             }
+            .onDisappear {
+                dismissKeyboard()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+                isKeyboardVisible = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                isKeyboardVisible = false
+            }
         }
     }
 
@@ -295,6 +309,9 @@ struct BookshelfView: View {
                         .submitLabel(.search)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .onSubmit {
+                            dismissKeyboard()
+                        }
 
                     if !searchText.isEmpty {
                         Button {
@@ -331,14 +348,21 @@ struct BookshelfView: View {
                 .padding(.horizontal, 14)
                 .frame(height: 40)
                 .background(WeReadColors.searchPillBackground, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(WeReadColors.cardBorder(for: colorScheme), lineWidth: 0.75)
+                )
 
                 if isSearchFocused || !searchText.isEmpty {
                     Button("取消") {
                         searchText = ""
-                        isSearchFocused = false
+                        dismissKeyboard()
                     }
+                    .buttonStyle(.plain)
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(WeReadColors.accent)
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
@@ -351,8 +375,8 @@ struct BookshelfView: View {
             HStack(alignment: .center, spacing: 14) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(isManaging ? "已选 \(selectedBookIDs.count) 本" : "书架")
-                        .font(.system(size: 20.5, weight: .bold))
-                        .foregroundStyle(.primary)
+                        .font(EasyLibTypography.editorialHeading(size: 23, weight: .medium))
+                        .foregroundStyle(WeReadColors.ink)
 
                     if !isManaging && todayReadingSeconds >= 60 {
                         Text("今日 \(ReadingStatsHelper.formatShortDuration(todayReadingSeconds))")
@@ -454,6 +478,14 @@ struct BookshelfView: View {
                     }
                 }
             }
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    if isAnyKeyboardActive {
+                        dismissKeyboard()
+                    }
+                }
+            )
             .padding(.horizontal, horizontalPadding)
             .padding(.bottom, shelfBooks.isEmpty ? 10 : 12)
 
@@ -464,6 +496,9 @@ struct BookshelfView: View {
                         ForEach(availableTabs) { tab in
                             let isSelected = selectedTab == tab
                             Button {
+                                if isAnyKeyboardActive {
+                                    dismissKeyboard()
+                                }
                                 guard selectedTab != tab else { return }
                                 UISelectionFeedbackGenerator().selectionChanged()
                                 withAnimation(.easeInOut(duration: 0.18)) {
@@ -557,7 +592,8 @@ struct BookshelfView: View {
 
                 VStack(spacing: 8) {
                     Text("书架还是空的")
-                        .font(.title3.weight(.semibold))
+                        .font(EasyLibTypography.displayMedium)
+                        .foregroundStyle(WeReadColors.ink)
                     Text("支持 EPUB、PDF、TXT 电子书，全部离线本地存储，\n像翻开纸质书一样安静阅读。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
@@ -604,7 +640,15 @@ struct BookshelfView: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.immediately)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                if isAnyKeyboardActive {
+                    dismissKeyboard()
+                }
+            }
+        )
     }
 
     private func emptyImportOptionCard(
@@ -643,6 +687,7 @@ struct BookshelfView: View {
             Group {
                 if displayedBooks.isEmpty {
                     ContentUnavailableView.search(text: searchText.isEmpty ? selectedTab.title : searchText)
+                        .frame(maxWidth: .infinity)
                         .padding(.top, 56)
                 } else if settings.isGridMode {
                     LazyVGrid(columns: gridColumns, spacing: isRegularWidth ? 28 : 22) {
@@ -674,7 +719,15 @@ struct BookshelfView: View {
             .padding(.top, 8)
             .padding(.bottom, 32)
         }
-        .scrollDismissesKeyboard(.interactively)
+        .scrollDismissesKeyboard(.immediately)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            TapGesture().onEnded {
+                if isAnyKeyboardActive {
+                    dismissKeyboard()
+                }
+            }
+        )
     }
 
     private func gridBookCell(_ book: Book) -> some View {
@@ -793,7 +846,7 @@ struct BookshelfView: View {
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 5)
                                     .padding(.vertical, 1.5)
-                                    .background(Color(red: 0.93, green: 0.61, blue: 0.18), in: RoundedRectangle(cornerRadius: 3.5, style: .continuous))
+                                    .background(WeReadColors.warmAmber, in: RoundedRectangle(cornerRadius: 3.5, style: .continuous))
                             }
                         }
 
@@ -909,10 +962,15 @@ struct BookshelfView: View {
     }
 
     private func openBook(_ book: Book) {
-        isSearchFocused = false
+        dismissKeyboard()
         book.lastOpenedAt = Date()
         try? modelContext.save()
         activeBook = book
+    }
+
+    private func dismissKeyboard() {
+        isSearchFocused = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private func handleFileImport(_ result: Result<[URL], Error>) {

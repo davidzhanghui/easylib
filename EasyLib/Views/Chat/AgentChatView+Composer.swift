@@ -64,12 +64,12 @@ extension AgentChatView {
                     }
                 }
                 .background(
-                    Color(.secondarySystemGroupedBackground),
+                    WeReadColors.cardBackground,
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .stroke(Color.primary.opacity(colorScheme == .dark ? 0.14 : 0.08), lineWidth: 0.75)
+                        .stroke(WeReadColors.cardBorder(for: colorScheme), lineWidth: 0.75)
                 )
                 .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.30 : 0.08), radius: 12, y: 4)
                 .padding(.horizontal, 12)
@@ -92,7 +92,7 @@ extension AgentChatView {
                             Text("联网搜索已开启 · \(effectiveModeLabel)")
                                 .font(.system(size: 11.5, weight: .medium))
                         }
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(WeReadColors.accentTeal)
                     }
                     .buttonStyle(.plain)
 
@@ -106,13 +106,13 @@ extension AgentChatView {
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.caption)
-                            .foregroundStyle(.blue.opacity(0.75))
+                            .foregroundStyle(WeReadColors.accentTeal.opacity(0.78))
                     }
                     .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Color.blue.opacity(colorScheme == .dark ? 0.16 : 0.09), in: Capsule())
+                .background(WeReadColors.accentTeal.opacity(colorScheme == .dark ? 0.16 : 0.10), in: Capsule())
                 .padding(.horizontal, 14)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -123,7 +123,7 @@ extension AgentChatView {
 
                     Text("系统实时语音 · \(speechService.elapsedSeconds)s")
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(WeReadColors.danger)
 
                     Spacer()
 
@@ -135,7 +135,7 @@ extension AgentChatView {
                     .foregroundStyle(.primary)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(Color(.tertiarySystemFill), in: Capsule())
+                    .background(WeReadColors.surfaceSoft, in: Capsule())
 
                     Button("取消") {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -152,17 +152,17 @@ extension AgentChatView {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Color("AccentColor"), in: Capsule())
+                    .background(WeReadColors.accent, in: Capsule())
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(
-                    Color.red.opacity(colorScheme == .dark ? 0.16 : 0.08),
+                    WeReadColors.danger.opacity(colorScheme == .dark ? 0.16 : 0.08),
                     in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Color.red.opacity(0.22), lineWidth: 0.75)
+                        .stroke(WeReadColors.danger.opacity(0.22), lineWidth: 0.75)
                 )
                 .padding(.horizontal, 12)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -172,7 +172,7 @@ extension AgentChatView {
 
                     Text("DeepSeek 录音中 · \(audioService.asrElapsedSeconds)s")
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(WeReadColors.danger)
 
                     Spacer()
 
@@ -191,17 +191,17 @@ extension AgentChatView {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Color("AccentColor"), in: Capsule())
+                    .background(WeReadColors.accent, in: Capsule())
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(
-                    Color.red.opacity(colorScheme == .dark ? 0.16 : 0.08),
+                    WeReadColors.danger.opacity(colorScheme == .dark ? 0.16 : 0.08),
                     in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Color.red.opacity(0.22), lineWidth: 0.75)
+                        .stroke(WeReadColors.danger.opacity(0.22), lineWidth: 0.75)
                 )
                 .padding(.horizontal, 12)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -215,7 +215,7 @@ extension AgentChatView {
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(WeReadColors.surfaceSoft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .padding(.horizontal, 12)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -224,7 +224,7 @@ extension AgentChatView {
                 HStack(spacing: 6) {
                     Image(systemName: "mic.slash")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(WeReadColors.warmAmber)
                     Text(speechErr)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -299,7 +299,7 @@ extension AgentChatView {
                                         .padding(.horizontal, 9)
                                         .padding(.vertical, 7)
                                         .frame(height: 56)
-                                        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .background(WeReadColors.surfaceSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     }
                                     .buttonStyle(.plain)
 
@@ -367,9 +367,9 @@ extension AgentChatView {
                     } label: {
                         Image(systemName: "plus")
                             .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.primary.opacity(0.75))
+                            .foregroundStyle(WeReadColors.ink.opacity(0.75))
                             .frame(width: 34, height: 34)
-                            .background(Color(.tertiarySystemFill), in: Circle())
+                            .background(WeReadColors.surfaceSoft, in: Circle())
                     }
                     .accessibilityLabel("添加图片或文档")
 
@@ -389,10 +389,10 @@ extension AgentChatView {
                     } label: {
                         Image(systemName: "globe")
                             .font(.system(size: 16.5, weight: isWebSearchEnabled ? .semibold : .medium))
-                            .foregroundStyle(isWebSearchEnabled ? .blue : .secondary)
+                            .foregroundStyle(isWebSearchEnabled ? WeReadColors.accentTeal : WeReadColors.mutedText)
                             .frame(width: 32, height: 34)
                             .background(
-                                isWebSearchEnabled ? Color.blue.opacity(0.14) : Color.clear,
+                                isWebSearchEnabled ? WeReadColors.accentTeal.opacity(0.14) : Color.clear,
                                 in: Circle()
                             )
                             .scaleEffect(isWebSearchEnabled ? 1.05 : 1.0)
@@ -406,10 +406,10 @@ extension AgentChatView {
                     } label: {
                         Image(systemName: isVoiceRecordingActive ? "waveform.circle.fill" : "mic.fill")
                             .font(.system(size: isVoiceRecordingActive ? 23 : 16.5, weight: .medium))
-                            .foregroundStyle(isVoiceRecordingActive ? .red : .secondary)
+                            .foregroundStyle(isVoiceRecordingActive ? WeReadColors.danger : WeReadColors.mutedText)
                             .frame(width: 32, height: 34)
                             .background(
-                                isVoiceRecordingActive ? Color.red.opacity(0.12) : Color.clear,
+                                isVoiceRecordingActive ? WeReadColors.danger.opacity(0.12) : Color.clear,
                                 in: Circle()
                             )
                             .scaleEffect(isVoiceRecordingActive ? 1.06 : 1.0)
@@ -425,13 +425,12 @@ extension AgentChatView {
                         } label: {
                             ZStack {
                                 Circle()
-                                    .fill(Color.red)
+                                    .fill(WeReadColors.danger)
                                     .frame(width: 34, height: 34)
                                 RoundedRectangle(cornerRadius: 3.5, style: .continuous)
                                     .fill(.white)
                                     .frame(width: 11, height: 11)
                             }
-                            .shadow(color: Color.red.opacity(0.32), radius: 5, y: 2)
                         }
                         .accessibilityLabel("停止生成")
                         .transition(.scale.combined(with: .opacity))
@@ -442,26 +441,13 @@ extension AgentChatView {
                         } label: {
                             ZStack {
                                 Circle()
-                                    .fill(
-                                        canSend
-                                            ? LinearGradient(
-                                                colors: [Color("AccentColor"), Color("AccentColor").opacity(0.84)],
-                                                startPoint: .topLeading,
-                                                endPoint: .bottomTrailing
-                                            )
-                                            : LinearGradient(
-                                                colors: [Color(.tertiarySystemFill), Color(.tertiarySystemFill)],
-                                                startPoint: .topLeading,
-                                                endPoint: .bottomTrailing
-                                            )
-                                    )
+                                    .fill(canSend ? WeReadColors.accent : WeReadColors.surfaceCreamStrong)
                                     .frame(width: 34, height: 34)
 
                                 Image(systemName: "arrow.up")
                                     .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(canSend ? .white : Color.secondary.opacity(0.55))
+                                    .foregroundStyle(canSend ? .white : WeReadColors.mutedText.opacity(0.7))
                             }
-                            .shadow(color: canSend ? Color("AccentColor").opacity(0.30) : .clear, radius: 5, y: 2)
                             .scaleEffect(canSend ? 1.0 : 0.94)
                             .animation(.spring(response: 0.24, dampingFraction: 0.78), value: canSend)
                         }

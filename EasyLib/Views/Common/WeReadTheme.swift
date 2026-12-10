@@ -1,65 +1,229 @@
 import SwiftUI
 import UIKit
 
-// MARK: - WeRead Design Tokens
+// MARK: - EasyLib Claude Warm Editorial Design Tokens
+
+typealias EasyLibColors = WeReadColors
 
 enum WeReadColors {
-    static let pageBackground = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.067, green: 0.071, blue: 0.078, alpha: 1) // #111214
-            : UIColor(red: 0.965, green: 0.969, blue: 0.976, alpha: 1) // #F6F7F9
-    })
+    private static func dynamic(light: UIColor, dark: UIColor) -> Color {
+        Color(uiColor: UIColor { traits in
+            traits.userInterfaceStyle == .dark ? dark : light
+        })
+    }
 
-    static let shelfBackground = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.067, green: 0.071, blue: 0.078, alpha: 1) // #111214
-            : UIColor(red: 1.000, green: 1.000, blue: 1.000, alpha: 1) // #FFFFFF (WeRead clean white)
-    })
+    static let pageBackground = dynamic(
+        light: UIColor(red: 0.980, green: 0.976, blue: 0.961, alpha: 1), // #FAF9F5
+        dark: UIColor(red: 0.078, green: 0.075, blue: 0.067, alpha: 1)   // #141311
+    )
 
-    static let searchPillBackground = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.135, green: 0.141, blue: 0.160, alpha: 1)
-            : UIColor(red: 0.949, green: 0.953, blue: 0.961, alpha: 1) // #F2F3F5
-    })
+    static let shelfBackground = pageBackground
 
-    static let cardBackground = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.106, green: 0.110, blue: 0.125, alpha: 1) // #1B1C20
-            : UIColor(red: 1.000, green: 1.000, blue: 1.000, alpha: 1) // #FFFFFF
-    })
+    static let surfaceSoft = dynamic(
+        light: UIColor(red: 0.961, green: 0.941, blue: 0.910, alpha: 1), // #F5F0E8
+        dark: UIColor(red: 0.118, green: 0.114, blue: 0.102, alpha: 1)   // #1E1D1A
+    )
 
-    static let secondaryCardBackground = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.141, green: 0.149, blue: 0.173, alpha: 1) // #24262C
-            : UIColor(red: 0.945, green: 0.953, blue: 0.965, alpha: 1) // #F1F3F6
-    })
+    static let searchPillBackground = surfaceSoft
 
-    static let tabBarBackground = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.090, green: 0.095, blue: 0.110, alpha: 0.94)
-            : UIColor(white: 1.0, alpha: 0.94)
-    })
+    static let cardBackground = dynamic(
+        light: UIColor(red: 0.992, green: 0.988, blue: 0.976, alpha: 1), // #FDFCF9
+        dark: UIColor(red: 0.129, green: 0.122, blue: 0.110, alpha: 1)   // #211F1C
+    )
+
+    static let secondaryCardBackground = dynamic(
+        light: UIColor(red: 0.937, green: 0.914, blue: 0.871, alpha: 1), // #EFE9DE
+        dark: UIColor(red: 0.165, green: 0.153, blue: 0.137, alpha: 1)   // #2A2723
+    )
+
+    static let surfaceCreamStrong = dynamic(
+        light: UIColor(red: 0.910, green: 0.878, blue: 0.824, alpha: 1), // #E8E0D2
+        dark: UIColor(red: 0.200, green: 0.184, blue: 0.165, alpha: 1)   // #332F2A
+    )
+
+    static let surfaceDark = dynamic(
+        light: UIColor(red: 0.094, green: 0.090, blue: 0.082, alpha: 1), // #181715
+        dark: UIColor(red: 0.063, green: 0.059, blue: 0.055, alpha: 1)   // #100F0E
+    )
+
+    static let surfaceDarkSoft = dynamic(
+        light: UIColor(red: 0.122, green: 0.118, blue: 0.106, alpha: 1), // #1F1E1B
+        dark: UIColor(red: 0.094, green: 0.090, blue: 0.082, alpha: 1)   // #181715
+    )
+
+    static let surfaceDarkElevated = dynamic(
+        light: UIColor(red: 0.145, green: 0.137, blue: 0.125, alpha: 1), // #252320
+        dark: UIColor(red: 0.149, green: 0.141, blue: 0.125, alpha: 1)   // #262420
+    )
+
+    static let onDark = Color(red: 0.980, green: 0.976, blue: 0.961)      // #FAF9F5
+    static let onDarkSoft = Color(red: 0.627, green: 0.616, blue: 0.588)  // #A09D96
+
+    static let tabBarBackground = dynamic(
+        light: UIColor(red: 0.980, green: 0.976, blue: 0.961, alpha: 0.95), // #FAF9F5
+        dark: UIColor(red: 0.094, green: 0.090, blue: 0.082, alpha: 0.95)   // #181715
+    )
+
+    static let ink = dynamic(
+        light: UIColor(red: 0.078, green: 0.078, blue: 0.075, alpha: 1), // #141413
+        dark: UIColor(red: 0.980, green: 0.976, blue: 0.961, alpha: 1)   // #FAF9F5
+    )
+
+    static let bodyText = dynamic(
+        light: UIColor(red: 0.239, green: 0.239, blue: 0.227, alpha: 1), // #3D3D3A
+        dark: UIColor(red: 0.847, green: 0.831, blue: 0.792, alpha: 1)   // #D8D4CA
+    )
+
+    static let mutedText = dynamic(
+        light: UIColor(red: 0.424, green: 0.416, blue: 0.392, alpha: 1), // #6C6A64
+        dark: UIColor(red: 0.620, green: 0.604, blue: 0.573, alpha: 1)   // #9E9A92
+    )
+
+    static let mutedSoftText = dynamic(
+        light: UIColor(red: 0.557, green: 0.545, blue: 0.510, alpha: 1), // #8E8B82
+        dark: UIColor(red: 0.463, green: 0.447, blue: 0.420, alpha: 1)   // #76726B
+    )
+
+    static let hairline = dynamic(
+        light: UIColor(red: 0.902, green: 0.875, blue: 0.847, alpha: 1), // #E6DFD8
+        dark: UIColor(red: 0.980, green: 0.976, blue: 0.961, alpha: 0.11)
+    )
 
     static let accent = Color("AccentColor")
-    static let bookmarkGold = Color(red: 0.78, green: 0.53, blue: 0.20)
-    static let warmOrange = Color(red: 0.94, green: 0.54, blue: 0.16)
-    static let freshGreen = Color(red: 0.19, green: 0.68, blue: 0.44)
+
+    static let accentActive = dynamic(
+        light: UIColor(red: 0.663, green: 0.345, blue: 0.243, alpha: 1), // #A9583E
+        dark: UIColor(red: 0.769, green: 0.447, blue: 0.329, alpha: 1)   // #C47254
+    )
+
+    static let accentTeal = dynamic(
+        light: UIColor(red: 0.290, green: 0.643, blue: 0.573, alpha: 1), // #4AA492
+        dark: UIColor(red: 0.365, green: 0.722, blue: 0.651, alpha: 1)   // #5DB8A6
+    )
+
+    static let warmAmber = dynamic(
+        light: UIColor(red: 0.831, green: 0.541, blue: 0.231, alpha: 1), // #D48A3B
+        dark: UIColor(red: 0.910, green: 0.647, blue: 0.353, alpha: 1)   // #E8A55A
+    )
+
+    static let bookmarkGold = warmAmber
+    static let warmOrange = warmAmber
+
+    static let freshGreen = dynamic(
+        light: UIColor(red: 0.298, green: 0.639, blue: 0.376, alpha: 1), // #4CA360
+        dark: UIColor(red: 0.365, green: 0.722, blue: 0.447, alpha: 1)   // #5DB872
+    )
+
+    static let warning = Color(red: 0.831, green: 0.627, blue: 0.090)     // #D4A017
+
+    static let danger = dynamic(
+        light: UIColor(red: 0.776, green: 0.271, blue: 0.271, alpha: 1), // #C64545
+        dark: UIColor(red: 0.878, green: 0.384, blue: 0.384, alpha: 1)   // #E06262
+    )
 
     static func cardBorder(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.045)
+        scheme == .dark
+            ? Color(red: 0.980, green: 0.976, blue: 0.961).opacity(0.10)
+            : Color(red: 0.902, green: 0.875, blue: 0.847) // #E6DFD8
     }
 
     static func cardShadow(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.clear : Color.black.opacity(0.035)
+        scheme == .dark
+            ? Color.clear
+            : Color(red: 0.078, green: 0.078, blue: 0.075).opacity(0.025)
+    }
+
+    static var pageBackgroundUIColor: UIColor {
+        UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0.078, green: 0.075, blue: 0.067, alpha: 1)
+                : UIColor(red: 0.980, green: 0.976, blue: 0.961, alpha: 1)
+        }
+    }
+
+    static var inkUIColor: UIColor {
+        UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0.980, green: 0.976, blue: 0.961, alpha: 1)
+                : UIColor(red: 0.078, green: 0.078, blue: 0.075, alpha: 1)
+        }
+    }
+
+    static var hairlineUIColor: UIColor {
+        UIColor { traits in
+            traits.userInterfaceStyle == .dark
+                ? UIColor(red: 0.980, green: 0.976, blue: 0.961, alpha: 0.11)
+                : UIColor(red: 0.902, green: 0.875, blue: 0.847, alpha: 1)
+        }
     }
 }
 
-// MARK: - Unified WeRead Card Container
+// MARK: - Editorial Typography
+
+enum EasyLibTypography {
+    static let displayLarge = Font.system(size: 28, weight: .medium, design: .serif)
+    static let displayMedium = Font.system(size: 22, weight: .medium, design: .serif)
+    static let displaySmall = Font.system(size: 18, weight: .medium, design: .serif)
+
+    static func editorialHeading(size: CGFloat, weight: Font.Weight = .medium) -> Font {
+        Font.system(size: size, weight: weight, design: .serif)
+    }
+}
+
+// MARK: - Global UIKit Appearance
+
+enum EasyLibThemeAppearance {
+    static func configureUIKit() {
+        let baseDescriptor = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .largeTitle)
+        let serifDescriptor = baseDescriptor.withDesign(.serif)
+        let largeTitleFont: UIFont
+        if let serifDescriptor {
+            largeTitleFont = UIFont(descriptor: serifDescriptor, size: 32)
+        } else {
+            largeTitleFont = UIFont.systemFont(ofSize: 32, weight: .regular)
+        }
+
+        let largeTitleAttributes: [NSAttributedString.Key: Any] = [
+            .font: largeTitleFont,
+            .foregroundColor: WeReadColors.inkUIColor,
+            .kern: -0.4
+        ]
+        let inlineTitleAttributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.systemFont(ofSize: 17, weight: .semibold),
+            .foregroundColor: WeReadColors.inkUIColor
+        ]
+
+        let standardAppearance = UINavigationBarAppearance()
+        if #available(iOS 26.0, *) {
+            standardAppearance.configureWithDefaultBackground()
+        } else {
+            standardAppearance.configureWithOpaqueBackground()
+            standardAppearance.backgroundColor = WeReadColors.pageBackgroundUIColor
+            standardAppearance.shadowColor = WeReadColors.hairlineUIColor
+        }
+        standardAppearance.largeTitleTextAttributes = largeTitleAttributes
+        standardAppearance.titleTextAttributes = inlineTitleAttributes
+
+        let scrollEdgeAppearance = UINavigationBarAppearance()
+        scrollEdgeAppearance.configureWithTransparentBackground()
+        scrollEdgeAppearance.shadowColor = .clear
+        scrollEdgeAppearance.largeTitleTextAttributes = largeTitleAttributes
+        scrollEdgeAppearance.titleTextAttributes = inlineTitleAttributes
+
+        let navBarProxy = UINavigationBar.appearance()
+        navBarProxy.standardAppearance = standardAppearance
+        navBarProxy.compactAppearance = standardAppearance
+        navBarProxy.scrollEdgeAppearance = scrollEdgeAppearance
+        navBarProxy.compactScrollEdgeAppearance = scrollEdgeAppearance
+    }
+}
+
+// MARK: - Unified Claude Warm Card Container
 
 struct WeReadCardModifier: ViewModifier {
-    var cornerRadius: CGFloat = 16
+    var cornerRadius: CGFloat = 14
     var padding: CGFloat? = nil
-    var shadowOpacity: Double = 0.035
+    var shadowOpacity: Double = 0.025
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -77,28 +241,28 @@ struct WeReadCardModifier: ViewModifier {
         )
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(WeReadColors.cardBorder(for: colorScheme), lineWidth: 0.6)
+                .strokeBorder(WeReadColors.cardBorder(for: colorScheme), lineWidth: 0.75)
         )
         .shadow(
-            color: colorScheme == .dark ? .clear : Color.black.opacity(shadowOpacity),
-            radius: 10,
+            color: colorScheme == .dark ? .clear : Color(red: 0.078, green: 0.078, blue: 0.075).opacity(shadowOpacity),
+            radius: 4,
             x: 0,
-            y: 3
+            y: 1.5
         )
     }
 }
 
 extension View {
     func weReadCard(
-        cornerRadius: CGFloat = 16,
+        cornerRadius: CGFloat = 14,
         padding: CGFloat? = nil,
-        shadowOpacity: Double = 0.035
+        shadowOpacity: Double = 0.025
     ) -> some View {
         modifier(WeReadCardModifier(cornerRadius: cornerRadius, padding: padding, shadowOpacity: shadowOpacity))
     }
 }
 
-// MARK: - WeRead Underline Tab Strip
+// MARK: - Underline Tab Strip
 
 struct WeReadUnderlineTabs<Tab: Identifiable & Equatable>: View where Tab.ID: Hashable {
     let tabs: [Tab]
@@ -124,12 +288,12 @@ struct WeReadUnderlineTabs<Tab: Identifiable & Equatable>: View where Tab.ID: Ha
                         HStack(alignment: .firstTextBaseline, spacing: 3) {
                             Text(title(tab))
                                 .font(.system(size: 15.5, weight: isSelected ? .semibold : .medium))
-                                .foregroundStyle(isSelected ? .primary : .secondary)
+                                .foregroundStyle(isSelected ? WeReadColors.ink : WeReadColors.mutedText)
 
                             if let badgeText = badge?(tab), !badgeText.isEmpty {
                                 Text(badgeText)
                                     .font(.system(size: 11, weight: isSelected ? .semibold : .regular).monospacedDigit())
-                                    .foregroundStyle(isSelected ? WeReadColors.accent : .secondary.opacity(0.8))
+                                    .foregroundStyle(isSelected ? WeReadColors.accent : WeReadColors.mutedSoftText)
                             }
                         }
                         .fixedSize()
@@ -154,7 +318,7 @@ struct WeReadUnderlineTabs<Tab: Identifiable & Equatable>: View where Tab.ID: Ha
     }
 }
 
-// MARK: - WeRead Filter Chip
+// MARK: - Filter Chip
 
 struct WeReadFilterChip: View {
     let title: String
@@ -179,7 +343,7 @@ struct WeReadFilterChip: View {
                     .font(.caption.weight(isSelected ? .semibold : .medium))
                     .lineLimit(1)
             }
-            .foregroundStyle(isSelected ? tint : .secondary)
+            .foregroundStyle(isSelected ? tint : WeReadColors.mutedText)
             .padding(.horizontal, 12)
             .padding(.vertical, 6.5)
             .background(
@@ -198,19 +362,17 @@ struct WeReadFilterChip: View {
     }
 }
 
-// MARK: - WeRead Toast Banner
+// MARK: - Toast Banner (Warm Charcoal Pill)
 
 struct WeReadToastBanner: View {
     let message: String
 
-    @Environment(\.colorScheme) private var colorScheme
-
     private var iconInfo: (name: String, color: Color) {
         if message.contains("失败") || message.contains("异常") || message.contains("错误") || message.contains("无法") {
-            return ("exclamationmark.circle.fill", .orange)
+            return ("exclamationmark.circle.fill", WeReadColors.warmAmber)
         }
         if message.contains("已") || message.contains("完成") || message.contains("成功") || message.contains("恢复") {
-            return ("checkmark.circle.fill", WeReadColors.accent)
+            return ("checkmark.circle.fill", WeReadColors.freshGreen)
         }
         return ("sparkles", WeReadColors.accent)
     }
@@ -222,21 +384,18 @@ struct WeReadToastBanner: View {
                 .foregroundStyle(iconInfo.color)
             Text(message)
                 .font(.subheadline.weight(.medium))
-                .foregroundStyle(.primary)
+                .foregroundStyle(WeReadColors.onDark)
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
-        .background(.ultraThinMaterial, in: Capsule())
+        .background(WeReadColors.surfaceDark, in: Capsule())
         .overlay(
             Capsule()
-                .strokeBorder(
-                    colorScheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08),
-                    lineWidth: 0.7
-                )
+                .strokeBorder(Color.white.opacity(0.10), lineWidth: 0.75)
         )
-        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.35 : 0.12), radius: 12, x: 0, y: 4)
+        .shadow(color: Color.black.opacity(0.18), radius: 10, x: 0, y: 4)
     }
 }
 

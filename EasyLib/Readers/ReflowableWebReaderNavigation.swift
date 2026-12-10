@@ -54,19 +54,25 @@ extension ReflowableWebReaderView.Coordinator {
             nextChannel = nil
         }
 
-        // Preload previous chapter (paginated mode only, positioned at its last page)
-        if !isScrollMode, let prevSrc = parent.previousSource, currentPage <= 2 {
+        // Preload previous chapter (both paginated and scroll near top) positioned at its end
+        let shouldPreloadPrev = isScrollMode
+            ? (active.reportedProgress <= 0.30 || totalPages <= 2)
+            : (currentPage <= 2)
+        if let prevSrc = parent.previousSource, shouldPreloadPrev {
             if prevChannel?.source != prevSrc {
                 prevChannel?.tearDown()
+                let prevFrame = isScrollMode
+                    ? CGRect(x: 0, y: -size.height, width: size.width, height: size.height)
+                    : CGRect(x: -size.width, y: 0, width: size.width, height: size.height)
                 prevChannel = createPreloadedChannel(
                     source: prevSrc,
                     initialProgress: 1.0,
                     highlights: parent.previousHighlights,
-                    frame: CGRect(x: -size.width, y: 0, width: size.width, height: size.height),
+                    frame: prevFrame,
                     hostView: hostView
                 )
             }
-        } else if isScrollMode || parent.previousSource == nil {
+        } else if parent.previousSource == nil {
             prevChannel?.tearDown()
             prevChannel = nil
         }
@@ -96,12 +102,12 @@ extension ReflowableWebReaderView.Coordinator {
         return channel
     }
 
-    func applyPageShadow(to view: UIView, visible: Bool) {
+    func applyPageShadow(to view: UIView, visible: Bool, isVertical: Bool = false) {
         if visible {
             view.layer.shadowColor = UIColor.black.cgColor
             view.layer.shadowOpacity = parent.theme.isDark ? 0.35 : 0.14
             view.layer.shadowRadius = 10
-            view.layer.shadowOffset = CGSize(width: -3, height: 0)
+            view.layer.shadowOffset = isVertical ? CGSize(width: 0, height: -3) : CGSize(width: -3, height: 0)
         } else {
             view.layer.shadowOpacity = 0
             view.layer.shadowRadius = 0
@@ -121,11 +127,15 @@ extension ReflowableWebReaderView.Coordinator {
 
         let expectedSource: ReflowableContentSource? = (direction == .next) ? parent.nextSource : parent.previousSource
         guard let targetSource = expectedSource else {
-            // Boundary reached (last chapter or first chapter) — let parent show toast.
-            if direction == .next {
-                parent.onRequestNextChapter()
-            } else {
-                parent.onRequestPreviousChapter()
+            // Boundary reached (last chapter or first chapter) — throttle boundary callback to avoid toast spam.
+            let now = CACurrentMediaTime()
+            if now - lastEndOfBookToastTime >= 0.8 {
+                lastEndOfBookToastTime = now
+                if direction == .next {
+                    parent.onRequestNextChapter()
+                } else {
+                    parent.onRequestPreviousChapter()
+                }
             }
             return
         }
@@ -182,7 +192,7 @@ extension ReflowableWebReaderView.Coordinator {
             incoming.webView.isHidden = false
             incoming.webView.alpha = 1
             hostView.bringSubviewToFront(incoming.webView)
-            applyPageShadow(to: incoming.webView, visible: true)
+            applyPageShadow(to: incoming.webView, visible: true, isVertical: isVertical)
 
             let speedFactor = min(max(abs(velocityX), 0), 2.5)
             let duration = max(0.18, 0.27 - Double(speedFactor) * 0.03)
@@ -202,7 +212,7 @@ extension ReflowableWebReaderView.Coordinator {
             } completion: { [weak self, weak hostView] _ in
                 guard let self, let hostView else { return }
                 outgoingSnapshot.removeFromSuperview()
-                self.applyPageShadow(to: incoming.webView, visible: false)
+                self.applyPageShadow(to: incoming.webView, visible: false, isVertical: isVertical)
 
                 self.removePullGesture(from: outgoing.webView)
                 outgoing.tearDown()
@@ -233,10 +243,10 @@ extension ReflowableWebReaderView.Coordinator {
                     self.parent.onRequestPreviousChapter()
                 }
 
-                // Refresh footer next-chapter title for the newly promoted chapter in scroll mode.
+                // Refresh only scroll-mode header/footer titles without forcing a full CSS relayout.
                 if isVertical {
                     DispatchQueue.main.async { [weak self] in
-                        self?.applyStylesToActive(preserveAnchor: false)
+                        self?.updateActiveScrollChrome()
                     }
                 }
 
@@ -258,6 +268,20 @@ extension ReflowableWebReaderView.Coordinator {
                 snapshot: outgoingSnapshot,
                 initialOverscroll: clampedOverscroll
             )
+            fallbackTransitionTimeoutWorkItem?.cancel()
+            let timeout = DispatchWorkItem { [weak self] in
+                guard let self, let fallback = self.pendingFallbackTransition else { return }
+                self.pendingFallbackTransition = nil
+                self.fallbackTransitionTimeoutWorkItem = nil
+                fallback.snapshot.removeFromSuperview()
+                self.activeChannel?.webView.alpha = 1
+                self.activeChannel?.webView.scrollView.isScrollEnabled = true
+                self.hostView?.isAnimatingTransition = false
+                self.isTransitioningChapter = false
+            }
+            fallbackTransitionTimeoutWorkItem = timeout
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.0, execute: timeout)
+
             if direction == .next {
                 parent.onRequestNextChapter()
             } else {
@@ -267,6 +291,8 @@ extension ReflowableWebReaderView.Coordinator {
     }
 
     func completePendingFallbackTransitionIfNeeded(for channel: ReflowableWebReaderView.WebViewChannel) {
+        fallbackTransitionTimeoutWorkItem?.cancel()
+        fallbackTransitionTimeoutWorkItem = nil
         guard let fallback = pendingFallbackTransition,
               let hostView else { return }
         pendingFallbackTransition = nil
@@ -290,7 +316,7 @@ extension ReflowableWebReaderView.Coordinator {
         }
         channel.webView.alpha = 1
         hostView.bringSubviewToFront(channel.webView)
-        applyPageShadow(to: channel.webView, visible: true)
+        applyPageShadow(to: channel.webView, visible: true, isVertical: isVertical)
 
         UIView.animate(
             withDuration: 0.24,
@@ -306,7 +332,7 @@ extension ReflowableWebReaderView.Coordinator {
             }
         } completion: { [weak self, weak hostView] _ in
             fallback.snapshot.removeFromSuperview()
-            self?.applyPageShadow(to: channel.webView, visible: false)
+            self?.applyPageShadow(to: channel.webView, visible: false, isVertical: isVertical)
             if let hostView {
                 channel.webView.frame = hostView.bounds
                 hostView.isAnimatingTransition = false
@@ -377,6 +403,7 @@ extension ReflowableWebReaderView.Coordinator {
         guard scrollView === activeChannel?.webView.scrollView else { return }
         dragStartOffsetX = scrollView.contentOffset.x
         dragStartOffsetY = scrollView.contentOffset.y
+        didHandleCurrentDragChapterTransition = false
         isTrackingHorizontalDrag = (parent.pageTurnMode == .paginated)
     }
 
@@ -388,6 +415,7 @@ extension ReflowableWebReaderView.Coordinator {
         if parent.pageTurnMode == .scroll {
             let contentHeight = scrollView.contentSize.height
             let viewportHeight = max(scrollView.bounds.height, 1)
+            let pageWidth = max(scrollView.bounds.width, 1)
             let maxY = max(contentHeight - viewportHeight, 0)
             let offsetY = scrollView.contentOffset.y
 
@@ -403,13 +431,42 @@ extension ReflowableWebReaderView.Coordinator {
                         didFirePullHaptic = false
                     }
                     reportPullNextChapterOffsetIfChanged(0)
+                    if let next = nextChannel, !next.webView.isHidden {
+                        next.webView.isHidden = true
+                        applyPageShadow(to: next.webView, visible: false, isVertical: true)
+                    }
+                    if let prev = prevChannel, !prev.webView.isHidden {
+                        prev.webView.isHidden = true
+                        applyPageShadow(to: prev.webView, visible: false, isVertical: true)
+                    }
                 } else {
                     if lastReportedPullBookmarkOffset > 0 {
                         reportPullBookmarkOffsetIfChanged(0)
                         if isPullingBookmark { endPullBookmark() }
                     }
+
+                    // Live peek of previous chapter when pulling down at top (when pull-bookmark is disabled, e.g., article mode)
+                    let overscrollTop = -offsetY
+                    if !parent.enablePullBookmark,
+                       overscrollTop > 1,
+                       let hostView,
+                       let prevSrc = parent.previousSource,
+                       let prev = prevChannel,
+                       prev.isLayoutReady,
+                       prev.source == prevSrc,
+                       dragStartOffsetY <= 24 {
+                        let reveal = min(overscrollTop, viewportHeight * 0.48)
+                        prev.webView.isHidden = false
+                        prev.webView.frame = CGRect(x: 0, y: -viewportHeight + reveal, width: pageWidth, height: viewportHeight)
+                        hostView.bringSubviewToFront(prev.webView)
+                        applyPageShadow(to: prev.webView, visible: true, isVertical: true)
+                    } else if let prev = prevChannel, !prev.webView.isHidden {
+                        prev.webView.isHidden = true
+                        applyPageShadow(to: prev.webView, visible: false, isVertical: true)
+                    }
+
                     let overscrollBottom = offsetY - maxY
-                    if overscrollBottom > 1 {
+                    if parent.nextSource != nil && overscrollBottom > 1 {
                         let pullNext = min(overscrollBottom, 96)
                         reportPullNextChapterOffsetIfChanged(pullNext)
                         if pullNext >= nextChapterPullThreshold && !didFireNextChapterHaptic {
@@ -418,9 +475,28 @@ extension ReflowableWebReaderView.Coordinator {
                         } else if pullNext < nextChapterPullThreshold - 6 {
                             didFireNextChapterHaptic = false
                         }
-                    } else if lastReportedPullNextChapterOffset > 0 {
-                        reportPullNextChapterOffsetIfChanged(0)
-                        didFireNextChapterHaptic = false
+
+                        if let hostView,
+                           let nextSrc = parent.nextSource,
+                           let next = nextChannel,
+                           next.isLayoutReady,
+                           next.source == nextSrc,
+                           dragStartOffsetY >= max(maxY - 24, 0) {
+                            let reveal = min(overscrollBottom, viewportHeight * 0.48)
+                            next.webView.isHidden = false
+                            next.webView.frame = CGRect(x: 0, y: viewportHeight - reveal, width: pageWidth, height: viewportHeight)
+                            hostView.bringSubviewToFront(next.webView)
+                            applyPageShadow(to: next.webView, visible: true, isVertical: true)
+                        }
+                    } else {
+                        if lastReportedPullNextChapterOffset > 0 {
+                            reportPullNextChapterOffsetIfChanged(0)
+                            didFireNextChapterHaptic = false
+                        }
+                        if let next = nextChannel, !next.webView.isHidden {
+                            next.webView.isHidden = true
+                            applyPageShadow(to: next.webView, visible: false, isVertical: true)
+                        }
                     }
                 }
             } else {
@@ -432,6 +508,14 @@ extension ReflowableWebReaderView.Coordinator {
                 if lastReportedPullNextChapterOffset > 0 {
                     reportPullNextChapterOffsetIfChanged(0)
                     didFireNextChapterHaptic = false
+                }
+                if let next = nextChannel, !next.webView.isHidden {
+                    next.webView.isHidden = true
+                    applyPageShadow(to: next.webView, visible: false, isVertical: true)
+                }
+                if let prev = prevChannel, !prev.webView.isHidden {
+                    prev.webView.isHidden = true
+                    applyPageShadow(to: prev.webView, visible: false, isVertical: true)
                 }
             }
 
@@ -513,15 +597,33 @@ extension ReflowableWebReaderView.Coordinator {
                 currentOffsetY: currentY,
                 maxOffsetY: maxY,
                 velocityY: velocity.y,
-                translationY: translationY
+                translationY: translationY,
+                hasNextChapter: parent.nextSource != nil
             ) {
                 targetContentOffset.pointee = scrollView.contentOffset
+                didHandleCurrentDragChapterTransition = true
                 reportPullNextChapterOffsetIfChanged(0)
                 didFireNextChapterHaptic = false
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 triggerAnimatedChapterTransition(
                     direction: .next,
                     initialOverscroll: max(currentY - maxY, 0),
+                    velocityX: velocity.y
+                )
+            } else if !parent.enablePullBookmark,
+                      ReaderPaginationHelper.shouldTriggerVerticalPreviousChapterSwipe(
+                          dragStartOffsetY: dragStartOffsetY,
+                          currentOffsetY: currentY,
+                          velocityY: velocity.y,
+                          translationY: translationY,
+                          hasPreviousChapter: parent.previousSource != nil
+                      ) {
+                targetContentOffset.pointee = scrollView.contentOffset
+                didHandleCurrentDragChapterTransition = true
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                triggerAnimatedChapterTransition(
+                    direction: .previous,
+                    initialOverscroll: max(-currentY, 0),
                     velocityX: velocity.y
                 )
             }
@@ -601,15 +703,28 @@ extension ReflowableWebReaderView.Coordinator {
                 return
             }
 
-            let maxY = max(scrollView.contentSize.height - scrollView.bounds.height, 0)
-            if scrollView.contentOffset.y > maxY + nextChapterPullThreshold {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                triggerAnimatedChapterTransition(
-                    direction: .next,
-                    initialOverscroll: max(scrollView.contentOffset.y - maxY, 0),
-                    velocityX: 0.35
-                )
-                return
+            if !didHandleCurrentDragChapterTransition {
+                let maxY = max(scrollView.contentSize.height - scrollView.bounds.height, 0)
+                if parent.nextSource != nil && scrollView.contentOffset.y > maxY + nextChapterPullThreshold {
+                    didHandleCurrentDragChapterTransition = true
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    triggerAnimatedChapterTransition(
+                        direction: .next,
+                        initialOverscroll: max(scrollView.contentOffset.y - maxY, 0),
+                        velocityX: 0.35
+                    )
+                    return
+                }
+                if !parent.enablePullBookmark && parent.previousSource != nil && scrollView.contentOffset.y < -nextChapterPullThreshold {
+                    didHandleCurrentDragChapterTransition = true
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    triggerAnimatedChapterTransition(
+                        direction: .previous,
+                        initialOverscroll: max(-scrollView.contentOffset.y, 0),
+                        velocityX: -0.35
+                    )
+                    return
+                }
             }
         }
 
@@ -626,13 +741,14 @@ extension ReflowableWebReaderView.Coordinator {
 
     func finishPageSettle() {
         isTrackingHorizontalDrag = false
+        let isVertical = (parent.pageTurnMode == .scroll)
         if let next = nextChannel, !next.webView.isHidden {
             next.webView.isHidden = true
-            applyPageShadow(to: next.webView, visible: false)
+            applyPageShadow(to: next.webView, visible: false, isVertical: isVertical)
         }
         if let prev = prevChannel, !prev.webView.isHidden {
             prev.webView.isHidden = true
-            applyPageShadow(to: prev.webView, visible: false)
+            applyPageShadow(to: prev.webView, visible: false, isVertical: isVertical)
         }
         guard let active = activeChannel, !isRelayouting else { return }
         snapActiveScrollViewToNearestPage(on: active)

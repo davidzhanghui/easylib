@@ -106,7 +106,7 @@ struct LLMSettingsSheet: View {
                 Spacer()
                 HStack(spacing: 4) {
                     Circle()
-                        .fill(hasDedicatedKey ? Color.green : (canReuseOfficial ? Color.blue : Color.orange))
+                        .fill(hasDedicatedKey ? WeReadColors.freshGreen : (canReuseOfficial ? WeReadColors.accentTeal : WeReadColors.warmAmber))
                         .frame(width: 6, height: 6)
                     Text(hasDedicatedKey ? "已配置专用 Key" : (canReuseOfficial ? "自动复用官方 Key" : "未配置 Key"))
                         .font(.caption2.weight(.medium))
@@ -118,7 +118,7 @@ struct LLMSettingsSheet: View {
             // Group 1: Shared Credentials (API Key + collapsible Base URL)
             VStack(spacing: 0) {
                 HStack(spacing: 11) {
-                    settingsRowIcon("key.fill", color: .orange)
+                    settingsRowIcon("key.fill", color: WeReadColors.warmAmber)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Tools API Key")
                             .font(.subheadline.weight(.medium))
@@ -171,7 +171,7 @@ struct LLMSettingsSheet: View {
                     }
                 } label: {
                     HStack(spacing: 11) {
-                        settingsRowIcon("link", color: .gray)
+                        settingsRowIcon("link", color: WeReadColors.mutedText)
                         Text("接口地址")
                             .font(.subheadline)
                             .foregroundStyle(.primary)
@@ -204,7 +204,7 @@ struct LLMSettingsSheet: View {
                     .autocorrectionDisabled()
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
-                    .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
+                    .background(WeReadColors.surfaceSoft, in: RoundedRectangle(cornerRadius: 8))
                     .padding(.horizontal, 14)
                     .padding(.bottom, 12)
                 }
@@ -214,7 +214,7 @@ struct LLMSettingsSheet: View {
             // Group 2: Web Search Settings
             VStack(spacing: 0) {
                 HStack(spacing: 11) {
-                    settingsRowIcon("globe", color: .blue)
+                    settingsRowIcon("globe", color: WeReadColors.accentTeal)
                     Text("联网搜索模式")
                         .font(.subheadline)
                         .layoutPriority(1)
@@ -237,7 +237,7 @@ struct LLMSettingsSheet: View {
                         .padding(.leading, 54)
 
                     HStack(spacing: 11) {
-                        settingsRowIcon("list.number", color: .cyan)
+                        settingsRowIcon("list.number", color: WeReadColors.accentTeal)
                         Text("单次检索条数")
                             .font(.subheadline)
                         Spacer()
@@ -250,7 +250,7 @@ struct LLMSettingsSheet: View {
                                 Image(systemName: "minus")
                                     .font(.caption.weight(.bold))
                                     .frame(width: 26, height: 26)
-                                    .background(Color(.tertiarySystemFill), in: Circle())
+                                    .background(WeReadColors.surfaceSoft, in: Circle())
                             }
                             .buttonStyle(.plain)
                             .disabled(cfg.searchResultCount <= 3)
@@ -267,7 +267,7 @@ struct LLMSettingsSheet: View {
                                 Image(systemName: "plus")
                                     .font(.caption.weight(.bold))
                                     .frame(width: 26, height: 26)
-                                    .background(Color(.tertiarySystemFill), in: Circle())
+                                    .background(WeReadColors.surfaceSoft, in: Circle())
                             }
                             .buttonStyle(.plain)
                             .disabled(cfg.searchResultCount >= 10)
@@ -288,7 +288,7 @@ struct LLMSettingsSheet: View {
             // Group 3: Voice (ASR & Streaming TTS + 30-Min Cache)
             VStack(spacing: 0) {
                 HStack(spacing: 11) {
-                    settingsRowIcon("mic.fill", color: .purple)
+                    settingsRowIcon("mic.fill", color: WeReadColors.accent)
                     Text("语音输入引擎")
                         .font(.subheadline)
                         .layoutPriority(1)
@@ -310,7 +310,7 @@ struct LLMSettingsSheet: View {
                     .padding(.leading, 54)
 
                 HStack(spacing: 11) {
-                    settingsRowIcon("speaker.wave.2.fill", color: .pink)
+                    settingsRowIcon("speaker.wave.2.fill", color: WeReadColors.warmAmber)
                     Text("朗读音色")
                         .font(.subheadline)
                         .layoutPriority(1)
@@ -332,7 +332,7 @@ struct LLMSettingsSheet: View {
                     .padding(.leading, 54)
 
                 HStack(spacing: 11) {
-                    settingsRowIcon("waveform.badge.magnifyingglass", color: .teal)
+                    settingsRowIcon("waveform.badge.magnifyingglass", color: WeReadColors.accentTeal)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("流式朗读缓存")
                             .font(.subheadline)
@@ -349,10 +349,10 @@ struct LLMSettingsSheet: View {
                         }
                     }
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(ttsCacheClearedHint ? .green : .secondary)
+                    .foregroundStyle(ttsCacheClearedHint ? WeReadColors.freshGreen : WeReadColors.mutedText)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Color(.tertiarySystemFill), in: Capsule())
+                    .background(WeReadColors.surfaceSoft, in: Capsule())
                     .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 14)
@@ -426,7 +426,7 @@ struct LLMSettingsSheet: View {
         VStack(spacing: 12) {
             Image(systemName: "cpu")
                 .font(.system(size: 38))
-                .foregroundStyle(.orange)
+                .foregroundStyle(WeReadColors.accent)
             Text("还没有配置大模型")
                 .font(.headline)
             Text("支持 OpenAI Chat Completions、OpenAI Responses 与 Anthropic Messages 三种协议，可添加多个配置并随时切换。")
@@ -470,7 +470,7 @@ struct LLMSettingsSheet: View {
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Color(.tertiarySystemFill), in: Capsule())
+                            .background(WeReadColors.surfaceSoft, in: Capsule())
                     }
                     Text(provider.summaryLine)
                         .font(.caption)
@@ -520,7 +520,7 @@ struct LLMSettingsSheet: View {
                     } label: {
                         Image(systemName: isExpanded ? "chevron.down.circle.fill" : "pencil")
                             .font(.subheadline)
-                            .foregroundStyle(isExpanded ? Color("AccentColor") : .secondary)
+                            .foregroundStyle(isExpanded ? WeReadColors.accent : .secondary)
                             .frame(width: 28, height: 28)
                     }
                     .buttonStyle(.plain)
@@ -564,7 +564,7 @@ struct LLMSettingsSheet: View {
                         .frame(height: 20)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 9)
-                        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                        .background(WeReadColors.cardBackground, in: RoundedRectangle(cornerRadius: 10))
                     }
 
                     // Base URL
@@ -578,7 +578,7 @@ struct LLMSettingsSheet: View {
                         .frame(height: 20)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 9)
-                        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                        .background(WeReadColors.cardBackground, in: RoundedRectangle(cornerRadius: 10))
                     }
 
                     // Model
@@ -591,7 +591,7 @@ struct LLMSettingsSheet: View {
                         .frame(height: 20)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 9)
-                        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                        .background(WeReadColors.cardBackground, in: RoundedRectangle(cornerRadius: 10))
                     }
 
                     // API Key with show/hide eye toggle
@@ -621,7 +621,7 @@ struct LLMSettingsSheet: View {
                         }
                         .padding(.horizontal, 11)
                         .padding(.vertical, 9)
-                        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                        .background(WeReadColors.cardBackground, in: RoundedRectangle(cornerRadius: 10))
                     }
 
                     // Deep Thinking Segmented Control (默认 / 开启 / 关闭)
@@ -654,7 +654,7 @@ struct LLMSettingsSheet: View {
                         .lineLimit(3...6)
                         .font(.subheadline)
                         .padding(10)
-                        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                        .background(WeReadColors.cardBackground, in: RoundedRectangle(cornerRadius: 10))
                     }
 
                     // User Prompt Template
@@ -670,24 +670,24 @@ struct LLMSettingsSheet: View {
                         .lineLimit(2...4)
                         .font(.subheadline)
                         .padding(10)
-                        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                        .background(WeReadColors.cardBackground, in: RoundedRectangle(cornerRadius: 10))
                     }
 
                     // Connection test feedback banner
                     if let testResult {
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: testResult.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                                .foregroundStyle(testResult.succeeded ? .green : .red)
+                                .foregroundStyle(testResult.succeeded ? WeReadColors.freshGreen : WeReadColors.danger)
                                 .font(.subheadline)
                             Text(testResult.message)
                                 .font(.caption)
-                                .foregroundStyle(testResult.succeeded ? .green : .red)
+                                .foregroundStyle(testResult.succeeded ? WeReadColors.freshGreen : WeReadColors.danger)
                                 .fixedSize(horizontal: false, vertical: true)
                             Spacer(minLength: 0)
                         }
                         .padding(10)
                         .background(
-                            (testResult.succeeded ? Color.green : Color.red).opacity(0.10),
+                            (testResult.succeeded ? WeReadColors.freshGreen : WeReadColors.danger).opacity(0.10),
                             in: RoundedRectangle(cornerRadius: 10)
                         )
                     }
@@ -707,13 +707,13 @@ struct LLMSettingsSheet: View {
                                 Text(isTesting ? "测试中..." : "测试连接")
                             }
                             .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(WeReadColors.ink)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
-                            .background(Color(.systemBackground), in: RoundedRectangle(cornerRadius: 10))
+                            .background(WeReadColors.cardBackground, in: RoundedRectangle(cornerRadius: 10))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10)
-                                    .stroke(Color.primary.opacity(0.14), lineWidth: 0.8)
+                                    .stroke(WeReadColors.hairline, lineWidth: 0.8)
                             )
                         }
                         .disabled(isTesting)
@@ -726,17 +726,17 @@ struct LLMSettingsSheet: View {
                         } label: {
                             Label("删除", systemImage: "trash")
                                 .font(.subheadline.weight(.medium))
-                                .foregroundStyle(.red)
+                                .foregroundStyle(WeReadColors.danger)
                                 .padding(.horizontal, 14)
                                 .padding(.vertical, 8)
-                                .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
+                                .background(WeReadColors.danger.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
                         }
                         .buttonStyle(.plain)
                     }
                     .padding(.top, 4)
                 }
                 .padding(14)
-                .background(Color(.secondarySystemGroupedBackground).opacity(0.6))
+                .background(WeReadColors.surfaceSoft)
             }
         }
         .weReadCard(cornerRadius: 16)

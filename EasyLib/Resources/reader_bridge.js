@@ -17,15 +17,20 @@
   styleEl.id = 'easylib-injected-style';
   (document.head || document.documentElement).appendChild(styleEl);
 
+  function bodyRoot() {
+    return document.body || document.documentElement;
+  }
+
   function ensureContentWrapper() {
     let wrapper = document.getElementById('easylib-content');
-    if (!wrapper) {
+    const root = bodyRoot();
+    if (!wrapper && root) {
       wrapper = document.createElement('div');
       wrapper.id = 'easylib-content';
-      while (document.body.firstChild) {
-        wrapper.appendChild(document.body.firstChild);
+      while (root.firstChild) {
+        wrapper.appendChild(root.firstChild);
       }
-      document.body.appendChild(wrapper);
+      root.appendChild(wrapper);
     }
     return wrapper;
   }
@@ -42,6 +47,8 @@
   let touchStartX = 0;
   let touchStartY = 0;
   let touchStartTime = 0;
+  let userInteractedSinceConfigure = false;
+  let imageSettleTimer = null;
 
   function post(payload) {
     try {
@@ -60,7 +67,7 @@
   }
 
   function collectTextNodes() {
-    const root = document.getElementById('easylib-content') || document.body;
+    const root = document.getElementById('easylib-content') || bodyRoot();
     const nodes = [];
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
@@ -128,6 +135,113 @@
     return -1;
   }
 
+  function locateScrollYForCharOffset(charOffset) {
+    if (charOffset < 0 || currentMode !== 'scroll') return -1;
+    try {
+      const nodes = collectTextNodes();
+      for (const item of nodes) {
+        if (charOffset >= item.start && charOffset <= item.end) {
+          const localOffset = Math.min(Math.max(charOffset - item.start, 0), Math.max(item.node.nodeValue.length - 1, 0));
+          const range = document.createRange();
+          range.setStart(item.node, localOffset);
+          range.setEnd(item.node, Math.min(localOffset + 1, item.node.nodeValue.length));
+          const rect = range.getBoundingClientRect();
+          if (rect && (rect.width > 0 || rect.height > 0)) {
+            const absTop = rect.top + (window.scrollY || document.documentElement.scrollTop || 0);
+            return Math.max(absTop - currentTopPad - 4, 0);
+          }
+        }
+      }
+    } catch (e) {}
+    return -1;
+  }
+
+  function buildChapterNavButton(id, kickerText, titleText, arrowText, isPrev) {
+    const btn = document.createElement('button');
+    btn.id = id;
+    btn.className = 'el-chapter-nav-btn';
+    btn.type = 'button';
+
+    const arrow = document.createElement('span');
+    arrow.className = 'el-next-arrow';
+    arrow.textContent = arrowText;
+
+    const textWrap = document.createElement('span');
+    textWrap.style.cssText = 'min-width: 0; flex: 1;';
+
+    const kicker = document.createElement('span');
+    kicker.className = 'el-next-kicker';
+    kicker.textContent = kickerText;
+
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'el-next-title';
+    titleSpan.textContent = titleText;
+
+    textWrap.appendChild(kicker);
+    textWrap.appendChild(titleSpan);
+
+    if (isPrev) {
+      btn.appendChild(arrow);
+      btn.appendChild(textWrap);
+    } else {
+      btn.appendChild(textWrap);
+      btn.appendChild(arrow);
+    }
+    return btn;
+  }
+
+  function renderScrollChrome(cfg) {
+    const existingHeader = document.getElementById('easylib-scroll-header');
+    if (existingHeader && existingHeader.parentNode) {
+      existingHeader.parentNode.removeChild(existingHeader);
+    }
+    const existingFooter = document.getElementById('easylib-scroll-footer');
+    if (existingFooter && existingFooter.parentNode) {
+      existingFooter.parentNode.removeChild(existingFooter);
+    }
+
+    if (currentMode !== 'scroll') return;
+
+    const wrapper = ensureContentWrapper();
+    const root = bodyRoot();
+    if (cfg && cfg.hasPrevChapter && root) {
+      const header = document.createElement('div');
+      header.id = 'easylib-scroll-header';
+      header.setAttribute('aria-hidden', 'true');
+      const prevTitle = (cfg.prevChapterTitle && String(cfg.prevChapterTitle).trim())
+        ? String(cfg.prevChapterTitle).trim()
+        : '上一章';
+      header.appendChild(
+        buildChapterNavButton('easylib-prev-chapter-btn', '轻点返回上一章', prevTitle, '←', true)
+      );
+      if (wrapper && wrapper.parentNode === root) {
+        root.insertBefore(header, wrapper);
+      } else {
+        root.appendChild(header);
+      }
+    }
+
+    if (root) {
+      const footer = document.createElement('div');
+      footer.id = 'easylib-scroll-footer';
+      footer.setAttribute('aria-hidden', 'true');
+      if (cfg && cfg.hasNextChapter) {
+        const nextTitle = (cfg.nextChapterTitle && String(cfg.nextChapterTitle).trim())
+          ? String(cfg.nextChapterTitle).trim()
+          : '下一章';
+        footer.appendChild(
+          buildChapterNavButton('easylib-next-chapter-btn', '继续上拉或轻点进入下一章', nextTitle, '→', false)
+        );
+      } else {
+        const caption = document.createElement('div');
+        caption.className = 'el-end-caption';
+        caption.textContent = (cfg && cfg.isArticle) ? '— 全文完 —' : '— 已读完本书末尾 —';
+        footer.appendChild(caption);
+      }
+      root.appendChild(footer);
+    }
+  }
+
   function updateCSS(cfg) {
     ensureViewportMeta();
     ensureContentWrapper();
@@ -148,15 +262,18 @@
     const topPad = currentTopPad;
     const bottomPad = currentBottomPad;
 
+    const accentHex = cfg.isDark ? '#D98A6C' : '#CC785C';
+    const noteBadgeBg = cfg.isDark ? 'rgba(217, 138, 108, 0.22)' : 'rgba(204, 120, 92, 0.15)';
     const darkImageRule = cfg.isDark
-      ? 'img, svg { opacity: 0.88; } a { color: #6CB4FF !important; }'
-      : 'a { color: #1B87F5; }';
+      ? `img, svg { opacity: 0.88; } a { color: ${accentHex} !important; }`
+      : `a { color: ${accentHex}; }`;
 
     let layoutRules = '';
     if (currentMode === 'paginated') {
       // Lock column stride cleanly to native scrollView.bounds.width (vw):
       // 1-column uses column-width = vw; 2-column spread uses column-width = vw/2 with symmetrical column padding.
       const colWidth = currentColumnCount === 2 ? (vw / 2) : vw;
+      const maxMediaH = Math.max(Math.floor(vh - topPad - bottomPad - 24), 80);
       layoutRules = `
         html {
           width: ${vw}px !important;
@@ -196,6 +313,14 @@
         #easylib-content > :last-child {
           margin-bottom: 0 !important;
         }
+        img, svg, figure {
+          max-width: 100% !important;
+          max-height: ${maxMediaH}px !important;
+          height: auto !important;
+          object-fit: contain;
+          break-inside: avoid;
+          -webkit-column-break-inside: avoid;
+        }
       `;
     } else {
       layoutRules = `
@@ -230,13 +355,25 @@
           padding-right: ${currentMargin}px !important;
           margin: 0 !important;
         }
+        img, svg, figure {
+          max-width: 100% !important;
+          max-height: none !important;
+          height: auto !important;
+          object-fit: contain;
+        }
+        #easylib-scroll-header {
+          width: 100% !important;
+          box-sizing: border-box !important;
+          padding: 4px ${currentMargin}px 22px ${currentMargin}px !important;
+          margin: 0 !important;
+        }
         #easylib-scroll-footer {
           width: 100% !important;
           box-sizing: border-box !important;
           padding: 32px ${currentMargin}px 24px ${currentMargin}px !important;
           margin: 0 !important;
         }
-        #easylib-next-chapter-btn {
+        .el-chapter-nav-btn {
           display: flex !important;
           align-items: center !important;
           justify-content: space-between !important;
@@ -245,8 +382,8 @@
           box-sizing: border-box !important;
           padding: 15px 18px !important;
           border-radius: 14px !important;
-          border: 1px solid ${cfg.isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)'} !important;
-          background-color: ${cfg.isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.035)'} !important;
+          border: 1px solid ${cfg.isDark ? 'rgba(250,249,245,0.12)' : 'rgba(20,20,19,0.08)'} !important;
+          background-color: ${cfg.isDark ? 'rgba(250,249,245,0.06)' : 'rgba(20,20,19,0.035)'} !important;
           color: ${cfg.fg} !important;
           font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif !important;
           font-size: 15px !important;
@@ -255,7 +392,7 @@
           cursor: pointer !important;
           -webkit-tap-highlight-color: transparent !important;
         }
-        #easylib-next-chapter-btn:active {
+        .el-chapter-nav-btn:active {
           opacity: 0.72 !important;
           transform: scale(0.985) !important;
         }
@@ -277,7 +414,7 @@
           flex-shrink: 0 !important;
           font-size: 16px !important;
           font-weight: 600 !important;
-          color: #1B87F5 !important;
+          color: ${accentHex} !important;
         }
         .el-end-caption {
           text-align: center !important;
@@ -313,14 +450,6 @@
         break-after: avoid;
         -webkit-column-break-after: avoid;
       }
-      img, svg, figure {
-        max-width: 100% !important;
-        max-height: ${Math.max(Math.floor(vh - topPad - bottomPad - 24), 80)}px !important;
-        height: auto !important;
-        object-fit: contain;
-        break-inside: avoid;
-        -webkit-column-break-inside: avoid;
-      }
       p {
         text-align: justify;
         margin-top: 0;
@@ -349,8 +478,8 @@
         margin-left: 2px;
         padding: 1px 4px;
         border-radius: 6px;
-        background-color: rgba(27, 135, 245, 0.16) !important;
-        color: #1B87F5 !important;
+        background-color: ${noteBadgeBg} !important;
+        color: ${accentHex} !important;
         vertical-align: middle;
         user-select: none;
         -webkit-user-select: none;
@@ -363,58 +492,17 @@
       existingSpreadPad.parentNode.removeChild(existingSpreadPad);
     }
 
-    // Manage scroll-mode chapter footer outside #easylib-content so text offsets/highlights are untouched.
-    const existingFooter = document.getElementById('easylib-scroll-footer');
-    if (existingFooter && existingFooter.parentNode) {
-      existingFooter.parentNode.removeChild(existingFooter);
-    }
-    if (currentMode === 'scroll') {
-      const footer = document.createElement('div');
-      footer.id = 'easylib-scroll-footer';
-      footer.setAttribute('aria-hidden', 'true');
-      if (cfg.hasNextChapter) {
-        const btn = document.createElement('button');
-        btn.id = 'easylib-next-chapter-btn';
-        btn.type = 'button';
-
-        const textWrap = document.createElement('span');
-        textWrap.style.cssText = 'min-width: 0; flex: 1;';
-
-        const kicker = document.createElement('span');
-        kicker.className = 'el-next-kicker';
-        kicker.textContent = '继续上拉或轻点进入下一章';
-
-        const titleSpan = document.createElement('span');
-        titleSpan.className = 'el-next-title';
-        titleSpan.textContent = (cfg.nextChapterTitle && String(cfg.nextChapterTitle).trim())
-          ? String(cfg.nextChapterTitle).trim()
-          : '下一章';
-
-        textWrap.appendChild(kicker);
-        textWrap.appendChild(titleSpan);
-
-        const arrow = document.createElement('span');
-        arrow.className = 'el-next-arrow';
-        arrow.textContent = '→';
-
-        btn.appendChild(textWrap);
-        btn.appendChild(arrow);
-        footer.appendChild(btn);
-      } else {
-        const caption = document.createElement('div');
-        caption.className = 'el-end-caption';
-        caption.textContent = '— 已读完本章末尾 —';
-        footer.appendChild(caption);
-      }
-      document.body.appendChild(footer);
-    }
-    void document.body.offsetWidth;
+    // Manage scroll-mode chapter header & footer outside #easylib-content so text offsets/highlights are untouched.
+    renderScrollChrome(cfg);
+    const rootEl = bodyRoot();
+    if (rootEl) void rootEl.offsetWidth;
 
     // In 2-column spread mode, pad an odd trailing column with a blank right-hand page
     // so scrollWidth is always an exact multiple of vw for crisp paging.
     if (currentMode === 'paginated' && currentColumnCount === 2) {
       const colWidth = vw / 2;
-      const rawWidth = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth, vw);
+      const bodyW = document.body ? document.body.scrollWidth : 0;
+      const rawWidth = Math.max(document.documentElement.scrollWidth, bodyW, vw);
       const colCount = Math.max(Math.ceil((rawWidth - 2) / colWidth), 1);
       if (colCount > 1 && colCount % 2 === 1) {
         const wrapper = ensureContentWrapper();
@@ -423,7 +511,7 @@
         pad.setAttribute('aria-hidden', 'true');
         pad.style.cssText = 'break-before: column; -webkit-column-break-before: column; height: 1px; margin: 0; padding: 0; pointer-events: none;';
         wrapper.appendChild(pad);
-        void document.body.offsetWidth;
+        if (rootEl) void rootEl.offsetWidth;
       }
     }
   }
@@ -431,15 +519,16 @@
   function getPageMetrics() {
     const vw = computeViewportWidth();
     const vh = computeViewportHeight();
+    const bodyEl = document.body;
     if (currentMode === 'paginated') {
-      const totalWidth = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth, vw);
+      const totalWidth = Math.max(document.documentElement.scrollWidth, bodyEl ? bodyEl.scrollWidth : 0, vw);
       const totalPages = Math.max(Math.ceil((totalWidth - 2) / vw), 1);
       const scrollLeft = Math.max(window.scrollX || document.documentElement.scrollLeft || 0, 0);
       const pageIdx = Math.min(Math.max(Math.round(scrollLeft / vw), 0), totalPages - 1);
       const progress = totalPages <= 1 ? 0 : pageIdx / (totalPages - 1);
       return { progress, currentPage: pageIdx + 1, totalPages, vw };
     } else {
-      const docHeight = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight, vh);
+      const docHeight = Math.max(document.documentElement.scrollHeight, bodyEl ? bodyEl.scrollHeight : 0, vh);
       const maxScroll = Math.max(docHeight - vh, 1);
       const scrollTop = Math.max(window.scrollY || document.documentElement.scrollTop || 0, 0);
       const progress = Math.min(Math.max(scrollTop / maxScroll, 0), 1);
@@ -451,7 +540,9 @@
 
   function getVisibleExcerpt() {
     try {
-      const x = Math.floor(computeViewportWidth() * (currentColumnCount === 2 ? 0.25 : 0.5));
+      const vw = computeViewportWidth();
+      const vh = computeViewportHeight();
+      const x = Math.floor(vw * (currentColumnCount === 2 ? 0.25 : 0.5));
       const y = currentTopPad + 36;
       let text = '';
       if (document.caretRangeFromPoint) {
@@ -460,13 +551,29 @@
           const block = range.startContainer.nodeType === 3
             ? range.startContainer.parentElement
             : range.startContainer;
-          if (block && block.innerText) {
-            text = block.innerText.trim();
+          if (block && block.textContent) {
+            text = block.textContent.trim();
           }
         }
       }
       if (!text) {
-        text = (document.body.innerText || '').trim();
+        const root = document.getElementById('easylib-content') || bodyRoot();
+        const candidates = root.querySelectorAll('p, h1, h2, h3, li, blockquote');
+        const limit = Math.min(candidates.length, 40);
+        for (let i = 0; i < limit; i++) {
+          const el = candidates[i];
+          const rect = el.getBoundingClientRect();
+          if (rect.bottom > currentTopPad && rect.top < vh) {
+            const candidateText = (el.textContent || '').trim();
+            if (candidateText) {
+              text = candidateText;
+              break;
+            }
+          }
+        }
+        if (!text && candidates.length > 0) {
+          text = (candidates[0].textContent || '').trim();
+        }
       }
       return text.replace(/\s+/g, ' ').slice(0, 60);
     } catch (e) {
@@ -510,13 +617,14 @@
     const p = Math.min(Math.max(Number(progress) || 0, 0), 1);
     const vw = computeViewportWidth();
     const vh = computeViewportHeight();
+    const bodyEl = document.body;
     if (currentMode === 'paginated') {
-      const totalWidth = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth, vw);
+      const totalWidth = Math.max(document.documentElement.scrollWidth, bodyEl ? bodyEl.scrollWidth : 0, vw);
       const totalPages = Math.max(Math.ceil((totalWidth - 2) / vw), 1);
       const targetPage = Math.min(Math.max(Math.round(p * (totalPages - 1)), 0), totalPages - 1);
       window.scrollTo({ left: targetPage * vw, top: 0, behavior: 'auto' });
     } else {
-      const docHeight = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight, vh);
+      const docHeight = Math.max(document.documentElement.scrollHeight, bodyEl ? bodyEl.scrollHeight : 0, vh);
       const maxScroll = Math.max(docHeight - vh, 0);
       window.scrollTo({ left: 0, top: p * maxScroll, behavior: 'auto' });
     }
@@ -550,7 +658,9 @@
       const targetPage = Math.max(Math.floor((absoluteLeft + 2) / vw), 0);
       window.scrollTo({ left: targetPage * vw, top: 0, behavior: 'auto' });
     } else {
-      el.scrollIntoView({ behavior: 'auto', block: 'start' });
+      const rect = el.getBoundingClientRect();
+      const absTop = rect.top + (window.scrollY || document.documentElement.scrollTop || 0);
+      window.scrollTo({ left: 0, top: Math.max(absTop - currentTopPad - 8, 0), behavior: 'auto' });
     }
     return reportProgress();
   }
@@ -574,7 +684,7 @@
       const vh = computeViewportHeight();
       const step = Math.floor(vh * 0.82) * delta;
       const curY = window.scrollY || document.documentElement.scrollTop || 0;
-      const docHeight = Math.max(document.documentElement.scrollHeight, document.body.scrollHeight, vh);
+      const docHeight = Math.max(document.documentElement.scrollHeight, document.body ? document.body.scrollHeight : 0, vh);
       const maxScroll = Math.max(docHeight - vh, 0);
       if (delta < 0 && curY <= 12) {
         post({ type: 'prevChapter' });
@@ -628,7 +738,8 @@
       }
       parent.removeChild(mark);
     });
-    document.body.normalize();
+    const root = bodyRoot();
+    if (root && root.normalize) root.normalize();
   }
 
   function wrapRangeOffsets(hl) {
@@ -732,6 +843,7 @@
   });
 
   document.addEventListener('touchstart', (e) => {
+    userInteractedSinceConfigure = true;
     if (e.touches.length === 1) {
       touchStartX = e.touches[0].clientX;
       touchStartY = e.touches[0].clientY;
@@ -750,6 +862,14 @@
       e.preventDefault();
       e.stopPropagation();
       post({ type: 'highlightTapped', id: hlTarget.dataset.hlId });
+      return;
+    }
+
+    const prevBtn = e.target.closest ? e.target.closest('#easylib-prev-chapter-btn') : null;
+    if (prevBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      post({ type: 'prevChapter' });
       return;
     }
 
@@ -808,8 +928,33 @@
     scrollTimer = setTimeout(() => reportProgress(true), 180);
   }, { passive: true });
 
+  function attachLateImageProgressGuard(targetProgress) {
+    if (currentMode !== 'scroll' || typeof targetProgress !== 'number' || targetProgress <= 0.02) return;
+    const root = document.getElementById('easylib-content') || bodyRoot();
+    const imgs = root.querySelectorAll('img');
+    if (!imgs || imgs.length === 0) return;
+
+    const configuredAt = Date.now();
+    const onImgSettle = () => {
+      if (userInteractedSinceConfigure || currentMode !== 'scroll') return;
+      if (Date.now() - configuredAt > 1500) return;
+      clearTimeout(imageSettleTimer);
+      imageSettleTimer = setTimeout(() => {
+        if (userInteractedSinceConfigure || currentMode !== 'scroll') return;
+        seekToProgress(targetProgress, false);
+      }, 40);
+    };
+
+    imgs.forEach((img) => {
+      if (!img.complete) {
+        img.addEventListener('load', onImgSettle, { once: true });
+      }
+    });
+  }
+
   window.EasyLib = {
     configure(cfg) {
+      userInteractedSinceConfigure = false;
       const anchorOffset = cfg.preserveAnchor ? captureVisibleCharOffset() : -1;
       const prevProgress = typeof cfg.fallbackProgress === 'number'
         ? cfg.fallbackProgress
@@ -820,12 +965,22 @@
         return scrollToAnchor(cfg.anchor);
       }
       if (typeof cfg.initialProgress === 'number') {
-        return seekToProgress(cfg.initialProgress, false);
+        const res = seekToProgress(cfg.initialProgress, false);
+        attachLateImageProgressGuard(cfg.initialProgress);
+        return res;
       }
-      if (anchorOffset >= 0 && currentMode === 'paginated') {
-        const targetPage = locatePageForCharOffset(anchorOffset);
-        if (targetPage >= 0) {
-          return seekToPageIndex(targetPage);
+      if (anchorOffset >= 0) {
+        if (currentMode === 'paginated') {
+          const targetPage = locatePageForCharOffset(anchorOffset);
+          if (targetPage >= 0) {
+            return seekToPageIndex(targetPage);
+          }
+        } else if (currentMode === 'scroll') {
+          const targetY = locateScrollYForCharOffset(anchorOffset);
+          if (targetY >= 0) {
+            window.scrollTo({ left: 0, top: targetY, behavior: 'auto' });
+            return reportProgress(false);
+          }
         }
       }
       return seekToProgress(prevProgress, false);
@@ -836,13 +991,24 @@
         ? cfg.fallbackProgress
         : getPageMetrics().progress;
       updateCSS(cfg);
-      if (anchorOffset >= 0 && currentMode === 'paginated') {
-        const targetPage = locatePageForCharOffset(anchorOffset);
-        if (targetPage >= 0) {
-          return seekToPageIndex(targetPage);
+      if (anchorOffset >= 0) {
+        if (currentMode === 'paginated') {
+          const targetPage = locatePageForCharOffset(anchorOffset);
+          if (targetPage >= 0) {
+            return seekToPageIndex(targetPage);
+          }
+        } else if (currentMode === 'scroll') {
+          const targetY = locateScrollYForCharOffset(anchorOffset);
+          if (targetY >= 0) {
+            window.scrollTo({ left: 0, top: targetY, behavior: 'auto' });
+            return reportProgress(false);
+          }
         }
       }
       return seekToProgress(fallbackProgress, false);
+    },
+    updateScrollChrome(cfg) {
+      renderScrollChrome(cfg);
     },
     syncAndMeasure(targetProgress) {
       if (typeof targetProgress === 'number') {

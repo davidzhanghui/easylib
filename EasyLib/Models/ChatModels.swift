@@ -676,3 +676,140 @@ enum ChatContextHelper {
         return cleaned
     }
 }
+
+enum ChatReasoningPresentation {
+    static let inlineMaxCharacters = 320
+    static let inlineMaxLines = 8
+
+    static func trimmedText(for reasoning: String) -> String {
+        reasoning.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func lineCount(for reasoning: String) -> Int {
+        let trimmed = trimmedText(for: reasoning)
+        guard !trimmed.isEmpty else { return 0 }
+        let normalized = trimmed
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        return normalized.components(separatedBy: "\n").count
+    }
+
+    static func shouldPresentInSheet(for reasoning: String) -> Bool {
+        let trimmed = trimmedText(for: reasoning)
+        guard !trimmed.isEmpty else { return false }
+        return trimmed.count > inlineMaxCharacters || lineCount(for: trimmed) > inlineMaxLines
+    }
+}
+
+struct ChatMessageStatsSummary: Equatable {
+    let compact: String
+    let full: String
+
+    var isExpandable: Bool {
+        compact != full
+    }
+
+    private static let compactDateFormatter: DateFormatter = {
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.dateFormat = "MM-dd HH:mm"
+        return fmt
+    }()
+
+    private static let fullDateFormatter: DateFormatter = {
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.dateFormat = "yyyy-MM-dd HH:mm"
+        return fmt
+    }()
+
+    static func make(
+        createdAt: Date,
+        durationSeconds: Double?,
+        tokenUsage: ChatTokenUsage?
+    ) -> ChatMessageStatsSummary {
+        var compactSegments: [String] = [compactDateFormatter.string(from: createdAt)]
+        var fullSegments: [String] = [fullDateFormatter.string(from: createdAt)]
+
+        if let duration = durationSeconds, duration > 0 {
+            let formatted: String
+            if duration >= 60 {
+                let mins = Int(duration) / 60
+                let secs = Int(duration) % 60
+                formatted = "\(mins)m\(secs)s"
+            } else {
+                formatted = String(format: "%.1fs", duration)
+            }
+            compactSegments.append(formatted)
+            fullSegments.append("耗时 \(formatted)")
+        }
+
+        if let usage = tokenUsage, !usage.isEmpty {
+            let prefix = usage.isEstimated ? "~" : ""
+            let totalStr = usage.totalTokens.formatted(.number)
+            compactSegments.append("Token \(prefix)\(totalStr)")
+            if usage.promptTokens > 0 || usage.completionTokens > 0 {
+                let pStr = usage.promptTokens.formatted(.number)
+                let cStr = usage.completionTokens.formatted(.number)
+                fullSegments.append("Token \(prefix)\(totalStr) (输入 \(pStr) / 输出 \(cStr))")
+            } else {
+                fullSegments.append("Token \(prefix)\(totalStr)")
+            }
+        }
+
+        return ChatMessageStatsSummary(
+            compact: compactSegments.joined(separator: " · "),
+            full: fullSegments.joined(separator: " · ")
+        )
+    }
+}
+
+enum ChatReplyQuickNotePolicy {
+    static func canConvertToQuickNote(_ content: String) -> Bool {
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+
+        let lower = trimmed.lowercased()
+        if lower.hasPrefix("<!doctype html")
+            || lower.hasPrefix("<html")
+            || lower.hasPrefix("<head")
+            || lower.hasPrefix("<body")
+            || (lower.contains("<html") && lower.contains("</html>")) {
+            return false
+        }
+        if lower.hasPrefix("<svg") && lower.contains("</svg>") {
+            return false
+        }
+        if lower.hasPrefix("<?xml") {
+            return false
+        }
+        if (trimmed.hasPrefix("{") && trimmed.hasSuffix("}"))
+            || (trimmed.hasPrefix("[") && trimmed.hasSuffix("]")),
+           let data = trimmed.data(using: .utf8),
+           (try? JSONSerialization.jsonObject(with: data)) != nil {
+            return false
+        }
+
+        let blocks = ChatMarkdownParser.parseCached(trimmed)
+        guard !blocks.isEmpty else { return false }
+
+        var hasMarkdownContentBlock = false
+        for block in blocks {
+            switch block {
+            case .artifact:
+                return false
+            case .heading, .paragraph, .blockquote, .listItem, .table, .mathBlock, .divider:
+                hasMarkdownContentBlock = true
+            case .codeBlock(_, let language, _, _):
+                let lang = language.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if lang == "markdown" || lang == "md" {
+                    hasMarkdownContentBlock = true
+                }
+            case .mermaid:
+                break
+            }
+        }
+
+        return hasMarkdownContentBlock
+    }
+}

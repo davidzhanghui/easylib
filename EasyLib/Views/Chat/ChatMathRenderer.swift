@@ -316,10 +316,13 @@ final class ChatMathRenderService {
 
 // MARK: - KaTeX 内置资源
 
-private enum KaTeXRuntime {
+enum KaTeXRuntime {
+    static let cachedInlinedCSS: String = inlinedCSS()
+    static let cachedJS: String = bundledText(named: "katex.min", ext: "js") ?? ""
+
     private static let html: String = {
-        let css = inlinedCSS()
-        let js = bundledText(named: "katex.min", ext: "js") ?? ""
+        let css = cachedInlinedCSS
+        let js = cachedJS
         return """
         <!DOCTYPE html>
         <html lang="en">
@@ -347,7 +350,7 @@ private enum KaTeXRuntime {
         <script>
         window.__easylibRenderMath = async function(latex, displayMode, fontSize, isDark) {
           const el = document.getElementById('math');
-          document.body.style.color = isDark ? '#F2F2F7' : '#1C1C1E';
+          document.body.style.color = isDark ? '#FAF9F5' : '#141413';
           el.style.fontSize = fontSize + 'px';
           try {
             if (typeof katex === 'undefined') {
@@ -387,29 +390,49 @@ private enum KaTeXRuntime {
     /// 把 CSS 里的字体引用替换为 base64 data URI，实现完全离线的单页渲染。
     private static func inlinedCSS() -> String {
         guard let css = bundledText(named: "katex.min", ext: "css") else { return "" }
-        guard let regex = try? NSRegularExpression(pattern: #"url\(fonts/([A-Za-z0-9_-]+)\.(?:woff2|woff|ttf)\)"#) else {
-            return css
+        var fontData: [String: String] = [:]
+        var result = css
+
+        func base64FontDataURI(named name: String) -> String? {
+            if let cached = fontData[name] {
+                return cached
+            }
+            guard let url = fontURL(named: name), let data = try? Data(contentsOf: url) else {
+                return nil
+            }
+            let dataURI = "data:font/woff2;base64,\(data.base64EncodedString())"
+            fontData[name] = dataURI
+            return dataURI
         }
 
-        var fontData: [String: String] = [:]
-        let nsCSS = css as NSString
-        var result = css
-        let matches = regex.matches(in: css, range: NSRange(location: 0, length: nsCSS.length))
-        for match in matches.reversed() {
-            guard let nameRange = Range(match.range(at: 1), in: css) else { continue }
-            let name = String(css[nameRange])
-            let encoded: String
-            if let cached = fontData[name] {
-                encoded = cached
-            } else if let url = fontURL(named: name), let data = try? Data(contentsOf: url) {
-                encoded = "url(data:font/woff2;base64,\(data.base64EncodedString())) format(\"woff2\")"
-                fontData[name] = encoded
-            } else {
-                continue
+        // First collapse full multi-format @font-face src lists to a single woff2 data URI
+        if let srcListRegex = try? NSRegularExpression(
+            pattern: #"src:url\(fonts/([A-Za-z0-9_-]+)\.woff2\)\s*format\("woff2"\)(?:,url\(fonts/[^)]+\)\s*format\("[^"]+"\))*"#
+        ) {
+            let nsResult = result as NSString
+            let matches = srcListRegex.matches(in: result, range: NSRange(location: 0, length: nsResult.length))
+            for match in matches.reversed() {
+                guard let nameRange = Range(match.range(at: 1), in: result) else { continue }
+                let name = String(result[nameRange])
+                guard let dataURI = base64FontDataURI(named: name),
+                      let fullRange = Range(match.range, in: result) else { continue }
+                result.replaceSubrange(fullRange, with: "src:url(\(dataURI)) format(\"woff2\")")
             }
-            guard let fullRange = Range(match.range, in: result) else { continue }
-            result.replaceSubrange(fullRange, with: encoded)
         }
+
+        // Fallback for any standalone font url() references
+        if let fallbackRegex = try? NSRegularExpression(pattern: #"url\(fonts/([A-Za-z0-9_-]+)\.(?:woff2|woff|ttf)\)"#) {
+            let nsResult = result as NSString
+            let matches = fallbackRegex.matches(in: result, range: NSRange(location: 0, length: nsResult.length))
+            for match in matches.reversed() {
+                guard let nameRange = Range(match.range(at: 1), in: result) else { continue }
+                let name = String(result[nameRange])
+                guard let dataURI = base64FontDataURI(named: name),
+                      let fullRange = Range(match.range, in: result) else { continue }
+                result.replaceSubrange(fullRange, with: "url(\(dataURI))")
+            }
+        }
+
         return result
     }
 
@@ -450,7 +473,7 @@ struct ChatMathBlockCard: View {
             HStack(spacing: 8) {
                 Image(systemName: "function")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color("AccentColor"))
+                    .foregroundStyle(WeReadColors.accent)
                 Text("公式")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
@@ -476,14 +499,14 @@ struct ChatMathBlockCard: View {
                 } label: {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(copied ? .green : .secondary)
+                        .foregroundStyle(copied ? WeReadColors.freshGreen : .secondary)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("复制公式源码")
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(isDark ? Color.white.opacity(0.06) : Color.black.opacity(0.04))
+            .background(WeReadColors.surfaceSoft)
 
             Divider()
 
@@ -521,11 +544,11 @@ struct ChatMathBlockCard: View {
                 .padding(10)
             }
         }
-        .background(isDark ? Color(white: 0.11) : Color.white)
+        .background(WeReadColors.cardBackground)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(Color.primary.opacity(isDark ? 0.15 : 0.09), lineWidth: 0.75)
+                .stroke(WeReadColors.hairline, lineWidth: 0.75)
         )
         .task(id: renderTaskID) {
             guard isReadyToRender else { return }

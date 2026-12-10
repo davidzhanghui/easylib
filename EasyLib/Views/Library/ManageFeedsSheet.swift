@@ -73,7 +73,7 @@ struct ManageFeedsSheet: View {
                     if let errorMessage {
                         Text(errorMessage)
                             .font(.caption)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(WeReadColors.danger)
                     }
                 } header: {
                     Text("添加自定义文库源")
@@ -92,10 +92,10 @@ struct ManageFeedsSheet: View {
                                         if feed.id == selectedFeedID {
                                             Text("当前")
                                                 .font(.caption2.weight(.semibold))
-                                                .foregroundStyle(Color("AccentColor"))
+                                                .foregroundStyle(WeReadColors.accent)
                                                 .padding(.horizontal, 6)
                                                 .padding(.vertical, 2)
-                                                .background(Color("AccentColor").opacity(0.12), in: Capsule())
+                                                .background(WeReadColors.accent.opacity(0.12), in: Capsule())
                                         }
                                     }
                                     Text(feed.feedURL)
@@ -133,11 +133,11 @@ struct ManageFeedsSheet: View {
                                 Spacer()
                                 if alreadyAdded {
                                     Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(.green)
+                                        .foregroundStyle(WeReadColors.freshGreen)
                                 } else {
                                     Text("添加")
                                         .font(.caption.weight(.semibold))
-                                        .foregroundStyle(Color("AccentColor"))
+                                        .foregroundStyle(WeReadColors.accent)
                                 }
                             }
                         }

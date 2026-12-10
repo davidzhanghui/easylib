@@ -41,10 +41,13 @@ extension ReflowableWebReaderView {
 
         // Cross-chapter gesture & transition tracking
         var isTransitioningChapter = false
+        var didHandleCurrentDragChapterTransition = false
+        var lastEndOfBookToastTime: CFTimeInterval = 0
         var dragStartOffsetX: CGFloat = 0
         var dragStartOffsetY: CGFloat = 0
         var isTrackingHorizontalDrag = false
         var pendingFallbackTransition: PendingFallbackTransition?
+        var fallbackTransitionTimeoutWorkItem: DispatchWorkItem?
 
         init(parent: ReflowableWebReaderView) {
             self.parent = parent
@@ -54,6 +57,7 @@ extension ReflowableWebReaderView {
         deinit {
             relayoutSettleWorkItem?.cancel()
             pullSettleWorkItem?.cancel()
+            fallbackTransitionTimeoutWorkItem?.cancel()
             activeChannel?.tearDown()
             nextChannel?.tearDown()
             prevChannel?.tearDown()
@@ -292,8 +296,11 @@ extension ReflowableWebReaderView {
                 "margin": effectiveMargin,
                 "mode": isPaginated ? "paginated" : "scroll",
                 "columnCount": useTwoColumns ? 2 : 1,
+                "hasPrevChapter": parent.previousSource != nil,
+                "prevChapterTitle": parent.previousChapterTitle ?? "",
                 "hasNextChapter": parent.nextSource != nil,
                 "nextChapterTitle": parent.nextChapterTitle ?? "",
+                "isArticle": parent.isArticleMode,
                 "viewportWidth": Double(size.width),
                 "viewportHeight": Double(size.height),
                 "topPad": pads.top,
@@ -395,6 +402,71 @@ extension ReflowableWebReaderView {
             }
         }
 
+        func channelDidFailNavigation(_ channel: WebViewChannel, error: Error) {
+            if channel === nextChannel {
+                nextChannel?.tearDown()
+                nextChannel = nil
+                return
+            }
+            if channel === prevChannel {
+                prevChannel?.tearDown()
+                prevChannel = nil
+                return
+            }
+            guard channel === activeChannel else { return }
+
+            fallbackTransitionTimeoutWorkItem?.cancel()
+            fallbackTransitionTimeoutWorkItem = nil
+            if let fallback = pendingFallbackTransition {
+                fallback.snapshot.removeFromSuperview()
+                pendingFallbackTransition = nil
+            }
+            isTransitioningChapter = false
+            hostView?.isAnimatingTransition = false
+            channel.webView.alpha = 1
+        }
+
+        func channelWebContentDidTerminate(_ channel: WebViewChannel) {
+            if channel === nextChannel {
+                nextChannel?.tearDown()
+                nextChannel = nil
+                return
+            }
+            if channel === prevChannel {
+                prevChannel?.tearDown()
+                prevChannel = nil
+                return
+            }
+            guard channel === activeChannel else { return }
+
+            fallbackTransitionTimeoutWorkItem?.cancel()
+            fallbackTransitionTimeoutWorkItem = nil
+            if let fallback = pendingFallbackTransition {
+                fallback.snapshot.removeFromSuperview()
+                pendingFallbackTransition = nil
+            }
+            isTransitioningChapter = false
+            isRelayouting = false
+            hostView?.isAnimatingTransition = false
+            loadActiveContent(source: channel.source, progress: lastKnownProgress, anchor: nil)
+        }
+
+        func updateActiveScrollChrome() {
+            guard parent.pageTurnMode == .scroll,
+                  let channel = activeChannel,
+                  channel.isDocumentReady else { return }
+            let payload: [String: Any] = [
+                "hasPrevChapter": parent.previousSource != nil,
+                "prevChapterTitle": parent.previousChapterTitle ?? "",
+                "hasNextChapter": parent.nextSource != nil,
+                "nextChapterTitle": parent.nextChapterTitle ?? "",
+                "isArticle": parent.isArticleMode
+            ]
+            guard let data = try? JSONSerialization.data(withJSONObject: payload),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            channel.webView.evaluateJavaScript("window.EasyLib && window.EasyLib.updateScrollChrome(\(json));")
+        }
+
         func currentStyleSignature() -> StyleSignature {
             StyleSignature(
                 theme: parent.theme,
@@ -463,8 +535,11 @@ extension ReflowableWebReaderView {
                 "margin": effectiveMargin,
                 "mode": isPaginated ? "paginated" : "scroll",
                 "columnCount": useTwoColumns ? 2 : 1,
+                "hasPrevChapter": (channel === activeChannel) ? (parent.previousSource != nil) : (channel !== prevChannel || parent.previousSource != nil),
+                "prevChapterTitle": (channel === activeChannel) ? (parent.previousChapterTitle ?? "") : "",
                 "hasNextChapter": (channel === activeChannel) ? (parent.nextSource != nil) : (channel !== nextChannel || parent.nextSource != nil),
                 "nextChapterTitle": (channel === activeChannel) ? (parent.nextChapterTitle ?? "") : "",
+                "isArticle": parent.isArticleMode,
                 "viewportWidth": Double(size.width),
                 "viewportHeight": Double(size.height),
                 "topPad": pads.top,

@@ -1,6 +1,22 @@
 import PDFKit
 import SwiftUI
 
+enum PDFScrollHelper {
+    static func resolvedScaleBounds(fitScale: CGFloat) -> (min: CGFloat, max: CGFloat) {
+        let safeFit = fitScale.isFinite && fitScale > 0 ? fitScale : 1.0
+        let minScale = max(safeFit, 0.25)
+        let maxScale = max(safeFit * 4.5, 4.0)
+        return (minScale, max(maxScale, minScale * 1.5))
+    }
+
+    static func pagesRequiringAnnotationSync(
+        previous: Set<Int>,
+        next payloads: [PDFHighlightPayload]
+    ) -> Set<Int> {
+        previous.union(Set(payloads.map(\.pageIndex)))
+    }
+}
+
 struct PDFHighlightPayload: Equatable {
     let id: UUID
     let pageIndex: Int
@@ -53,10 +69,12 @@ struct PDFReaderEngineView: UIViewRepresentable {
         pdfView.onBoundsSizeChanged = { [weak coordinator = context.coordinator] size in
             coordinator?.handleBoundsChanged(size: size)
         }
+        let clampedInitial = min(max(initialPageIndex, 0), max(document.pageCount - 1, 0))
+        context.coordinator.pendingInitialPageIndex = clampedInitial
         context.coordinator.applyDisplayMode(pageTurnMode, twoUpEnabled: wideScreenTwoColumn)
         context.coordinator.applyTheme(theme)
 
-        if let targetPage = document.page(at: min(max(initialPageIndex, 0), max(document.pageCount - 1, 0))) {
+        if let targetPage = document.page(at: clampedInitial) {
             pdfView.go(to: targetPage)
         }
 
@@ -66,6 +84,9 @@ struct PDFReaderEngineView: UIViewRepresentable {
         let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap(_:)))
         tap.cancelsTouchesInView = false
         tap.delegate = context.coordinator
+        for doubleTap in context.coordinator.findDoubleTapRecognizers(in: pdfView) {
+            tap.require(toFail: doubleTap)
+        }
         pdfView.addGestureRecognizer(tap)
 
         let pullPan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePullDownPan(_:)))
@@ -108,10 +129,14 @@ struct PDFReaderEngineView: UIViewRepresentable {
         var lastResolvedTwoUp: Bool?
         var lastTheme: ReaderTheme?
         var lastHighlights: [PDFHighlightPayload] = []
+        var annotatedPageIndices: Set<Int> = []
         var lastCommandToken: UUID?
+        var pendingInitialPageIndex: Int?
+        var lastReportedPageIndex: Int?
 
         private var pageObserver: NSObjectProtocol?
         private var selectionObserver: NSObjectProtocol?
+        private var excerptWorkItem: DispatchWorkItem?
         private var didFirePullHaptic = false
         private let pullTriggerThreshold: CGFloat = 64
 
@@ -120,6 +145,7 @@ struct PDFReaderEngineView: UIViewRepresentable {
         }
 
         deinit {
+            excerptWorkItem?.cancel()
             if let pageObserver { NotificationCenter.default.removeObserver(pageObserver) }
             if let selectionObserver { NotificationCenter.default.removeObserver(selectionObserver) }
         }
@@ -143,17 +169,37 @@ struct PDFReaderEngineView: UIViewRepresentable {
                 self?.reportSelection()
             }
 
-            reportCurrentPage()
+            reportCurrentPage(force: true)
         }
 
         func handleBoundsChanged(size: CGSize) {
-            guard size.width > 100, size.height > 100 else { return }
+            guard let pdfView, size.width > 100, size.height > 100 else { return }
             let resolvedTwoUp = shouldUseTwoUp(for: size, enabled: parent.wideScreenTwoColumn)
             if resolvedTwoUp != lastResolvedTwoUp {
                 applyDisplayMode(parent.pageTurnMode, twoUpEnabled: parent.wideScreenTwoColumn, sizeOverride: size)
             } else {
-                pdfView?.autoScales = true
+                let currentPage = pdfView.currentPage
+                updateScaleBounds(on: pdfView)
+                pdfView.autoScales = true
+                if let currentPage, pendingInitialPageIndex == nil {
+                    pdfView.go(to: currentPage)
+                }
             }
+
+            if let targetIdx = pendingInitialPageIndex, let doc = pdfView.document {
+                pendingInitialPageIndex = nil
+                let clamped = min(max(targetIdx, 0), max(doc.pageCount - 1, 0))
+                if let page = doc.page(at: clamped) {
+                    pdfView.go(to: page)
+                    reportCurrentPage(force: true)
+                }
+            }
+        }
+
+        private func updateScaleBounds(on pdfView: PDFView) {
+            let bounds = PDFScrollHelper.resolvedScaleBounds(fitScale: pdfView.scaleFactorForSizeToFit)
+            pdfView.minScaleFactor = bounds.min
+            pdfView.maxScaleFactor = bounds.max
         }
 
         private func shouldUseTwoUp(for size: CGSize, enabled: Bool) -> Bool {
@@ -189,6 +235,7 @@ struct PDFReaderEngineView: UIViewRepresentable {
                 pdfView.displaysAsBook = useTwoUp
                 pdfView.displayDirection = .vertical
             }
+            updateScaleBounds(on: pdfView)
             pdfView.autoScales = true
             if let currentPage {
                 pdfView.go(to: currentPage)
@@ -207,17 +254,20 @@ struct PDFReaderEngineView: UIViewRepresentable {
             switch command.action {
             case .goToPage(let index):
                 let clamped = min(max(index, 0), max(doc.pageCount - 1, 0))
+                pendingInitialPageIndex = nil
                 if let page = doc.page(at: clamped) {
                     pdfView.go(to: page)
-                    reportCurrentPage()
+                    reportCurrentPage(force: true)
                 }
             case .nextPage:
                 if pdfView.canGoToNextPage {
                     pdfView.goToNextPage(nil)
+                    reportCurrentPage(force: true)
                 }
             case .previousPage:
                 if pdfView.canGoToPreviousPage {
                     pdfView.goToPreviousPage(nil)
+                    reportCurrentPage(force: true)
                 }
             case .clearSelection:
                 pdfView.clearSelection()
@@ -229,9 +279,15 @@ struct PDFReaderEngineView: UIViewRepresentable {
             guard let doc = pdfView?.document else { return }
             lastHighlights = payloads
 
-            // Clear previously managed EasyLib annotations
-            for pageIndex in 0..<doc.pageCount {
-                guard let page = doc.page(at: pageIndex) else { continue }
+            let pagesToSync = PDFScrollHelper.pagesRequiringAnnotationSync(
+                previous: annotatedPageIndices,
+                next: payloads
+            )
+            let newAnnotatedPages = Set(payloads.map(\.pageIndex))
+
+            // Incremental cleanup: only inspect pages that previously had or now have highlights.
+            for pageIndex in pagesToSync {
+                guard pageIndex >= 0, pageIndex < doc.pageCount, let page = doc.page(at: pageIndex) else { continue }
                 let managed = page.annotations.filter { ($0.userName ?? "").hasPrefix("easylib:") }
                 for ann in managed {
                     page.removeAnnotation(ann)
@@ -251,18 +307,37 @@ struct PDFReaderEngineView: UIViewRepresentable {
                     page.addAnnotation(annotation)
                 }
             }
+
+            annotatedPageIndices = newAnnotatedPages
         }
 
-        private func reportCurrentPage() {
+        func reportCurrentPage(force: Bool = false) {
             guard let pdfView,
                   let doc = pdfView.document,
                   let page = pdfView.currentPage else { return }
             let index = doc.index(for: page)
             guard index != NSNotFound else { return }
-            let excerpt = (page.string ?? "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-                .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-            parent.onPageChanged(index, max(doc.pageCount, 1), String(excerpt.prefix(60)))
+            if !force && lastReportedPageIndex == index {
+                return
+            }
+            lastReportedPageIndex = index
+            let totalPages = max(doc.pageCount, 1)
+            parent.onPageChanged(index, totalPages, "")
+
+            excerptWorkItem?.cancel()
+            let item = DispatchWorkItem { [weak self, weak page] in
+                guard let self, let pdfView = self.pdfView, let doc = pdfView.document, let page else { return }
+                guard let livePage = pdfView.currentPage, doc.index(for: livePage) == index else { return }
+                let excerpt = (page.string ?? "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
+                let shortExcerpt = String(excerpt.prefix(60))
+                if !shortExcerpt.isEmpty {
+                    self.parent.onPageChanged(index, totalPages, shortExcerpt)
+                }
+            }
+            excerptWorkItem = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: item)
         }
 
         private func reportSelection() {
@@ -300,8 +375,38 @@ struct PDFReaderEngineView: UIViewRepresentable {
             )
         }
 
+        func findInternalScrollView(in view: UIView) -> UIScrollView? {
+            if let sv = view as? UIScrollView {
+                return sv
+            }
+            for subview in view.subviews {
+                if let found = findInternalScrollView(in: subview) {
+                    return found
+                }
+            }
+            return nil
+        }
+
+        func findDoubleTapRecognizers(in view: UIView) -> [UITapGestureRecognizer] {
+            var found: [UITapGestureRecognizer] = []
+            for gesture in view.gestureRecognizers ?? [] {
+                if let tap = gesture as? UITapGestureRecognizer, tap.numberOfTapsRequired == 2 {
+                    found.append(tap)
+                }
+            }
+            for subview in view.subviews {
+                found.append(contentsOf: findDoubleTapRecognizers(in: subview))
+            }
+            return found
+        }
+
         @objc func handleTap(_ gesture: UITapGestureRecognizer) {
             guard let pdfView else { return }
+
+            if let internalScroll = findInternalScrollView(in: pdfView),
+               internalScroll.isDragging || internalScroll.isDecelerating {
+                return
+            }
 
             if let sel = pdfView.currentSelection?.string,
                !sel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

@@ -184,111 +184,11 @@ struct AllNotesView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                overviewCard
-                    .padding(.horizontal, 16)
-                    .padding(.top, 6)
-                    .padding(.bottom, 10)
-                    .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
-
-                // Underline tabs + inline filter bar (single unified control row)
-                HStack(alignment: .bottom, spacing: 10) {
-                    WeReadUnderlineTabs(
-                        tabs: ContentMode.allCases,
-                        selection: $contentMode,
-                        title: { $0.rawValue },
-                        badge: { mode in
-                            switch mode {
-                            case .notes: return "\(highlights.count)"
-                            case .bookmarks: return "\(bookmarks.count)"
-                            }
-                        },
-                        spacing: 22
-                    )
-
-                    Spacer(minLength: 4)
-
-                    if contentMode == .notes {
-                        if !highlights.isEmpty {
-                            Menu {
-                                ForEach(NoteFilter.allCases) { mode in
-                                    Button {
-                                        withAnimation(.easeInOut(duration: 0.15)) {
-                                            filterMode = mode
-                                        }
-                                    } label: {
-                                        if filterMode == mode {
-                                            Label(mode.rawValue, systemImage: "checkmark")
-                                        } else {
-                                            Text(mode.rawValue)
-                                        }
-                                    }
-                                }
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Text(filterMode.rawValue)
-                                        .font(.caption.weight(filterMode == .all ? .medium : .semibold))
-                                    Image(systemName: "chevron.down")
-                                        .font(.system(size: 8.5, weight: .bold))
-                                }
-                                .foregroundStyle(filterMode == .all ? .secondary : WeReadColors.accent)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5.5)
-                                .background(
-                                    filterMode == .all ? WeReadColors.cardBackground : WeReadColors.accent.opacity(0.12),
-                                    in: Capsule()
-                                )
-                                .overlay(
-                                    Capsule()
-                                        .strokeBorder(
-                                            filterMode == .all ? WeReadColors.cardBorder(for: colorScheme) : WeReadColors.accent.opacity(0.3),
-                                            lineWidth: 0.75
-                                        )
-                                )
-                            }
-                            .padding(.bottom, 4)
-                        }
-                    } else if !bookmarks.isEmpty {
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                sortBookmarksByChapter.toggle()
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: sortBookmarksByChapter ? "list.number" : "clock")
-                                    .font(.system(size: 10, weight: .semibold))
-                                Text(sortBookmarksByChapter ? "按章节" : "按时间")
-                                    .font(.caption.weight(.medium))
-                            }
-                            .foregroundStyle(sortBookmarksByChapter ? WeReadColors.accent : .secondary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5.5)
-                            .background(
-                                sortBookmarksByChapter ? WeReadColors.accent.opacity(0.12) : WeReadColors.cardBackground,
-                                in: Capsule()
-                            )
-                            .overlay(
-                                Capsule()
-                                    .strokeBorder(
-                                        sortBookmarksByChapter ? WeReadColors.accent.opacity(0.3) : WeReadColors.cardBorder(for: colorScheme),
-                                        lineWidth: 0.75
-                                    )
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .padding(.bottom, 4)
-                    }
-                }
-                .padding(.horizontal, 16)
-                .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
-                .onChange(of: contentMode) { _, newMode in
-                    if newMode != .bookmarks {
-                        isManagingBookmarks = false
-                        selectedBookmarkIDs.removeAll()
-                    }
-                }
-
-                Divider()
+            List {
+                notesHeaderBlock
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
 
                 if contentMode == .notes {
                     notesSectionBody
@@ -296,7 +196,21 @@ struct AllNotesView: View {
                     bookmarksSectionBody
                 }
             }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.interactively)
             .background(WeReadColors.pageBackground)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if contentMode == .bookmarks && isManagingBookmarks && !filteredBookmarks.isEmpty {
+                    bookmarkManageBottomBar
+                }
+            }
+            .onChange(of: contentMode) { _, newMode in
+                if newMode != .bookmarks {
+                    isManagingBookmarks = false
+                    selectedBookmarkIDs.removeAll()
+                }
+            }
             .navigationTitle(contentMode == .notes ? "笔记" : "书签")
             .searchable(
                 text: $searchText,
@@ -399,6 +313,109 @@ struct AllNotesView: View {
         }
     }
 
+    private var notesHeaderBlock: some View {
+        VStack(spacing: 0) {
+            overviewCard
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 10)
+                .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
+
+            // Underline tabs + inline filter bar (single unified control row)
+            HStack(alignment: .bottom, spacing: 10) {
+                WeReadUnderlineTabs(
+                    tabs: ContentMode.allCases,
+                    selection: $contentMode,
+                    title: { $0.rawValue },
+                    badge: { mode in
+                        switch mode {
+                        case .notes: return "\(highlights.count)"
+                        case .bookmarks: return "\(bookmarks.count)"
+                        }
+                    },
+                    spacing: 22
+                )
+
+                Spacer(minLength: 4)
+
+                if contentMode == .notes {
+                    if !highlights.isEmpty {
+                        Menu {
+                            ForEach(NoteFilter.allCases) { mode in
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.15)) {
+                                        filterMode = mode
+                                    }
+                                } label: {
+                                    if filterMode == mode {
+                                        Label(mode.rawValue, systemImage: "checkmark")
+                                    } else {
+                                        Text(mode.rawValue)
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(filterMode.rawValue)
+                                    .font(.caption.weight(filterMode == .all ? .medium : .semibold))
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 8.5, weight: .bold))
+                            }
+                            .foregroundStyle(filterMode == .all ? .secondary : WeReadColors.accent)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5.5)
+                            .background(
+                                filterMode == .all ? WeReadColors.cardBackground : WeReadColors.accent.opacity(0.12),
+                                in: Capsule()
+                            )
+                            .overlay(
+                                Capsule()
+                                    .strokeBorder(
+                                        filterMode == .all ? WeReadColors.cardBorder(for: colorScheme) : WeReadColors.accent.opacity(0.3),
+                                        lineWidth: 0.75
+                                    )
+                            )
+                        }
+                        .padding(.bottom, 4)
+                    }
+                } else if !bookmarks.isEmpty {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            sortBookmarksByChapter.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: sortBookmarksByChapter ? "list.number" : "clock")
+                                .font(.system(size: 10, weight: .semibold))
+                            Text(sortBookmarksByChapter ? "按章节" : "按时间")
+                                .font(.caption.weight(.medium))
+                        }
+                        .foregroundStyle(sortBookmarksByChapter ? WeReadColors.accent : .secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5.5)
+                        .background(
+                            sortBookmarksByChapter ? WeReadColors.accent.opacity(0.12) : WeReadColors.cardBackground,
+                            in: Capsule()
+                        )
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(
+                                    sortBookmarksByChapter ? WeReadColors.accent.opacity(0.3) : WeReadColors.cardBorder(for: colorScheme),
+                                    lineWidth: 0.75
+                                )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.bottom, 4)
+                }
+            }
+            .padding(.horizontal, 16)
+            .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
+
+            Divider()
+        }
+    }
+
     private var overviewCard: some View {
         HStack(spacing: 0) {
             overviewStatCell(
@@ -488,42 +505,50 @@ struct AllNotesView: View {
                 systemImage: "quote.bubble",
                 description: Text("在阅读电子书时选中文字即可划线、写想法，所有笔记都会自动汇集在这里")
             )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.top, 56)
+            .frame(maxWidth: .infinity)
+            .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
+            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 16, trailing: 16))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         } else if filteredHighlights.isEmpty {
             ContentUnavailableView.search(text: searchText.isEmpty ? filterMode.rawValue : searchText)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.top, 56)
+                .frame(maxWidth: .infinity)
+                .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
+                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 16, trailing: 16))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
         } else {
-            List {
-                ForEach(groupedByBook) { group in
-                    Section {
-                        ForEach(group.items) { hl in
-                            noteCard(hl)
-                                .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
-                                .listRowBackground(Color.clear)
-                                .listRowSeparator(.hidden)
-                                .swipeActions(edge: .trailing) {
-                                    Button(role: .destructive) {
-                                        hl.book?.highlights.removeAll { $0.id == hl.id }
-                                        modelContext.delete(hl)
-                                        try? modelContext.save()
-                                    } label: {
-                                        Label("删除", systemImage: "trash")
-                                    }
-                                }
+            ForEach(groupedByBook) { group in
+                bookSectionHeader(
+                    book: group.book,
+                    title: group.bookTitle,
+                    trailingText: "\(group.items.count) 条笔记",
+                    clearBook: nil
+                )
+                .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
+                .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 4, trailing: 16))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+
+                ForEach(group.items) { hl in
+                    noteCard(hl)
+                        .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
+                        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) {
+                                hl.book?.highlights.removeAll { $0.id == hl.id }
+                                modelContext.delete(hl)
+                                try? modelContext.save()
+                            } label: {
+                                Label("删除", systemImage: "trash")
+                            }
                         }
-                    } header: {
-                        bookSectionHeader(
-                            book: group.book,
-                            title: group.bookTitle,
-                            trailingText: "\(group.items.count) 条笔记",
-                            clearBook: nil
-                        )
-                    }
                 }
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
         }
     }
 
@@ -535,108 +560,116 @@ struct AllNotesView: View {
                 systemImage: "bookmark",
                 description: Text("阅读时向下拉动页面即可快速添加书签，所有书籍的书签都会集中在这里管理")
             )
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.top, 56)
+            .frame(maxWidth: .infinity)
+            .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
+            .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 16, trailing: 16))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         } else if filteredBookmarks.isEmpty {
             ContentUnavailableView.search(text: searchText)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.top, 56)
+                .frame(maxWidth: .infinity)
+                .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
+                .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 16, trailing: 16))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
         } else {
-            VStack(spacing: 0) {
-                List {
-                    ForEach(groupedBookmarksByBook) { group in
-                        Section {
-                            ForEach(group.items) { bm in
-                                let isSelected = selectedBookmarkIDs.contains(bm.id)
-                                BookmarkManagementRow(
-                                    bookmark: bm,
-                                    isManaging: isManagingBookmarks,
-                                    isSelected: isSelected
-                                )
-                                .weReadCard(cornerRadius: 14, padding: 12)
-                                .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
-                                .listRowBackground(Color.clear)
-                                .listRowSeparator(.hidden)
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    if isManagingBookmarks {
-                                        if isSelected {
-                                            selectedBookmarkIDs.remove(bm.id)
-                                        } else {
-                                            selectedBookmarkIDs.insert(bm.id)
-                                        }
-                                    } else if let book = bm.book {
-                                        launchTarget = BookmarkLaunchTarget(
-                                            book: book,
-                                            chapterIndex: bm.chapterIndex,
-                                            chapterProgress: bm.chapterProgress
-                                        )
-                                    }
-                                }
-                                .swipeActions(edge: .trailing) {
-                                    if !isManagingBookmarks {
-                                        Button(role: .destructive) {
-                                            deleteBookmarkItems([bm])
-                                        } label: {
-                                            Label("删除", systemImage: "trash")
-                                        }
-                                    }
-                                }
+            ForEach(groupedBookmarksByBook) { group in
+                bookSectionHeader(
+                    book: group.book,
+                    title: group.bookTitle,
+                    trailingText: "\(group.items.count) 个书签",
+                    clearBook: group.book
+                )
+                .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
+                .listRowInsets(EdgeInsets(top: 14, leading: 16, bottom: 4, trailing: 16))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+
+                ForEach(group.items) { bm in
+                    let isSelected = selectedBookmarkIDs.contains(bm.id)
+                    BookmarkManagementRow(
+                        bookmark: bm,
+                        isManaging: isManagingBookmarks,
+                        isSelected: isSelected
+                    )
+                    .weReadCard(cornerRadius: 14, padding: 12)
+                    .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
+                    .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        if isManagingBookmarks {
+                            if isSelected {
+                                selectedBookmarkIDs.remove(bm.id)
+                            } else {
+                                selectedBookmarkIDs.insert(bm.id)
                             }
-                        } header: {
-                            bookSectionHeader(
-                                book: group.book,
-                                title: group.bookTitle,
-                                trailingText: "\(group.items.count) 个书签",
-                                clearBook: group.book
+                        } else if let book = bm.book {
+                            launchTarget = BookmarkLaunchTarget(
+                                book: book,
+                                chapterIndex: bm.chapterIndex,
+                                chapterProgress: bm.chapterProgress
                             )
                         }
                     }
-                }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
-
-                if isManagingBookmarks {
-                    Divider()
-                    HStack(spacing: 12) {
-                        Button {
-                            if selectedBookmarkIDs.count == filteredBookmarks.count {
-                                selectedBookmarkIDs.removeAll()
-                            } else {
-                                selectedBookmarkIDs = Set(filteredBookmarks.map(\.id))
+                    .swipeActions(edge: .trailing) {
+                        if !isManagingBookmarks {
+                            Button(role: .destructive) {
+                                deleteBookmarkItems([bm])
+                            } label: {
+                                Label("删除", systemImage: "trash")
                             }
-                        } label: {
-                            Text(selectedBookmarkIDs.count == filteredBookmarks.count ? "取消全选" : "全选")
-                                .font(.subheadline)
                         }
-
-                        Spacer()
-
-                        Button(role: .destructive) {
-                            showClearAllBookmarksAlert = true
-                        } label: {
-                            Text("清空全部")
-                                .font(.subheadline)
-                        }
-
-                        Button(role: .destructive) {
-                            let targets = bookmarks.filter { selectedBookmarkIDs.contains($0.id) }
-                            deleteBookmarkItems(targets)
-                            selectedBookmarkIDs.removeAll()
-                            if bookmarks.isEmpty {
-                                isManagingBookmarks = false
-                            }
-                        } label: {
-                            Text("删除所选 (\(selectedBookmarkIDs.count))")
-                                .font(.subheadline.weight(.semibold))
-                        }
-                        .disabled(selectedBookmarkIDs.isEmpty)
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .background(.bar)
                 }
             }
         }
+    }
+
+    private var bookmarkManageBottomBar: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 12) {
+                Button {
+                    if selectedBookmarkIDs.count == filteredBookmarks.count {
+                        selectedBookmarkIDs.removeAll()
+                    } else {
+                        selectedBookmarkIDs = Set(filteredBookmarks.map(\.id))
+                    }
+                } label: {
+                    Text(selectedBookmarkIDs.count == filteredBookmarks.count ? "取消全选" : "全选")
+                        .font(.subheadline)
+                }
+
+                Spacer()
+
+                Button(role: .destructive) {
+                    showClearAllBookmarksAlert = true
+                } label: {
+                    Text("清空全部")
+                        .font(.subheadline)
+                }
+
+                Button(role: .destructive) {
+                    let targets = bookmarks.filter { selectedBookmarkIDs.contains($0.id) }
+                    deleteBookmarkItems(targets)
+                    selectedBookmarkIDs.removeAll()
+                    if bookmarks.isEmpty {
+                        isManagingBookmarks = false
+                    }
+                } label: {
+                    Text("删除所选 (\(selectedBookmarkIDs.count))")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .disabled(selectedBookmarkIDs.isEmpty)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .background(.bar)
     }
 
     private func bookSectionHeader(
@@ -680,8 +713,9 @@ struct AllNotesView: View {
                 Button("清空") {
                     bookPendingClearBookmarks = targetBook
                 }
+                .buttonStyle(.plain)
                 .font(.caption.weight(.medium))
-                .foregroundStyle(.red)
+                .foregroundStyle(WeReadColors.danger)
                 .textCase(nil)
             }
         }
@@ -910,7 +944,7 @@ struct AllBookmarksManagementView: View {
                                             bookPendingClear = targetBook
                                         }
                                         .font(.caption)
-                                        .foregroundStyle(.red)
+                                        .foregroundStyle(WeReadColors.danger)
                                         .textCase(nil)
                                     }
                                 }

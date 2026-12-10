@@ -138,6 +138,7 @@ extension AgentChatView {
             fileAttachments: attachedFiles
         )
         store.appendMessage(userMsg, to: conv.id)
+        store.recordChatTabActivity()
 
         inputText = ""
         pendingImages = []
@@ -256,31 +257,12 @@ extension AgentChatView {
         runAssistantGeneration(conversationID: conv.id, provider: provider)
     }
 
-    func formattedMessageStats(_ msg: ChatMessage) -> String? {
-        var segments: [String] = [
-            ChatTimestampFormatter.replyDateFormatter.string(from: msg.createdAt)
-        ]
-        if let duration = msg.durationSeconds, duration > 0 {
-            if duration >= 60 {
-                let mins = Int(duration) / 60
-                let secs = Int(duration) % 60
-                segments.append("耗时 \(mins)m\(secs)s")
-            } else {
-                segments.append(String(format: "耗时 %.1fs", duration))
-            }
-        }
-        if let usage = msg.tokenUsage, !usage.isEmpty {
-            let prefix = usage.isEstimated ? "~" : ""
-            let totalStr = usage.totalTokens.formatted(.number)
-            if usage.promptTokens > 0 || usage.completionTokens > 0 {
-                let pStr = usage.promptTokens.formatted(.number)
-                let cStr = usage.completionTokens.formatted(.number)
-                segments.append("Token \(prefix)\(totalStr) (输入 \(pStr) / 输出 \(cStr))")
-            } else {
-                segments.append("Token \(prefix)\(totalStr)")
-            }
-        }
-        return segments.joined(separator: " · ")
+    func formattedMessageStats(_ msg: ChatMessage) -> ChatMessageStatsSummary? {
+        ChatMessageStatsSummary.make(
+            createdAt: msg.createdAt,
+            durationSeconds: msg.durationSeconds,
+            tokenUsage: msg.tokenUsage
+        )
     }
 
     func runAssistantGeneration(conversationID: UUID, provider: LLMProviderConfig) {
@@ -316,7 +298,7 @@ extension AgentChatView {
 
                 if !cooldownActive,
                    let snapshot = await MainActor.run(body: {
-                       var copy = store.conversations.first(where: { $0.id == conversationID })
+                       var copy = store.conversation(id: conversationID)
                        if copy?.messages.last?.id == msgID {
                            copy?.messages.removeLast()
                        }
@@ -355,7 +337,7 @@ extension AgentChatView {
 
                 // 2. Build multi-turn context payload (compressed memory + active uncompressed turns)
                 let contextPayload: (messages: [ChatMessage], compressedContext: String?) = await MainActor.run {
-                    guard var conv = store.conversations.first(where: { $0.id == conversationID }) else {
+                    guard var conv = store.conversation(id: conversationID) else {
                         return ([], nil)
                     }
                     if conv.messages.last?.id == msgID {
@@ -452,7 +434,7 @@ extension AgentChatView {
                     activeGenerationStartedAt = nil
                     streamingTask = nil
 
-                    guard let conv = store.conversations.first(where: { $0.id == conversationID }),
+                    guard let conv = store.conversation(id: conversationID),
                           !conv.hasLLMTitle,
                           !conv.isTitleManuallyEdited,
                           let firstUser = conv.messages.first(where: { $0.role == .user }) else {
@@ -496,8 +478,7 @@ extension AgentChatView {
                         finalizeStoppedMessage(id: msgID, in: conversationID, startedAt: generationStart)
                         return
                     }
-                    let current = store.conversations
-                        .first(where: { $0.id == conversationID })?
+                    let current = store.conversation(id: conversationID)?
                         .messages.first(where: { $0.id == msgID })
                     if let cur = current, !cur.content.isEmpty {
                         finalizeStoppedMessage(id: msgID, in: conversationID, startedAt: generationStart)
@@ -525,7 +506,7 @@ extension AgentChatView {
 
     func finalizeStoppedMessage(id msgID: UUID, in conversationID: UUID, startedAt: Date) {
         let elapsed = max(0.05, Date().timeIntervalSince(startedAt))
-        if let conv = store.conversations.first(where: { $0.id == conversationID }),
+        if let conv = store.conversation(id: conversationID),
            let cur = conv.messages.first(where: { $0.id == msgID }) {
             if !cur.content.isEmpty {
                 let estOut = ChatContextHelper.estimateTokens(for: cur.content)
@@ -622,6 +603,87 @@ extension AgentChatView {
         }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         showToast(kind == .idea ? "已生成「灵感」并存入速记" : "已生成「待办」并存入速记")
+    }
+
+    // MARK: - Export Message & Conversation (MD / HTML / PDF)
+
+    func exportMessage(_ msg: ChatMessage, format: ChatExportFormat) {
+        let markdown = msg.content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !markdown.isEmpty else {
+            showToast("没有可导出的内容")
+            return
+        }
+        let titleHint = ChatArtifactExportService.extractTitle(fromMarkdown: markdown)
+            ?? currentConversation?.title
+        exportMarkdownDocument(
+            markdown,
+            titleHint: titleHint,
+            fallbackPrefix: "ai-reply",
+            format: format
+        )
+    }
+
+    func exportConversation(_ conv: ChatConversation, format: ChatExportFormat) {
+        let markdown = ChatArtifactExportService.buildConversationMarkdown(conv)
+        guard !markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            showToast("当前会话暂无可导出内容")
+            return
+        }
+        exportMarkdownDocument(
+            markdown,
+            titleHint: conv.title,
+            fallbackPrefix: "conversation",
+            format: format
+        )
+    }
+
+    private func exportMarkdownDocument(
+        _ markdown: String,
+        titleHint: String?,
+        fallbackPrefix: String,
+        format: ChatExportFormat
+    ) {
+        guard !isExportingChatFile else { return }
+        isExportingChatFile = true
+        let docTitle = (titleHint?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false)
+            ? titleHint!
+            : "轻阅对话导出"
+
+        Task { @MainActor in
+            defer { isExportingChatFile = false }
+            do {
+                let fileName = ChatArtifactExportService.suggestedFileName(
+                    titleHint: titleHint,
+                    fallbackPrefix: fallbackPrefix,
+                    fileExtension: format.fileExtension
+                )
+                let url: URL
+                switch format {
+                case .markdown:
+                    url = try ChatArtifactExportService.writeTextFile(markdown, fileName: fileName)
+                case .html:
+                    let html = ChatArtifactExportService.buildMarkdownHTML(
+                        markdown: markdown,
+                        title: docTitle,
+                        isDark: false,
+                        includeBundledAssets: true
+                    )
+                    url = try ChatArtifactExportService.writeTextFile(html, fileName: fileName)
+                case .pdf:
+                    let html = ChatArtifactExportService.buildMarkdownHTML(
+                        markdown: markdown,
+                        title: docTitle,
+                        isDark: false,
+                        includeBundledAssets: true
+                    )
+                    let pdfData = try await ChatArtifactExportService.renderPDF(fromHTML: html)
+                    url = try ChatArtifactExportService.writeExportFile(data: pdfData, fileName: fileName)
+                }
+                exportedChatFileItem = ChatShareFileItem(url: url)
+            } catch {
+                showToast("导出失败：\(error.localizedDescription)")
+            }
+        }
     }
 
     func showToast(_ text: String) {

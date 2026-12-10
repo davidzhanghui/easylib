@@ -63,7 +63,7 @@ struct MainTabView: View {
                         )
 
                         Rectangle()
-                            .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.07))
+                            .fill(WeReadColors.hairline)
                             .frame(width: 0.5)
                             .ignoresSafeArea()
 
@@ -137,7 +137,10 @@ struct MainTabView: View {
             }
             if visitedTabs.contains(AppMainTab.chat.rawValue) {
                 tabSlot(tag: AppMainTab.chat.rawValue) {
-                    AgentChatView(toastMessage: $toastMessage)
+                    AgentChatView(
+                        toastMessage: $toastMessage,
+                        isActiveTab: selectedTab == AppMainTab.chat.rawValue
+                    )
                 }
             }
             if visitedTabs.contains(AppMainTab.quickNotes.rawValue) {
@@ -241,7 +244,7 @@ private struct WeReadBottomTabBar: View {
                             .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
                             .lineLimit(1)
                     }
-                    .foregroundStyle(isSelected ? WeReadColors.accent : Color.secondary)
+                    .foregroundStyle(isSelected ? WeReadColors.accent : WeReadColors.mutedText)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 7)
                     .padding(.bottom, 4)
@@ -259,7 +262,7 @@ private struct WeReadBottomTabBar: View {
         )
         .overlay(alignment: .top) {
             Rectangle()
-                .fill(colorScheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06))
+                .fill(WeReadColors.hairline)
                 .frame(height: 0.5)
         }
     }
@@ -286,11 +289,11 @@ private struct WeReadSidebarRail: View {
 
                     VStack(alignment: .leading, spacing: 1) {
                         Text("轻阅")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(.primary)
+                            .font(EasyLibTypography.displaySmall)
+                            .foregroundStyle(WeReadColors.ink)
                         Text("EasyLib")
                             .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(WeReadColors.mutedText)
                     }
 
                     Spacer(minLength: 4)
@@ -307,7 +310,7 @@ private struct WeReadSidebarRail: View {
                         .foregroundStyle(.secondary)
                         .frame(width: 34, height: 34)
                         .background(
-                            WeReadColors.secondaryCardBackground.opacity(colorScheme == .dark ? 0.75 : 0.9),
+                            WeReadColors.surfaceSoft,
                             in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                         )
                 }
@@ -355,10 +358,10 @@ private struct WeReadSidebarRail: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
-                        .foregroundStyle(isSelected ? WeReadColors.accent : .secondary)
+                        .foregroundStyle(isSelected ? WeReadColors.accent : WeReadColors.mutedText)
                         .background(
                             isSelected
-                                ? WeReadColors.accent.opacity(colorScheme == .dark ? 0.20 : 0.12)
+                                ? WeReadColors.secondaryCardBackground
                                 : Color.clear,
                             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                         )

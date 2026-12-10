@@ -33,6 +33,7 @@
 		4ECDD5E989858B9DEFBF6D00 /* AgentChatView+Composer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2873E6DB5FD6AD86144E871F /* AgentChatView+Composer.swift */; };
 		51D9DA6387441599416BDA40 /* KaTeX_SansSerif-Bold.woff2 in Resources */ = {isa = PBXBuildFile; fileRef = C788AE66CA6C82A2A704B3D8 /* KaTeX_SansSerif-Bold.woff2 */; };
 		5257A99350B826ECE62C25BB /* BookImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75EA48EBDEB6C17A4F8CC79E /* BookImportService.swift */; };
+		56F125FAA95A603AB4EA5D7F /* ChatStorageManagementView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12A88F3845A089F860EA1780 /* ChatStorageManagementView.swift */; };
 		58AD02241E692C3097E10B54 /* KaTeX_Size4-Regular.woff2 in Resources */ = {isa = PBXBuildFile; fileRef = 216FE8A0C693CBB7F9B430E3 /* KaTeX_Size4-Regular.woff2 */; };
 		5B58098752A5FE44881FF5B2 /* KaTeX_Caligraphic-Regular.woff2 in Resources */ = {isa = PBXBuildFile; fileRef = 13727BD607C2E9AAB9DD720B /* KaTeX_Caligraphic-Regular.woff2 */; };
 		5F7610CE5E4EB73BAFE3A7A3 /* Bookmark.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC38A7D9A9B904BFB600D401 /* Bookmark.swift */; };
@@ -53,6 +54,7 @@
 		8A0BC1705E0CDF1FE6E52490 /* LLMSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E574685FC4C09E780018CB10 /* LLMSettingsSheet.swift */; };
 		8A553EB5118E367FF540ECD6 /* ChatMathRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81FA7B6D3ECBCA8F2F089564 /* ChatMathRenderer.swift */; };
 		8B092042CCB0EFD7E4A4322E /* QuickNotesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8969A54536AF9A230ACDD50D /* QuickNotesView.swift */; };
+		8DB83B9F9A68D7C3B06696DB /* ChatArtifactPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4148F6A0C3608094CBFB2289 /* ChatArtifactPreviewView.swift */; };
 		8DCB2F0F2577ED7B8068B220 /* WiFiChunkedUploadManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE109DC04231D6006193C316 /* WiFiChunkedUploadManager.swift */; };
 		917ABC167F92444FA1661CC1 /* KaTeX_SansSerif-Regular.woff2 in Resources */ = {isa = PBXBuildFile; fileRef = E0532C11857EB82E72CE71F8 /* KaTeX_SansSerif-Regular.woff2 */; };
 		93754A2E3BA2847E1B02238B /* katex.min.css in Resources */ = {isa = PBXBuildFile; fileRef = 4CA354412022BA43B10FE93D /* katex.min.css */; };
@@ -87,10 +89,12 @@
 		DE20F4C9FA550163BBEDFAA2 /* mermaid.min.js in Resources */ = {isa = PBXBuildFile; fileRef = 837FC271208AFBA5AC05CC66 /* mermaid.min.js */; };
 		E23460693E7A24D9109D4664 /* KaTeX_Size3-Regular.woff2 in Resources */ = {isa = PBXBuildFile; fileRef = 2A1B66E72D52F09D92856325 /* KaTeX_Size3-Regular.woff2 */; };
 		E4C0A8D52B06303815CD0073 /* AgentChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BAABA80EB8E1F47DF100940 /* AgentChatView.swift */; };
+		E8F61E2AE1FA10BFF1BB9D8C /* ChatArtifactExportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F779B85C513420B9E563719F /* ChatArtifactExportService.swift */; };
 		ECF68FCA9804BA6333F9D440 /* ZipArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE7BCB0AD2684C4CDC4B1B01 /* ZipArchive.swift */; };
 		ED102555C82291EF18BE66CA /* WiFiTransferView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DBDA377BB04817EE82EBEBB /* WiFiTransferView.swift */; };
 		EE8F2E9B990CDADA375C92CC /* LLMChatService+WebTools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 401D752ABCE9F18B124632E0 /* LLMChatService+WebTools.swift */; };
 		F25CA5815B5535400E574474 /* DeepSeekAudioService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41B786263A5ECA0D3D1520A1 /* DeepSeekAudioService.swift */; };
+		F4EB9E05525ACB9A48BD03B5 /* ChatStorageEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9803D1C38F248F1C98883784 /* ChatStorageEngine.swift */; };
 		F64F6FDFEC3E8368F52C1043 /* EasyLibTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4E64494ECC9E71ABBBA7215 /* EasyLibTests.swift */; };
 		F8F00866782B249DC95AD8D1 /* KaTeX_Main-BoldItalic.woff2 in Resources */ = {isa = PBXBuildFile; fileRef = 868D25429DC306DA464857EE /* KaTeX_Main-BoldItalic.woff2 */; };
 		FBEB5BF6870F170B92BAF27B /* KaTeX_Main-Bold.woff2 in Resources */ = {isa = PBXBuildFile; fileRef = 047328F8CA600E98FE17EE8E /* KaTeX_Main-Bold.woff2 */; };
@@ -120,6 +124,7 @@
 		1096A0E2421BC1E4EFE8945F /* LICENSE */ = {isa = PBXFileReference; path = LICENSE; sourceTree = "<group>"; };
 		114B82FAD64A28B37420D605 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
 		12697C4191FD513DF633B530 /* ChatInlineMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatInlineMath.swift; sourceTree = "<group>"; };
+		12A88F3845A089F860EA1780 /* ChatStorageManagementView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatStorageManagementView.swift; sourceTree = "<group>"; };
 		13727BD607C2E9AAB9DD720B /* KaTeX_Caligraphic-Regular.woff2 */ = {isa = PBXFileReference; path = "KaTeX_Caligraphic-Regular.woff2"; sourceTree = "<group>"; };
 		14AA9C3DC5677D5D62513086 /* WiFiHTTPConnectionSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WiFiHTTPConnectionSession.swift; sourceTree = "<group>"; };
 		1A6F2E8C73D7CB4DD06DDF4A /* ScrollableTextField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollableTextField.swift; sourceTree = "<group>"; };
@@ -137,6 +142,7 @@
 		2F2B254EE3EC44338B3C255B /* HighlightActionBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HighlightActionBar.swift; sourceTree = "<group>"; };
 		38914406692CDCDB284FBBE1 /* SpeechRecognizerService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecognizerService.swift; sourceTree = "<group>"; };
 		401D752ABCE9F18B124632E0 /* LLMChatService+WebTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LLMChatService+WebTools.swift"; sourceTree = "<group>"; };
+		4148F6A0C3608094CBFB2289 /* ChatArtifactPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatArtifactPreviewView.swift; sourceTree = "<group>"; };
 		41B786263A5ECA0D3D1520A1 /* DeepSeekAudioService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeepSeekAudioService.swift; sourceTree = "<group>"; };
 		4284800384C8799387EFE051 /* KaTeX_Size2-Regular.woff2 */ = {isa = PBXFileReference; path = "KaTeX_Size2-Regular.woff2"; sourceTree = "<group>"; };
 		42DF802C9B4053E1767DA099 /* ReflowableWebReaderView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReflowableWebReaderView.swift; sourceTree = "<group>"; };
@@ -174,6 +180,7 @@
 		8F3E136359DF9765FD294AE1 /* LLMChatService+Streaming.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LLMChatService+Streaming.swift"; sourceTree = "<group>"; };
 		92937796B94C401625E023AD /* ManageFeedsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManageFeedsSheet.swift; sourceTree = "<group>"; };
 		961149592875150CB92031B4 /* KaTeX_Main-Italic.woff2 */ = {isa = PBXFileReference; path = "KaTeX_Main-Italic.woff2"; sourceTree = "<group>"; };
+		9803D1C38F248F1C98883784 /* ChatStorageEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatStorageEngine.swift; sourceTree = "<group>"; };
 		9D578361CB63CD0253ECF207 /* LibraryFeedService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryFeedService.swift; sourceTree = "<group>"; };
 		A005CD53C9C3F548982775F3 /* QuickNoteEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickNoteEditorSheet.swift; sourceTree = "<group>"; };
 		A2CAA2549D32B958FAB2744B /* KaTeX_Fraktur-Regular.woff2 */ = {isa = PBXFileReference; path = "KaTeX_Fraktur-Regular.woff2"; sourceTree = "<group>"; };
@@ -197,6 +204,7 @@
 		EC6B6354F3459A0F747CE3BB /* WiFiTransferServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WiFiTransferServer.swift; sourceTree = "<group>"; };
 		ED85E4FFFD73D2C16B753204 /* KaTeX_Size1-Regular.woff2 */ = {isa = PBXFileReference; path = "KaTeX_Size1-Regular.woff2"; sourceTree = "<group>"; };
 		EEB7302C83C42635EFD6B604 /* ReaderSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReaderSettings.swift; sourceTree = "<group>"; };
+		F779B85C513420B9E563719F /* ChatArtifactExportService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatArtifactExportService.swift; sourceTree = "<group>"; };
 		FA76BD1AC8DD04A370569815 /* QuickNote.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickNote.swift; sourceTree = "<group>"; };
 		FE7BCB0AD2684C4CDC4B1B01 /* ZipArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZipArchive.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -214,6 +222,7 @@
 		15CA49925FDDC7BA86E9D6E7 /* Profile */ = {
 			isa = PBXGroup;
 			children = (
+				12A88F3845A089F860EA1780 /* ChatStorageManagementView.swift */,
 				23755F4F83AB664D6F8F7F7B /* ProfileSettingsView.swift */,
 				09B496F19B8E6F18D4CD41DF /* ReadingHistoryView.swift */,
 			);
@@ -228,6 +237,7 @@
 				101656858DCFD9EAEB31CAA6 /* AgentChatView+Actions.swift */,
 				2873E6DB5FD6AD86144E871F /* AgentChatView+Composer.swift */,
 				AA02515ECF08125DEE4BB3A4 /* AgentChatView+Messages.swift */,
+				4148F6A0C3608094CBFB2289 /* ChatArtifactPreviewView.swift */,
 				12697C4191FD513DF633B530 /* ChatInlineMath.swift */,
 				0B94C65F862E05F24DC05228 /* ChatMarkdownView.swift */,
 				81FA7B6D3ECBCA8F2F089564 /* ChatMathRenderer.swift */,
@@ -431,6 +441,8 @@
 			children = (
 				813BEF886336754D1C3EA5CF /* BackupService.swift */,
 				75EA48EBDEB6C17A4F8CC79E /* BookImportService.swift */,
+				F779B85C513420B9E563719F /* ChatArtifactExportService.swift */,
+				9803D1C38F248F1C98883784 /* ChatStorageEngine.swift */,
 				588C7A81F6C0327404D6D55B /* ChatStore.swift */,
 				B74F7BD255CDAB467EC41B69 /* CoverImageCache.swift */,
 				41B786263A5ECA0D3D1520A1 /* DeepSeekAudioService.swift */,
@@ -580,10 +592,14 @@
 				5257A99350B826ECE62C25BB /* BookImportService.swift in Sources */,
 				5F7610CE5E4EB73BAFE3A7A3 /* Bookmark.swift in Sources */,
 				07A5019A84ADC6B44ED76518 /* BookshelfView.swift in Sources */,
+				E8F61E2AE1FA10BFF1BB9D8C /* ChatArtifactExportService.swift in Sources */,
+				8DB83B9F9A68D7C3B06696DB /* ChatArtifactPreviewView.swift in Sources */,
 				17D88C44F3863079CE15483C /* ChatInlineMath.swift in Sources */,
 				393CFAFF1E92218A0D45ADD7 /* ChatMarkdownView.swift in Sources */,
 				8A553EB5118E367FF540ECD6 /* ChatMathRenderer.swift in Sources */,
 				1E49E22689A6671C6F663F9C /* ChatModels.swift in Sources */,
+				F4EB9E05525ACB9A48BD03B5 /* ChatStorageEngine.swift in Sources */,
+				56F125FAA95A603AB4EA5D7F /* ChatStorageManagementView.swift in Sources */,
 				847A70A34FA967C62144ABFE /* ChatStore.swift in Sources */,
 				8807813EF4F2AA214C25E5F2 /* CoverImageCache.swift in Sources */,
 				F25CA5815B5535400E574474 /* DeepSeekAudioService.swift in Sources */,

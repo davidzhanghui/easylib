@@ -21,6 +21,10 @@ struct QuickNoteEditorSheet: View {
     @State private var selectedTags: [String]
     @State private var customTagText = ""
     @State private var usedVoice: Bool
+    @State private var isPreviewMode: Bool
+    @State private var selectedDetent: PresentationDetent
+    @State private var feedbackMessage: String?
+    @State private var feedbackTask: Task<Void, Never>?
 
     @State private var speech = SpeechRecognizerService()
 
@@ -47,6 +51,12 @@ struct QuickNoteEditorSheet: View {
         _isPinned = State(initialValue: existingNote?.isPinned ?? false)
         _selectedTags = State(initialValue: existingNote?.manualTags ?? [])
         _usedVoice = State(initialValue: existingNote?.inputMethod == .voice)
+
+        let shouldDefaultPreview = existingNote.map {
+            QuickNoteRichContentHelper.containsRichMarkdown($0.content)
+        } ?? false
+        _isPreviewMode = State(initialValue: shouldDefaultPreview)
+        _selectedDetent = State(initialValue: shouldDefaultPreview ? .large : .medium)
     }
 
     private var availableTags: [String] {
@@ -85,7 +95,7 @@ struct QuickNoteEditorSheet: View {
                                     .font(.subheadline)
                             }
                             .toggleStyle(.switch)
-                            .tint(.orange)
+                            .tint(WeReadColors.warmAmber)
                         }
 
                         if kind == .task {
@@ -95,14 +105,14 @@ struct QuickNoteEditorSheet: View {
                                     .font(.subheadline)
                             }
                             .toggleStyle(.switch)
-                            .tint(.green)
+                            .tint(WeReadColors.freshGreen)
                         }
                     }
                     .weReadCard(cornerRadius: 14, padding: 14)
 
-                    // Content editor with embedded voice dictation bar
+                    // Content preview / editor with embedded voice dictation bar
                     VStack(alignment: .leading, spacing: 8) {
-                        HStack {
+                        HStack(spacing: 8) {
                             Text(kind == .task ? "任务内容" : "灵感内容")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
@@ -112,27 +122,72 @@ struct QuickNoteEditorSheet: View {
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
-                        }
-
-                        ZStack(alignment: .topLeading) {
-                            if content.isEmpty {
-                                Text(kind == .task ? "写下需要完成的事项，可随时点击下方语音输入..." : "捕捉此刻的灵感、备忘或想法，支持 #标签 ...")
-                                    .font(.body)
-                                    .foregroundStyle(.tertiary)
-                                    .padding(.top, 8)
-                                    .padding(.leading, 5)
+                            if isPreviewMode && !trimmedContent.isEmpty {
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    UIPasteboard.general.string = content
+                                    showFeedback("已复制内容")
+                                } label: {
+                                    Label("复制", systemImage: "doc.on.doc")
+                                        .font(.caption2.weight(.medium))
+                                        .foregroundStyle(WeReadColors.mutedText)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(WeReadColors.surfaceSoft, in: Capsule())
+                                }
+                                .buttonStyle(.plain)
                             }
-
-                            TextEditor(text: $content)
-                                .font(.body)
-                                .focused($isContentFocused)
-                                .frame(minHeight: 150)
-                                .scrollContentBackground(.hidden)
+                            if !trimmedContent.isEmpty {
+                                HStack(spacing: 2) {
+                                    previewEditModeButton(title: "预览", active: isPreviewMode) {
+                                        speech.stopRecording()
+                                        isContentFocused = false
+                                        withAnimation(.easeInOut(duration: 0.16)) {
+                                            isPreviewMode = true
+                                        }
+                                    }
+                                    previewEditModeButton(title: "编辑", active: !isPreviewMode) {
+                                        withAnimation(.easeInOut(duration: 0.16)) {
+                                            isPreviewMode = false
+                                        }
+                                    }
+                                }
+                                .padding(2)
+                                .background(WeReadColors.surfaceSoft, in: Capsule())
+                            }
                         }
-                        .weReadCard(cornerRadius: 14, padding: 10)
 
-                        // Embedded voice dictation bar
-                        voiceDictationBar
+                        if isPreviewMode && !trimmedContent.isEmpty {
+                            ChatMarkdownView(
+                                text: content,
+                                isStreaming: false,
+                                baseFontSize: 14.5,
+                                onCopyFeedback: { showFeedback($0) }
+                            )
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .weReadCard(cornerRadius: 14, padding: 14)
+                        } else {
+                            ZStack(alignment: .topLeading) {
+                                if content.isEmpty {
+                                    Text(kind == .task ? "写下需要完成的事项，可随时点击下方语音输入..." : "捕捉此刻的灵感、备忘或想法，支持 #标签 ...")
+                                        .font(.body)
+                                        .foregroundStyle(.tertiary)
+                                        .padding(.top, 8)
+                                        .padding(.leading, 5)
+                                }
+
+                                TextEditor(text: $content)
+                                    .font(.body)
+                                    .focused($isContentFocused)
+                                    .frame(minHeight: 150)
+                                    .scrollContentBackground(.hidden)
+                            }
+                            .weReadCard(cornerRadius: 14, padding: 10)
+
+                            // Embedded voice dictation bar
+                            voiceDictationBar
+                        }
                     }
 
                     // Tags section
@@ -154,7 +209,7 @@ struct QuickNoteEditorSheet: View {
                                             .padding(.horizontal, 10)
                                             .padding(.vertical, 6)
                                             .background(
-                                                active ? Color("AccentColor") : Color(.tertiarySystemGroupedBackground),
+                                                active ? WeReadColors.accent : WeReadColors.surfaceSoft,
                                                 in: Capsule()
                                             )
                                     }
@@ -180,7 +235,7 @@ struct QuickNoteEditorSheet: View {
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                        .background(WeReadColors.surfaceSoft, in: RoundedRectangle(cornerRadius: 10))
                     }
                     .weReadCard(cornerRadius: 14, padding: 14)
 
@@ -200,7 +255,19 @@ struct QuickNoteEditorSheet: View {
                 .padding(16)
             }
             .background(WeReadColors.pageBackground)
-            .navigationTitle(existingNote == nil ? "新建速记" : "编辑速记")
+            .overlay(alignment: .bottom) {
+                if let feedbackMessage {
+                    Text(feedbackMessage)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(WeReadColors.onDark)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(WeReadColors.surfaceDark, in: Capsule())
+                        .padding(.bottom, 18)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                }
+            }
+            .navigationTitle(existingNote == nil ? "新建速记" : (isPreviewMode ? "速记详情" : "编辑速记"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -234,6 +301,40 @@ struct QuickNoteEditorSheet: View {
             }
             .onDisappear {
                 speech.stopRecording()
+                feedbackTask?.cancel()
+            }
+        }
+        .presentationDetents([.medium, .large], selection: $selectedDetent)
+        .presentationDragIndicator(.visible)
+        .presentationBackground(WeReadColors.pageBackground)
+    }
+
+    private func previewEditModeButton(
+        title: String,
+        active: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(active ? .white : WeReadColors.mutedText)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(active ? WeReadColors.accent : Color.clear, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func showFeedback(_ text: String) {
+        feedbackTask?.cancel()
+        withAnimation(.easeInOut(duration: 0.18)) {
+            feedbackMessage = text
+        }
+        feedbackTask = Task {
+            try? await Task.sleep(for: .milliseconds(1600))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.2)) {
+                feedbackMessage = nil
             }
         }
     }
@@ -261,18 +362,18 @@ struct QuickNoteEditorSheet: View {
                             .font(.subheadline.weight(.medium))
                             .monospacedDigit()
                     }
-                    .foregroundStyle(speech.isRecording ? .white : Color("AccentColor"))
+                    .foregroundStyle(speech.isRecording ? .white : WeReadColors.accent)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(
-                        speech.isRecording ? Color.red : Color("AccentColor").opacity(0.14),
+                        speech.isRecording ? WeReadColors.danger : WeReadColors.accent.opacity(0.14),
                         in: Capsule()
                     )
                 }
                 .buttonStyle(.plain)
 
                 if speech.isRecording {
-                    VoiceWaveformBars(level: speech.audioLevel, barColor: .red)
+                    VoiceWaveformBars(level: speech.audioLevel, barColor: WeReadColors.danger)
                         .frame(width: 44, height: 18)
                 }
 
@@ -292,7 +393,7 @@ struct QuickNoteEditorSheet: View {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(WeReadColors.warmAmber)
                     Text(errorMsg)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -307,7 +408,7 @@ struct QuickNoteEditorSheet: View {
             }
         }
         .padding(10)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .background(WeReadColors.surfaceSoft, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func toggleTag(_ tag: String) {

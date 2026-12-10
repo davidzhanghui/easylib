@@ -20,9 +20,9 @@ enum BookFormat: String, Codable, CaseIterable, Identifiable {
 
     var badgeColor: Color {
         switch self {
-        case .epub: return Color(red: 0.11, green: 0.53, blue: 0.96)
-        case .pdf: return Color(red: 0.88, green: 0.30, blue: 0.25)
-        case .txt: return Color(red: 0.22, green: 0.66, blue: 0.45)
+        case .epub: return WeReadColors.accent
+        case .pdf: return WeReadColors.danger
+        case .txt: return WeReadColors.accentTeal
         }
     }
 
@@ -55,54 +55,54 @@ enum HighlightColor: String, Codable, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .yellow: return "暖黄"
-        case .blue: return "微读蓝"
-        case .pink: return "珊瑚粉"
-        case .green: return "青绿"
+        case .blue: return "晴蓝"
+        case .pink: return "珊瑚红"
+        case .green: return "青玉绿"
         }
     }
 
     var swiftUIColor: Color {
         switch self {
-        case .yellow: return Color(red: 0.98, green: 0.78, blue: 0.24)
-        case .blue: return Color(red: 0.24, green: 0.62, blue: 0.98)
-        case .pink: return Color(red: 0.95, green: 0.44, blue: 0.52)
-        case .green: return Color(red: 0.32, green: 0.77, blue: 0.52)
+        case .yellow: return Color(red: 0.910, green: 0.647, blue: 0.353) // #E8A55A
+        case .blue: return Color(red: 0.306, green: 0.525, blue: 0.722)   // #4E86B8
+        case .pink: return Color(red: 0.800, green: 0.471, blue: 0.361)   // #CC785C
+        case .green: return Color(red: 0.365, green: 0.722, blue: 0.651)  // #5DB8A6
         }
     }
 
     var uiColor: UIColor {
         switch self {
-        case .yellow: return UIColor(red: 0.98, green: 0.78, blue: 0.24, alpha: 0.42)
-        case .blue: return UIColor(red: 0.24, green: 0.62, blue: 0.98, alpha: 0.36)
-        case .pink: return UIColor(red: 0.95, green: 0.44, blue: 0.52, alpha: 0.36)
-        case .green: return UIColor(red: 0.32, green: 0.77, blue: 0.52, alpha: 0.36)
+        case .yellow: return UIColor(red: 0.910, green: 0.647, blue: 0.353, alpha: 0.38)
+        case .blue: return UIColor(red: 0.306, green: 0.525, blue: 0.722, alpha: 0.32)
+        case .pink: return UIColor(red: 0.800, green: 0.471, blue: 0.361, alpha: 0.34)
+        case .green: return UIColor(red: 0.365, green: 0.722, blue: 0.651, alpha: 0.34)
         }
     }
 
     var solidUIColor: UIColor {
         switch self {
-        case .yellow: return UIColor(red: 0.92, green: 0.68, blue: 0.10, alpha: 1)
-        case .blue: return UIColor(red: 0.16, green: 0.55, blue: 0.95, alpha: 1)
-        case .pink: return UIColor(red: 0.90, green: 0.35, blue: 0.44, alpha: 1)
-        case .green: return UIColor(red: 0.22, green: 0.68, blue: 0.44, alpha: 1)
+        case .yellow: return UIColor(red: 0.831, green: 0.541, blue: 0.231, alpha: 1) // #D48A3B
+        case .blue: return UIColor(red: 0.290, green: 0.498, blue: 0.690, alpha: 1)   // #4A7FB0
+        case .pink: return UIColor(red: 0.800, green: 0.471, blue: 0.361, alpha: 1)   // #CC785C
+        case .green: return UIColor(red: 0.290, green: 0.643, blue: 0.573, alpha: 1)  // #4AA492
         }
     }
 
     var cssBackground: String {
         switch self {
-        case .yellow: return "rgba(255, 212, 71, 0.38)"
-        case .blue: return "rgba(66, 165, 245, 0.30)"
-        case .pink: return "rgba(244, 114, 134, 0.30)"
-        case .green: return "rgba(82, 196, 132, 0.30)"
+        case .yellow: return "rgba(232, 165, 90, 0.34)"
+        case .blue: return "rgba(78, 134, 184, 0.28)"
+        case .pink: return "rgba(204, 120, 92, 0.30)"
+        case .green: return "rgba(93, 184, 166, 0.30)"
         }
     }
 
     var cssUnderline: String {
         switch self {
-        case .yellow: return "#E5A50A"
-        case .blue: return "#1B87F5"
-        case .pink: return "#E8566D"
-        case .green: return "#2EA866"
+        case .yellow: return "#D48A3B"
+        case .blue: return "#4A7FB0"
+        case .pink: return "#CC785C"
+        case .green: return "#4AA492"
         }
     }
 }
@@ -142,7 +142,7 @@ enum ReaderTheme: String, Codable, CaseIterable, Identifiable {
     var displayName: String {
         switch self {
         case .paper: return "纯净白"
-        case .ivory: return "象牙纸"
+        case .ivory: return "奶油纸"
         case .sepia: return "羊皮纸"
         case .green: return "松烟绿"
         case .sky: return "海天青"
@@ -154,84 +154,84 @@ enum ReaderTheme: String, Codable, CaseIterable, Identifiable {
     var backgroundHex: String {
         switch self {
         case .paper: return "#FFFFFF"
-        case .ivory: return "#FAF8F3"
+        case .ivory: return "#FAF9F5"
         case .sepia: return "#F5EEDB"
         case .green: return "#E1EDE2"
         case .sky: return "#E7F0F7"
-        case .slate: return "#272A2E"
-        case .dark: return "#121315"
+        case .slate: return "#252320"
+        case .dark: return "#181715"
         }
     }
 
     var textHex: String {
         switch self {
         case .paper: return "#222428"
-        case .ivory: return "#2D2924"
+        case .ivory: return "#252523"
         case .sepia: return "#3B3126"
         case .green: return "#233326"
         case .sky: return "#1E2D3B"
-        case .slate: return "#CFD3DA"
-        case .dark: return "#BFC4CC"
+        case .slate: return "#DCD8CE"
+        case .dark: return "#D4D0C7"
         }
     }
 
     var secondaryTextHex: String {
         switch self {
         case .paper: return "#858A94"
-        case .ivory: return "#8D8578"
+        case .ivory: return "#6C6A64"
         case .sepia: return "#8C7D68"
         case .green: return "#5F7865"
         case .sky: return "#5E7488"
-        case .slate: return "#858B96"
-        case .dark: return "#6E747E"
+        case .slate: return "#9E9A92"
+        case .dark: return "#8E8B82"
         }
     }
 
     var backgroundColor: Color {
         switch self {
         case .paper: return Color(red: 1.0, green: 1.0, blue: 1.0)
-        case .ivory: return Color(red: 0.980, green: 0.973, blue: 0.953)
+        case .ivory: return Color(red: 0.980, green: 0.976, blue: 0.961)
         case .sepia: return Color(red: 0.961, green: 0.933, blue: 0.859)
         case .green: return Color(red: 0.882, green: 0.929, blue: 0.886)
         case .sky: return Color(red: 0.906, green: 0.941, blue: 0.969)
-        case .slate: return Color(red: 0.153, green: 0.165, blue: 0.180)
-        case .dark: return Color(red: 0.071, green: 0.075, blue: 0.082)
+        case .slate: return Color(red: 0.145, green: 0.137, blue: 0.125)
+        case .dark: return Color(red: 0.094, green: 0.090, blue: 0.082)
         }
     }
 
     var chromeBackgroundColor: Color {
         switch self {
         case .paper: return Color(red: 0.975, green: 0.978, blue: 0.985)
-        case .ivory: return Color(red: 0.955, green: 0.945, blue: 0.918)
+        case .ivory: return Color(red: 0.961, green: 0.941, blue: 0.910)
         case .sepia: return Color(red: 0.932, green: 0.898, blue: 0.812)
         case .green: return Color(red: 0.838, green: 0.898, blue: 0.842)
         case .sky: return Color(red: 0.862, green: 0.908, blue: 0.945)
-        case .slate: return Color(red: 0.185, green: 0.198, blue: 0.218)
-        case .dark: return Color(red: 0.110, green: 0.115, blue: 0.125)
+        case .slate: return Color(red: 0.122, green: 0.118, blue: 0.106)
+        case .dark: return Color(red: 0.122, green: 0.118, blue: 0.106)
         }
     }
 
     var textColor: Color {
         switch self {
         case .paper: return Color(red: 0.133, green: 0.141, blue: 0.157)
-        case .ivory: return Color(red: 0.176, green: 0.161, blue: 0.141)
+        case .ivory: return Color(red: 0.145, green: 0.145, blue: 0.137)
         case .sepia: return Color(red: 0.231, green: 0.192, blue: 0.149)
         case .green: return Color(red: 0.137, green: 0.200, blue: 0.149)
         case .sky: return Color(red: 0.118, green: 0.176, blue: 0.231)
-        case .slate: return Color(red: 0.812, green: 0.827, blue: 0.855)
-        case .dark: return Color(red: 0.749, green: 0.769, blue: 0.800)
+        case .slate: return Color(red: 0.863, green: 0.847, blue: 0.808)
+        case .dark: return Color(red: 0.831, green: 0.816, blue: 0.780)
         }
     }
 
     var pullBookmarkHeaderColor: Color {
         switch self {
         case .paper: return Color(red: 0.56, green: 0.58, blue: 0.62)
-        case .ivory: return Color(red: 0.60, green: 0.58, blue: 0.54)
+        case .ivory: return Color(red: 0.56, green: 0.54, blue: 0.50)
         case .sepia: return Color(red: 0.60, green: 0.58, blue: 0.53)
         case .green: return Color(red: 0.45, green: 0.54, blue: 0.47)
         case .sky: return Color(red: 0.46, green: 0.54, blue: 0.62)
-        case .slate: return Color(red: 0.24, green: 0.26, blue: 0.29)
-        case .dark: return Color(red: 0.16, green: 0.17, blue: 0.19)
+        case .slate: return Color(red: 0.23, green: 0.22, blue: 0.20)
+        case .dark: return Color(red: 0.16, green: 0.15, blue: 0.14)
         }
     }
 

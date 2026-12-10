@@ -42,6 +42,8 @@ struct ProfileSettingsView: View {
     @State private var shareBackupURL: URL?
     @State private var restoreResultMessage: String?
     @State private var pendingCount = BackupService.pendingRestoreCount()
+    @State private var chatStorageTotalBytes: Int64 = ChatStore.shared.storageBreakdown().totalDiskBytes
+    @State private var containerWidth: CGFloat = 0
 
     private var totalReadingSeconds: Int {
         let fromSessions = sessions.reduce(0) { $0 + $1.durationSeconds }
@@ -62,48 +64,64 @@ struct ProfileSettingsView: View {
     }
 
     var body: some View {
+        let useTwoColumnDashboard = isRegularWidth && containerWidth >= 820
         NavigationStack {
-            GeometryReader { geo in
-                let useTwoColumnDashboard = isRegularWidth && geo.size.width >= 820
-                ScrollView {
-                    Group {
-                        if useTwoColumnDashboard {
-                            VStack(spacing: 18) {
-                                HStack(alignment: .top, spacing: 20) {
-                                    readingReportHeroCard
-                                        .frame(maxWidth: 420)
+            ScrollView {
+                Group {
+                    if useTwoColumnDashboard {
+                        VStack(spacing: 18) {
+                            profileHeader
 
-                                    VStack(spacing: 16) {
-                                        syncAndBackupSection
-                                        readingPreferencesSection
-                                        notesAndMaintenanceSection
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                }
-
-                                footerInfo
-                            }
-                            .weReadReadableWidth(maxWidth: 1080)
-                        } else {
-                            VStack(spacing: 16) {
+                            HStack(alignment: .top, spacing: 20) {
                                 readingReportHeroCard
-                                syncAndBackupSection
-                                readingPreferencesSection
-                                notesAndMaintenanceSection
-                                footerInfo
+                                    .frame(maxWidth: 420)
+
+                                VStack(spacing: 16) {
+                                    syncAndBackupSection
+                                    readingPreferencesSection
+                                    notesAndMaintenanceSection
+                                }
+                                .frame(maxWidth: .infinity)
                             }
-                            .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.compactReadingFormMaxWidth)
+
+                            footerInfo
+                        }
+                        .weReadReadableWidth(maxWidth: 1080)
+                    } else {
+                        VStack(spacing: 16) {
+                            profileHeader
+                            readingReportHeroCard
+                            syncAndBackupSection
+                            readingPreferencesSection
+                            notesAndMaintenanceSection
+                            footerInfo
+                        }
+                        .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.compactReadingFormMaxWidth)
+                    }
+                }
+                .padding(.horizontal, WeReadAdaptiveLayout.horizontalPadding(isRegular: isRegularWidth))
+                .padding(.top, 6)
+                .padding(.bottom, 28)
+            }
+            .background(
+                WeReadColors.pageBackground
+                    .overlay {
+                        GeometryReader { geo in
+                            Color.clear
+                                .onAppear {
+                                    containerWidth = geo.size.width
+                                }
+                                .onChange(of: geo.size.width) { _, newWidth in
+                                    containerWidth = newWidth
+                                }
                         }
                     }
-                    .padding(.horizontal, WeReadAdaptiveLayout.horizontalPadding(isRegular: isRegularWidth))
-                    .padding(.top, 8)
-                    .padding(.bottom, 28)
-                }
-            }
-            .background(WeReadColors.pageBackground)
+            )
             .navigationTitle("我的")
+            .toolbar(.hidden, for: .navigationBar)
             .onAppear {
                 pendingCount = BackupService.pendingRestoreCount()
+                chatStorageTotalBytes = ChatStore.shared.storageBreakdown().totalDiskBytes
             }
             .sheet(isPresented: $showWiFiSheet, onDismiss: {
                 pendingCount = BackupService.pendingRestoreCount()
@@ -147,7 +165,18 @@ struct ProfileSettingsView: View {
         }
     }
 
-    // MARK: - Reading Report Hero Card
+    // MARK: - Editorial Header & Reading Report Hero Card
+
+    private var profileHeader: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text("我的")
+                .font(EasyLibTypography.editorialHeading(size: 26, weight: .medium))
+                .foregroundStyle(WeReadColors.ink)
+            Spacer()
+        }
+        .padding(.top, 4)
+        .padding(.bottom, 2)
+    }
 
     private var readingReportHeroCard: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -158,8 +187,8 @@ struct ProfileSettingsView: View {
                         .foregroundStyle(.secondary)
 
                     Text(ReadingStatsHelper.formatShortDuration(todayReadingSeconds))
-                        .font(.system(size: 28, weight: .bold).monospacedDigit())
-                        .foregroundStyle(.primary)
+                        .font(EasyLibTypography.displayLarge.monospacedDigit())
+                        .foregroundStyle(WeReadColors.ink)
 
                     if todayReadingSeconds == 0 {
                         Text("翻开一页，开启今日阅读")
@@ -210,6 +239,7 @@ struct ProfileSettingsView: View {
 
                     NavigationLink {
                         ReadingHistoryView()
+                            .toolbar(.visible, for: .navigationBar)
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "clock.arrow.circlepath")
@@ -314,7 +344,7 @@ struct ProfileSettingsView: View {
                 } label: {
                     actionRow(
                         icon: "square.and.arrow.up.on.square",
-                        color: .indigo,
+                        color: WeReadColors.accent,
                         title: "导出备份到「文件」/ iCloud (.json)"
                     )
                 }
@@ -327,7 +357,7 @@ struct ProfileSettingsView: View {
                 } label: {
                     actionRow(
                         icon: "paperplane.fill",
-                        color: .cyan,
+                        color: WeReadColors.accentTeal,
                         title: "隔空投送 / 微信分享备份"
                     )
                 }
@@ -380,7 +410,7 @@ struct ProfileSettingsView: View {
             VStack(spacing: 0) {
                 preferenceMenuRow(
                     icon: "circle.lefthalf.filled",
-                    color: .mint,
+                    color: WeReadColors.accentTeal,
                     title: "护眼底色",
                     currentText: settings.theme.displayName
                 ) {
@@ -442,8 +472,8 @@ struct ProfileSettingsView: View {
                 rowDivider
 
                 preferenceMenuRow(
-                    icon: "textformat",
-                    color: .purple,
+                    icon: "character",
+                    color: WeReadColors.freshGreen,
                     title: "正文字体",
                     currentText: settings.fontFamily.displayName
                 ) {
@@ -473,6 +503,7 @@ struct ProfileSettingsView: View {
             VStack(spacing: 0) {
                 NavigationLink {
                     AllBookmarksManagementView()
+                        .toolbar(.visible, for: .navigationBar)
                 } label: {
                     HStack(spacing: 12) {
                         WeReadIconBadge(systemName: "bookmark.fill", color: WeReadColors.bookmarkGold)
@@ -510,16 +541,40 @@ struct ProfileSettingsView: View {
 
                 rowDivider
 
+                NavigationLink {
+                    ChatStorageManagementView(toastMessage: $toastMessage)
+                } label: {
+                    HStack(spacing: 12) {
+                        WeReadIconBadge(systemName: "internaldrive.fill", color: WeReadColors.accentTeal)
+                        Text("聊天存储与瘦身")
+                            .font(.subheadline)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Text(chatStorageTotalBytes > 0 ? ByteCountFormatter.string(fromByteCount: chatStorageTotalBytes, countStyle: .file) : "0 KB")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                rowDivider
+
                 Button(role: .destructive) {
                     try? FileManager.default.removeItem(at: BookStoragePaths.epubCacheDirectory)
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                     showToast("已清理 EPUB 解压缓存")
                 } label: {
                     HStack(spacing: 12) {
-                        WeReadIconBadge(systemName: "trash.fill", color: .red)
+                        WeReadIconBadge(systemName: "trash.fill", color: WeReadColors.danger)
                         Text("清理 EPUB 解压缓存")
                             .font(.subheadline)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(WeReadColors.danger)
                         Spacer()
                     }
                     .padding(.horizontal, 14)

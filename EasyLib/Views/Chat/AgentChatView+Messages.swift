@@ -5,6 +5,33 @@ extension AgentChatView {
     // MARK: - Message Bubbles
 
     @ViewBuilder
+    var messageListStack: some View {
+        if currentMessages.count <= 60 {
+            VStack(spacing: 12) {
+                ForEach(currentMessages) { msg in
+                    messageRow(msg)
+                        .id(msg.id)
+                }
+
+                Color.clear
+                    .frame(height: 1)
+                    .id(bottomAnchorID)
+            }
+        } else {
+            LazyVStack(spacing: 12) {
+                ForEach(currentMessages) { msg in
+                    messageRow(msg)
+                        .id(msg.id)
+                }
+
+                Color.clear
+                    .frame(height: 1)
+                    .id(bottomAnchorID)
+            }
+        }
+    }
+
+    @ViewBuilder
     func messageRow(_ msg: ChatMessage) -> some View {
         if msg.role == .user {
             HStack {
@@ -20,19 +47,12 @@ extension AgentChatView {
                         Text(msg.content)
                             .font(.system(size: 14.5))
                             .lineSpacing(3)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(WeReadColors.ink)
                             .textSelection(.enabled)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 10)
                             .background(
-                                LinearGradient(
-                                    colors: [
-                                        Color("AccentColor"),
-                                        Color("AccentColor").opacity(0.88)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
+                                WeReadColors.secondaryCardBackground,
                                 in: UnevenRoundedRectangle(
                                     topLeadingRadius: 18,
                                     bottomLeadingRadius: 18,
@@ -41,7 +61,16 @@ extension AgentChatView {
                                     style: .continuous
                                 )
                             )
-                            .shadow(color: Color("AccentColor").opacity(0.20), radius: 6, y: 2)
+                            .overlay(
+                                UnevenRoundedRectangle(
+                                    topLeadingRadius: 18,
+                                    bottomLeadingRadius: 18,
+                                    bottomTrailingRadius: 5,
+                                    topTrailingRadius: 18,
+                                    style: .continuous
+                                )
+                                .stroke(WeReadColors.cardBorder(for: colorScheme), lineWidth: 0.75)
+                            )
                     }
                 }
                 .contextMenu {
@@ -71,11 +100,11 @@ extension AgentChatView {
                 HStack(spacing: 6) {
                     ZStack {
                         Circle()
-                            .fill(msg.isError ? Color.red.opacity(0.14) : Color("AccentColor").opacity(0.14))
+                            .fill(msg.isError ? WeReadColors.danger.opacity(0.14) : WeReadColors.accent.opacity(0.14))
                             .frame(width: 22, height: 22)
                         Image(systemName: msg.isError ? "exclamationmark.triangle.fill" : "sparkles")
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(msg.isError ? .red : Color("AccentColor"))
+                            .foregroundStyle(msg.isError ? WeReadColors.danger : WeReadColors.accent)
                     }
 
                     Text((msg.modelName?.isEmpty == false ? msg.modelName! : "AI 助手"))
@@ -85,32 +114,63 @@ extension AgentChatView {
                     Spacer(minLength: 0)
                 }
 
-                // Collapsible deep thinking block (full-width reliable tap target)
-                if !msg.reasoningContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    let isExpanded = expandedReasoningIDs.contains(msg.id)
+                // Collapsible deep thinking block (inline for short thoughts, modal sheet for long thoughts)
+                let trimmedReasoning = ChatReasoningPresentation.trimmedText(for: msg.reasoningContent)
+                if !trimmedReasoning.isEmpty {
+                    let isThinkingStreaming = isMessageStreaming && msg.content.isEmpty
+                    let shouldPresentSheet = ChatReasoningPresentation.shouldPresentInSheet(for: trimmedReasoning)
+                    let isExpanded = !shouldPresentSheet && expandedReasoningIDs.contains(msg.id)
                     VStack(alignment: .leading, spacing: 0) {
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                if isExpanded {
-                                    expandedReasoningIDs.remove(msg.id)
-                                } else {
-                                    expandedReasoningIDs.insert(msg.id)
+                            if shouldPresentSheet {
+                                isInputFocused = false
+                                expandedReasoningIDs.remove(msg.id)
+                                reasoningSheetTarget = ChatReasoningSheetTarget(id: msg.id)
+                            } else {
+                                withAnimation(.easeInOut(duration: 0.2)) {
+                                    if isExpanded {
+                                        expandedReasoningIDs.remove(msg.id)
+                                    } else {
+                                        expandedReasoningIDs.insert(msg.id)
+                                    }
                                 }
                             }
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "brain.head.profile")
                                     .font(.system(size: 12, weight: .medium))
-                                Text(isExpanded ? "收起深度思考" : "深度思考过程")
+                                    .foregroundStyle(shouldPresentSheet ? WeReadColors.accent : WeReadColors.mutedText)
+                                Text(shouldPresentSheet
+                                     ? (isThinkingStreaming ? "深度思考中…" : "深度思考过程")
+                                     : (isExpanded ? "收起深度思考" : "深度思考过程"))
                                     .font(.caption.weight(.medium))
+                                    .foregroundStyle(shouldPresentSheet ? WeReadColors.bodyText : WeReadColors.mutedText)
+                                if shouldPresentSheet {
+                                    Text("· \(trimmedReasoning.count) 字")
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(WeReadColors.mutedSoftText)
+                                }
                                 Spacer(minLength: 8)
-                                Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .frame(width: 30, height: 30)
-                                    .contentShape(Rectangle())
+                                if shouldPresentSheet {
+                                    HStack(spacing: 4) {
+                                        Text("弹窗查看")
+                                            .font(.caption2.weight(.medium))
+                                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                    }
+                                    .foregroundStyle(WeReadColors.accent)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 4)
+                                    .background(WeReadColors.accent.opacity(0.10), in: Capsule())
+                                } else {
+                                    Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(WeReadColors.mutedText)
+                                        .frame(width: 30, height: 30)
+                                        .contentShape(Rectangle())
+                                }
                             }
-                            .foregroundStyle(.secondary)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 4)
                             .frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
@@ -123,7 +183,7 @@ extension AgentChatView {
                                 .padding(.horizontal, 10)
                             ChatMarkdownView(
                                 text: msg.reasoningContent,
-                                isStreaming: isMessageStreaming && msg.content.isEmpty,
+                                isStreaming: isThinkingStreaming,
                                 baseFontSize: 12.5,
                                 onCopyFeedback: { showToast($0) }
                             )
@@ -133,10 +193,10 @@ extension AgentChatView {
                             .padding(.vertical, 8)
                         }
                     }
-                    .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .background(WeReadColors.surfaceSoft, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .stroke(Color.primary.opacity(colorScheme == .dark ? 0.10 : 0.05), lineWidth: 0.6)
+                            .stroke(WeReadColors.hairline, lineWidth: 0.6)
                     )
                 }
 
@@ -169,13 +229,13 @@ extension AgentChatView {
                 } else if msg.isError {
                     Text(msg.content)
                         .font(.system(size: 14))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(WeReadColors.danger)
                         .lineSpacing(3)
                         .textSelection(.enabled)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 10)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .background(WeReadColors.danger.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 } else {
                     if !msg.webSources.isEmpty {
                         webSourcesCard(for: msg)
@@ -214,94 +274,139 @@ extension AgentChatView {
                 if !msg.content.isEmpty && !isMessageStreaming {
                     let isCopied = copiedMessageID == msg.id
                     VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 8) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    UIPasteboard.general.string = msg.content
+                                    copiedMessageID = msg.id
+                                    showToast("已复制回复")
+                                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                                        if copiedMessageID == msg.id {
+                                            copiedMessageID = nil
+                                        }
+                                    }
+                                } label: {
+                                    Label(isCopied ? "已复制" : "复制", systemImage: isCopied ? "checkmark" : "doc.on.doc")
+                                        .foregroundStyle(isCopied ? WeReadColors.freshGreen : .secondary)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(WeReadColors.cardBackground, in: Capsule())
+                                }
+
+                                if !msg.isError {
+                                    let isTTSLoading = audioService.loadingTTSMessageID == msg.id
+                                    let isTTSPlaying = audioService.playingTTSMessageID == msg.id
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        toggleTTSPlayback(for: msg)
+                                    } label: {
+                                        Group {
+                                            if isTTSLoading {
+                                                HStack(spacing: 4) {
+                                                    ProgressView().controlSize(.mini)
+                                                    Text("合成中")
+                                                }
+                                                .foregroundStyle(WeReadColors.accent)
+                                            } else if isTTSPlaying {
+                                                Label("停止", systemImage: "stop.circle.fill")
+                                                    .foregroundStyle(WeReadColors.accent)
+                                            } else {
+                                                Label("朗读", systemImage: "speaker.wave.2")
+                                            }
+                                        }
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(WeReadColors.cardBackground, in: Capsule())
+                                    }
+
+                                    if ChatReplyQuickNotePolicy.canConvertToQuickNote(msg.content) {
+                                        Button {
+                                            saveTextToQuickNote(msg.content, kind: .idea)
+                                        } label: {
+                                            Label("转灵感", systemImage: "lightbulb")
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 4)
+                                                .background(WeReadColors.cardBackground, in: Capsule())
+                                        }
+
+                                        Button {
+                                            saveTextToQuickNote(msg.content, kind: .task)
+                                        } label: {
+                                            Label("转待办", systemImage: "checklist")
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 4)
+                                                .background(WeReadColors.cardBackground, in: Capsule())
+                                        }
+                                    }
+
+                                    Menu {
+                                        ForEach(ChatExportFormat.allCases) { format in
+                                            Button {
+                                                exportMessage(msg, format: format)
+                                            } label: {
+                                                Label(format.menuTitle, systemImage: format.systemImage)
+                                            }
+                                        }
+                                    } label: {
+                                        Label("导出", systemImage: "square.and.arrow.up")
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(WeReadColors.cardBackground, in: Capsule())
+                                    }
+                                    .disabled(isExportingChatFile)
+                                }
+
+                                if msg.id == currentMessages.last?.id {
+                                    Button {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        regenerateLastReply()
+                                    } label: {
+                                        Label("重试", systemImage: "arrow.clockwise")
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(WeReadColors.cardBackground, in: Capsule())
+                                    }
+                                }
+                            }
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .buttonStyle(.plain)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+
+                        if !msg.isError, let stats = formattedMessageStats(msg) {
+                            let isExpanded = expandedStatsIDs.contains(msg.id)
                             Button {
+                                guard stats.isExpandable else { return }
                                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                UIPasteboard.general.string = msg.content
-                                copiedMessageID = msg.id
-                                showToast("已复制回复")
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                                    if copiedMessageID == msg.id {
-                                        copiedMessageID = nil
+                                withAnimation(.easeInOut(duration: 0.18)) {
+                                    if isExpanded {
+                                        expandedStatsIDs.remove(msg.id)
+                                    } else {
+                                        expandedStatsIDs.insert(msg.id)
                                     }
                                 }
                             } label: {
-                                Label(isCopied ? "已复制" : "复制", systemImage: isCopied ? "checkmark" : "doc.on.doc")
-                                    .foregroundStyle(isCopied ? WeReadColors.freshGreen : .secondary)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(WeReadColors.cardBackground, in: Capsule())
-                            }
-
-                            if !msg.isError {
-                                let isTTSLoading = audioService.loadingTTSMessageID == msg.id
-                                let isTTSPlaying = audioService.playingTTSMessageID == msg.id
-                                Button {
-                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                    toggleTTSPlayback(for: msg)
-                                } label: {
-                                    Group {
-                                        if isTTSLoading {
-                                            HStack(spacing: 4) {
-                                                ProgressView().controlSize(.mini)
-                                                Text("合成中")
-                                            }
-                                            .foregroundStyle(WeReadColors.accent)
-                                        } else if isTTSPlaying {
-                                            Label("停止", systemImage: "stop.circle.fill")
-                                                .foregroundStyle(WeReadColors.accent)
-                                        } else {
-                                            Label("朗读", systemImage: "speaker.wave.2")
-                                        }
+                                HStack(alignment: isExpanded ? .top : .center, spacing: 5) {
+                                    Image(systemName: "chart.bar.xaxis")
+                                        .font(.system(size: 9.5))
+                                        .padding(.top, isExpanded ? 2 : 0)
+                                    Text(isExpanded ? stats.full : stats.compact)
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .lineLimit(isExpanded ? nil : 1)
+                                        .truncationMode(.tail)
+                                        .fixedSize(horizontal: false, vertical: isExpanded)
+                                    if stats.isExpandable {
+                                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                                            .font(.system(size: 8.5, weight: .semibold))
+                                            .padding(.top, isExpanded ? 2.5 : 0)
                                     }
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(WeReadColors.cardBackground, in: Capsule())
                                 }
-
-                                Button {
-                                    saveTextToQuickNote(msg.content, kind: .idea)
-                                } label: {
-                                    Label("转灵感", systemImage: "lightbulb")
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(WeReadColors.cardBackground, in: Capsule())
-                                }
-
-                                Button {
-                                    saveTextToQuickNote(msg.content, kind: .task)
-                                } label: {
-                                    Label("转待办", systemImage: "checklist")
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(WeReadColors.cardBackground, in: Capsule())
-                                }
+                                .foregroundStyle(.tertiary)
+                                .contentShape(Rectangle())
                             }
-
-                            if msg.id == currentMessages.last?.id {
-                                Button {
-                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                    regenerateLastReply()
-                                } label: {
-                                    Label("重试", systemImage: "arrow.clockwise")
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(WeReadColors.cardBackground, in: Capsule())
-                                }
-                            }
-                        }
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .buttonStyle(.plain)
-
-                        if !msg.isError, let statsLine = formattedMessageStats(msg) {
-                            HStack(spacing: 5) {
-                                Image(systemName: "chart.bar.xaxis")
-                                    .font(.system(size: 9.5))
-                                Text(statsLine)
-                                    .font(.system(size: 11, design: .monospaced))
-                            }
-                            .foregroundStyle(.tertiary)
+                            .buttonStyle(.plain)
                         }
                     }
                     .padding(.leading, 4)
@@ -342,9 +447,9 @@ extension AgentChatView {
     }
 
     func fileAttachmentColor(_ file: ChatFileAttachment) -> Color {
-        if file.isPDF { return .red }
-        if file.isMarkdown { return .purple }
-        return .blue
+        if file.isPDF { return WeReadColors.danger }
+        if file.isMarkdown { return WeReadColors.accent }
+        return WeReadColors.accentTeal
     }
 
     func fileAttachmentIcon(_ file: ChatFileAttachment) -> String {
@@ -383,10 +488,10 @@ extension AgentChatView {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(WeReadColors.surfaceSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .stroke(Color.primary.opacity(0.08), lineWidth: 0.75)
+                            .stroke(WeReadColors.hairline, lineWidth: 0.75)
                     )
                 }
                 .buttonStyle(.plain)
@@ -410,7 +515,7 @@ extension AgentChatView {
                 HStack(spacing: 6) {
                     Image(systemName: "globe")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.blue)
+                        .foregroundStyle(WeReadColors.accentTeal)
                     Text("已参考 \(msg.webSources.count) 个联网来源")
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
@@ -439,7 +544,7 @@ extension AgentChatView {
                         let rowBody = HStack(alignment: .top, spacing: 6) {
                             Text("[\(idx + 1)]")
                                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                .foregroundStyle(.blue)
+                                .foregroundStyle(WeReadColors.accentTeal)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(src.title.isEmpty ? src.url : src.title)
                                     .font(.system(size: 12, weight: .medium))
@@ -474,10 +579,10 @@ extension AgentChatView {
                 .padding(.vertical, 8)
             }
         }
-        .background(Color.blue.opacity(colorScheme == .dark ? 0.12 : 0.06), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .background(WeReadColors.accentTeal.opacity(colorScheme == .dark ? 0.13 : 0.07), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .stroke(Color.blue.opacity(colorScheme == .dark ? 0.20 : 0.12), lineWidth: 0.6)
+                .stroke(WeReadColors.accentTeal.opacity(colorScheme == .dark ? 0.24 : 0.16), lineWidth: 0.6)
         )
     }
 }

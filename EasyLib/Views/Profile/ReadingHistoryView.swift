@@ -98,16 +98,10 @@ struct WeeklyReadingChartView: View {
                                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                                     .fill(
                                         item.minutes == 0
-                                            ? AnyShapeStyle(Color.primary.opacity(0.08))
+                                            ? AnyShapeStyle(WeReadColors.hairline)
                                             : (item.isToday
-                                                ? AnyShapeStyle(
-                                                    LinearGradient(
-                                                        colors: [WeReadColors.accent, WeReadColors.accent.opacity(0.75)],
-                                                        startPoint: .top,
-                                                        endPoint: .bottom
-                                                    )
-                                                )
-                                                : AnyShapeStyle(WeReadColors.accent.opacity(0.38)))
+                                                ? AnyShapeStyle(WeReadColors.accent)
+                                                : AnyShapeStyle(WeReadColors.accent.opacity(0.40)))
                                     )
                                     .frame(height: barHeight)
                             }
