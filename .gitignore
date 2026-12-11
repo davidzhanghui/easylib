@@ -8,3 +8,4 @@ build/
 .vercel
 .wrangler
 .commandcode/
+EasyLib.xcodeproj/
