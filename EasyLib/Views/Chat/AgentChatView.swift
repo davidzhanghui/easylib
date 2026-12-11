@@ -142,14 +142,20 @@ struct AgentChatView: View {
     @State var drawerDragOffset: CGFloat = 0
     @State var showCompressedContextSheet = false
     @State var showLLMSettings = false
+    @State var llmSettingsInitialTab: LLMSettingsTab = .models
     @State var previewImage: PreviewImageItem?
     @State var previewFileAttachment: ChatFileAttachment?
     @State var exportedChatFileItem: ChatShareFileItem?
     @State var isExportingChatFile = false
     @State var copiedMessageID: UUID?
     @FocusState var isInputFocused: Bool
+    @State var isKeyboardVisible = false
     @Environment(\.colorScheme) var colorScheme
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
+
+    var isAnyKeyboardActive: Bool {
+        isInputFocused || (isKeyboardVisible && isActiveTab)
+    }
 
     var isRegularWidth: Bool {
         horizontalSizeClass == .regular
@@ -331,13 +337,22 @@ struct AgentChatView: View {
                                                 .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.chatContentMaxWidth)
                                         }
                                     }
-                                    .scrollDismissesKeyboard(.interactively)
+                                    .scrollDismissesKeyboard(.immediately)
+                                    .scrollBounceBehavior(.always, axes: .vertical)
+                                    .contentShape(Rectangle())
                                     .modifier(
                                         ChatScrollTrackingModifier(
                                             isAutoScrollEnabled: $isAutoScrollEnabled,
                                             isNearBottom: $isNearBottom,
                                             isUserScrollActive: $isUserScrollActive
                                         )
+                                    )
+                                    .simultaneousGesture(
+                                        TapGesture().onEnded {
+                                            if isAnyKeyboardActive {
+                                                dismissKeyboard()
+                                            }
+                                        }
                                     )
                                     .simultaneousGesture(
                                         DragGesture(minimumDistance: 12)
@@ -418,7 +433,7 @@ struct AgentChatView: View {
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) {
                                 Button {
-                                    isInputFocused = false
+                                    dismissKeyboard()
                                     withAnimation(.spring(response: 0.30, dampingFraction: 0.88)) {
                                         if usePersistentSidebar {
                                             isSplitSidebarVisible.toggle()
@@ -506,15 +521,15 @@ struct AgentChatView: View {
                             .accessibilityLabel("会话操作")
 
                             Button {
-                                showLLMSettings = true
+                                openLLMSettings(tab: .models)
                             } label: {
                                 Image(systemName: "slider.horizontal.3")
                             }
-                            .accessibilityLabel("模型配置")
+                            .accessibilityLabel("模型与工具配置")
                         }
                     }
                     .sheet(isPresented: $showLLMSettings) {
-                        LLMSettingsSheet()
+                        LLMSettingsSheet(initialTab: llmSettingsInitialTab)
                             .presentationDetents([.large])
                     }
                     .sheet(isPresented: $showCompressedContextSheet) {
@@ -631,7 +646,7 @@ struct AgentChatView: View {
                             let dy = value.translation.height
                             if dx > 12 && abs(dx) > abs(dy) * 1.5 {
                                 if drawerDragOffset == 0 {
-                                    isInputFocused = false
+                                    dismissKeyboard()
                                 }
                                 drawerDragOffset = min(drawerWidth, max(0, dx))
                             }
@@ -653,6 +668,7 @@ struct AgentChatView: View {
                         .opacity(0.32 * drawerProgress)
                         .ignoresSafeArea(edges: .top)
                         .onTapGesture {
+                            dismissKeyboard()
                             withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
                                 isDrawerOpen = false
                                 drawerDragOffset = 0
@@ -666,6 +682,7 @@ struct AgentChatView: View {
                 if !usePersistentSidebar && (drawerProgress > 0.001 || isDrawerOpen) {
                     ChatSessionsDrawerView(
                         onSelect: { convID in
+                            dismissKeyboard()
                             stopStreaming()
                             store.selectConversation(id: convID)
                             withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
@@ -674,6 +691,7 @@ struct AgentChatView: View {
                             }
                         },
                         onNewConversation: {
+                            dismissKeyboard()
                             stopStreaming()
                             let wasAlreadyDraft = store.isInDraftConversation
                             _ = store.startNewConversation()
@@ -698,6 +716,7 @@ struct AgentChatView: View {
                             store.deleteConversation(id: convID)
                         },
                         onClose: {
+                            dismissKeyboard()
                             withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
                                 isDrawerOpen = false
                                 drawerDragOffset = 0
@@ -743,6 +762,8 @@ struct AgentChatView: View {
             if !oldValue && newValue {
                 handleChatTabBecameActive()
             } else if oldValue && !newValue {
+                isInputFocused = false
+                isKeyboardVisible = false
                 store.recordChatTabActivity()
             }
         }
@@ -752,6 +773,20 @@ struct AgentChatView: View {
                 store.recordChatTabActivity()
             } else if newPhase == .active && oldPhase != .active {
                 handleChatTabBecameActive()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+            guard isActiveTab,
+                  !showLLMSettings,
+                  !showCompressedContextSheet,
+                  reasoningSheetTarget == nil else { return }
+            withAnimation(.easeOut(duration: 0.18)) {
+                isKeyboardVisible = true
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            withAnimation(.easeOut(duration: 0.20)) {
+                isKeyboardVisible = false
             }
         }
     }
@@ -779,6 +814,9 @@ struct AgentChatView: View {
                 guard isDrawerOpen else { return }
                 let shouldClose = value.translation.width < -drawerWidth * 0.24
                     || value.predictedEndTranslation.width < -drawerWidth * 0.40
+                if shouldClose {
+                    dismissKeyboard()
+                }
                 withAnimation(.spring(response: 0.26, dampingFraction: 0.88)) {
                     if shouldClose {
                         isDrawerOpen = false
@@ -794,7 +832,7 @@ struct AgentChatView: View {
         Menu {
             if store.selectableProviders.isEmpty {
                 Button {
-                    showLLMSettings = true
+                    openLLMSettings(tab: .models)
                 } label: {
                     Label("配置供应商并勾选模型", systemImage: "plus.circle")
                 }
@@ -819,7 +857,7 @@ struct AgentChatView: View {
                 }
                 Divider()
                 Button {
-                    showLLMSettings = true
+                    openLLMSettings(tab: .models)
                 } label: {
                     Label("管理供应商与模型…", systemImage: "slider.horizontal.3")
                 }
@@ -875,7 +913,7 @@ struct AgentChatView: View {
             }
             Divider()
             Button {
-                showLLMSettings = true
+                openLLMSettings(tab: .models)
             } label: {
                 Label("管理供应商与模型…", systemImage: "slider.horizontal.3")
             }
@@ -916,7 +954,7 @@ struct AgentChatView: View {
                 .foregroundStyle(.secondary)
             Spacer(minLength: 4)
             Button("去配置") {
-                showLLMSettings = true
+                openLLMSettings(tab: .models)
             }
             .font(.caption.weight(.semibold))
             .buttonStyle(.borderedProminent)

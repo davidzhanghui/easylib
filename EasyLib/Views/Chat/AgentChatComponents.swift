@@ -233,6 +233,7 @@ struct ChatSessionsDrawerView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
                 }
+                .scrollDismissesKeyboard(.immediately)
             }
         }
         .alert("重命名会话", isPresented: Binding(

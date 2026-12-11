@@ -84,7 +84,7 @@ extension AgentChatView {
                 }()
                 HStack(spacing: 6) {
                     Button {
-                        showLLMSettings = true
+                        openLLMSettings(tab: .tools)
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "globe")
@@ -324,11 +324,28 @@ extension AgentChatView {
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
 
-                // Model switcher chip row (shown whenever at least 1 provider has selected models)
-                if !store.selectableProviders.isEmpty {
+                // Model switcher chip & explicit keyboard-dismiss button row
+                if !store.selectableProviders.isEmpty || isAnyKeyboardActive {
                     HStack(spacing: 6) {
-                        modelChipMenu
+                        if !store.selectableProviders.isEmpty {
+                            modelChipMenu
+                        }
                         Spacer(minLength: 0)
+                        if isAnyKeyboardActive {
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                dismissKeyboard()
+                            } label: {
+                                Image(systemName: "keyboard.chevron.compact.down")
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .foregroundStyle(WeReadColors.mutedText)
+                                    .frame(width: 30, height: 26)
+                                    .background(WeReadColors.surfaceSoft, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                            .transition(.scale(scale: 0.85).combined(with: .opacity))
+                            .accessibilityLabel("收起键盘")
+                        }
                     }
                     .padding(.horizontal, 10)
                     .padding(.top, 8)
@@ -480,6 +497,7 @@ extension AgentChatView {
             .padding(.horizontal, 12)
             .padding(.bottom, 8)
             .animation(.spring(response: 0.28, dampingFraction: 0.86), value: isInputFocused)
+            .animation(.spring(response: 0.26, dampingFraction: 0.86), value: isAnyKeyboardActive)
             .animation(.spring(response: 0.28, dampingFraction: 0.86), value: speechService.isRecording)
             .animation(.spring(response: 0.28, dampingFraction: 0.86), value: pendingImages.count + pendingFiles.count)
         }

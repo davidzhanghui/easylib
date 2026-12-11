@@ -26,8 +26,8 @@ extension AgentChatView {
             }
         case .deepSeekASR:
             if store.resolvedDeepSeekToolsAPIKey(for: store.activeProvider) == nil {
-                showLLMSettings = true
-                showToast("请先在「模型配置 → DeepSeek 增强工具」中填写 DeepSeek API Key")
+                openLLMSettings(tab: .tools)
+                showToast("请先在「模型与工具 → 增强工具」中填写 DeepSeek API Key")
                 return
             }
             Task {
@@ -66,7 +66,7 @@ extension AgentChatView {
             cacheDirectory: store.ttsCacheDirectoryURL,
             onError: { err in
                 if err.contains("API Key") {
-                    showLLMSettings = true
+                    openLLMSettings(tab: .tools)
                 }
                 showToast(err)
             }
@@ -113,7 +113,7 @@ extension AgentChatView {
         }
 
         guard let selection = store.activeSelection else {
-            showLLMSettings = true
+            openLLMSettings(tab: .models)
             showToast(store.providers.isEmpty ? "请先添加供应商并勾选模型" : "请先在配置中勾选至少一个模型")
             return
         }
@@ -122,8 +122,8 @@ extension AgentChatView {
         // If generic web search mode is active, verify DeepSeek Tools API key upfront
         if isWebSearchEnabled && store.resolvedWebSearchMode(for: provider) == .genericAPI {
             if store.resolvedDeepSeekToolsAPIKey(for: provider) == nil {
-                showLLMSettings = true
-                showToast("请先在「模型配置 → 联网搜索」中填写 DeepSeek API Key")
+                openLLMSettings(tab: .tools)
+                showToast("请先在「增强工具 → 联网搜索」中填写 DeepSeek API Key")
                 return
             }
         }
@@ -144,7 +144,7 @@ extension AgentChatView {
         inputText = ""
         pendingImages = []
         pendingFiles = []
-        isInputFocused = false
+        dismissKeyboard()
         isAutoScrollEnabled = true
         isNearBottom = true
 
@@ -161,7 +161,7 @@ extension AgentChatView {
             return
         }
         inputText = ""
-        isInputFocused = false
+        dismissKeyboard()
 
         switch command {
         case .clear:
@@ -190,7 +190,7 @@ extension AgentChatView {
                 return
             }
             guard let selection = store.activeSelection else {
-                showLLMSettings = true
+                openLLMSettings(tab: .models)
                 showToast("请先配置供应商并勾选模型后再执行 /compact")
                 return
             }
@@ -707,6 +707,18 @@ extension AgentChatView {
                 showToast("导出失败：\(error.localizedDescription)")
             }
         }
+    }
+
+    func openLLMSettings(tab: LLMSettingsTab = .models) {
+        dismissKeyboard()
+        llmSettingsInitialTab = tab
+        showLLMSettings = true
+    }
+
+    func dismissKeyboard() {
+        isInputFocused = false
+        isKeyboardVisible = false
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     func showToast(_ text: String) {

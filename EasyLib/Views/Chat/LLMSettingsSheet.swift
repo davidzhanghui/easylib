@@ -1,4 +1,12 @@
 import SwiftUI
+import UIKit
+
+enum LLMSettingsTab: String, CaseIterable, Identifiable {
+    case models = "模型配置"
+    case tools = "增强工具"
+
+    var id: String { rawValue }
+}
 
 struct LLMSettingsSheet: View {
     private enum ModelFilterTab: String, CaseIterable, Identifiable {
@@ -18,6 +26,7 @@ struct LLMSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     private let store = ChatStore.shared
 
+    @State private var selectedTab: LLMSettingsTab
     @State private var expandedProviderID: UUID?
     @State private var revealedKeyIDs: Set<UUID> = []
     @State private var testingIDs: Set<UUID> = []
@@ -35,49 +44,92 @@ struct LLMSettingsSheet: View {
     @State private var revealSearchKey = false
     @State private var ttsCacheClearedHint = false
 
+    init(initialTab: LLMSettingsTab = .models) {
+        _selectedTab = State(initialValue: initialTab)
+    }
+
     var body: some View {
         NavigationStack {
-            ScrollView {
-                LazyVStack(spacing: 12) {
-                    if store.providers.isEmpty {
-                        emptyView
-                    } else {
-                        ForEach(Array(store.providers.enumerated()), id: \.element.id) { index, provider in
-                            providerCard(
-                                provider: provider,
-                                isFirst: index == 0,
-                                isLast: index == store.providers.count - 1
-                            )
-                        }
-                    }
-
-                    addProviderMenu {
-                        Label("添加供应商", systemImage: "plus.circle.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .weReadCard(cornerRadius: 14, padding: 13)
-                    }
-                    .foregroundStyle(WeReadColors.accent)
-
-                    deepSeekToolsSection
-                        .padding(.top, 8)
+            VStack(spacing: 0) {
+                HStack {
+                    WeReadUnderlineTabs(
+                        tabs: LLMSettingsTab.allCases,
+                        selection: $selectedTab,
+                        title: { $0.rawValue },
+                        badge: { tab in
+                            switch tab {
+                            case .models:
+                                return store.providers.isEmpty ? nil : "\(store.providers.count)"
+                            case .tools:
+                                return nil
+                            }
+                        },
+                        spacing: 28
+                    )
+                    Spacer()
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.horizontal, 18)
+                .padding(.top, 8)
+                .padding(.bottom, 2)
+
+                Divider()
+
+                switch selectedTab {
+                case .models:
+                    ScrollView {
+                        LazyVStack(spacing: 12) {
+                            if store.providers.isEmpty {
+                                emptyView
+                            } else {
+                                ForEach(Array(store.providers.enumerated()), id: \.element.id) { index, provider in
+                                    providerCard(
+                                        provider: provider,
+                                        isFirst: index == 0,
+                                        isLast: index == store.providers.count - 1
+                                    )
+                                }
+                            }
+
+                            addProviderMenu {
+                                Label("添加供应商", systemImage: "plus.circle.fill")
+                                    .font(.subheadline.weight(.semibold))
+                                    .frame(maxWidth: .infinity)
+                                    .weReadCard(cornerRadius: 14, padding: 13)
+                            }
+                            .foregroundStyle(WeReadColors.accent)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                    }
+                    .scrollDismissesKeyboard(.immediately)
+
+                case .tools:
+                    ScrollView {
+                        deepSeekToolsSection
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                    }
+                    .scrollDismissesKeyboard(.immediately)
+                }
             }
             .background(WeReadColors.pageBackground)
-            .navigationTitle("供应商与模型")
+            .navigationTitle("模型与工具")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("完成") { dismiss() }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    addProviderMenu {
-                        Image(systemName: "plus")
+                if selectedTab == .models {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        addProviderMenu {
+                            Image(systemName: "plus")
+                        }
+                        .accessibilityLabel("添加供应商")
                     }
-                    .accessibilityLabel("添加供应商")
                 }
+            }
+            .onChange(of: selectedTab) { _, _ in
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             }
             .sheet(item: $modelDetailTarget) { target in
                 LLMModelDetailSheet(providerID: target.providerID, modelID: target.modelID)

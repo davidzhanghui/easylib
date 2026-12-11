@@ -124,7 +124,7 @@ extension AgentChatView {
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
                             if shouldPresentSheet {
-                                isInputFocused = false
+                                dismissKeyboard()
                                 expandedReasoningIDs.remove(msg.id)
                                 reasoningSheetTarget = ChatReasoningSheetTarget(id: msg.id)
                             } else {
