@@ -462,6 +462,9 @@ enum BackupService {
         }
         book.readingSeconds = max(book.readingSeconds, record.readingSeconds)
         book.isPinned = book.isPinned || record.isPinned
+        if !book.isLibraryArticle, book.category == "默认", !record.category.isEmpty {
+            book.category = record.category
+        }
         if let backupOpened = record.lastOpenedAt {
             if let localOpened = book.lastOpenedAt {
                 book.lastOpenedAt = max(localOpened, backupOpened)

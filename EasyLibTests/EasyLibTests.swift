@@ -10,6 +10,22 @@ import XCTest
 
 final class EasyLibTests: XCTestCase {
 
+    func testShelfCombinesReadingStatusFormatAndSort() {
+        let first = Book(title: "卷 2", author: "Ada", format: .txt, fileName: "a", fileHash: "a", fileSize: 1, progress: 0.2)
+        let next = Book(title: "卷 10", author: "Ada", format: .txt, fileName: "b", fileHash: "b", fileSize: 1, progress: 0.8)
+        let other = Book(title: "卷 1", format: .pdf, fileName: "c", fileHash: "c", fileSize: 1, progress: 0.999)
+        let books = [other, next, first]
+        var query = ShelfQuery(status: .reading, order: .title, format: .txt, text: " ada ")
+        XCTAssertEqual(query.results(in: books).map(\.id), [first.id, next.id])
+        query.order = .progress
+        XCTAssertEqual(query.results(in: books).first?.id, next.id)
+        first.isPinned = true
+        XCTAssertEqual(query.results(in: books).first?.id, first.id)
+        query.status = .finished
+        XCTAssertTrue(query.results(in: books).isEmpty)
+        XCTAssertEqual(ShelfQuery(status: .finished).results(in: books).map(\.id), [other.id])
+    }
+
     // MARK: - TXT Parser Tests
 
     func testTXTParserChineseChaptersAndUTF8() {
@@ -360,6 +376,7 @@ final class EasyLibTests: XCTestCase {
             fileHash: testHash,
             fileSize: 15_000_000,
             isPinned: true,
+            category: "小说",
             progress: 0.265,
             currentChapterIndex: 122,
             currentChapterProgress: 0.4,
@@ -459,11 +476,15 @@ final class EasyLibTests: XCTestCase {
         XCTAssertEqual(reimportedBook.currentChapterIndex, 122)
         XCTAssertEqual(reimportedBook.readingSeconds, 3600)
         XCTAssertEqual(reimportedBook.author, "辰东")
+        XCTAssertEqual(reimportedBook.category, "小说")
+        XCTAssertEqual(ShelfQuery(category: "小说").results(in: [reimportedBook]).count, 1)
+        reimportedBook.category = "已整理"
         XCTAssertEqual(reimportedBook.highlights.first?.note, "开篇名场面")
         XCTAssertEqual(reimportedBook.bookmarks.first?.excerpt, "叶凡抬头望天")
 
         // 4. Re-running restore must be idempotent (zero duplicate highlights, bookmarks, sessions, or quick notes)
         let secondRestore = try BackupService.restoreBackup(from: backupData, modelContext: dstContext)
+        XCTAssertEqual(reimportedBook.category, "已整理")
         XCTAssertEqual(secondRestore.matchedBooksCount, 1)
         XCTAssertEqual(secondRestore.restoredHighlightsCount, 0)
         XCTAssertEqual(secondRestore.restoredBookmarksCount, 0)

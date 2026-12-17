@@ -710,6 +710,7 @@ extension AgentChatView {
     }
 
     func openLLMSettings(tab: LLMSettingsTab = .models) {
+        modelPickerAnchor = nil
         dismissKeyboard()
         llmSettingsInitialTab = tab
         showLLMSettings = true

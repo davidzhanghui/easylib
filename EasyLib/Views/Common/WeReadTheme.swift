@@ -19,6 +19,16 @@ enum WeReadColors {
 
     static let shelfBackground = pageBackground
 
+    // 本地文档的封面使用固定纸张和油墨色，避免随阅读主题反相。
+    static let coverInks: [(top: Color, bottom: Color)] = [
+        (Color(red: 0.65, green: 0.35, blue: 0.25), Color(red: 0.36, green: 0.18, blue: 0.13)),
+        (Color(red: 0.24, green: 0.39, blue: 0.35), Color(red: 0.14, green: 0.25, blue: 0.22)),
+        (Color(red: 0.56, green: 0.42, blue: 0.25), Color(red: 0.30, green: 0.21, blue: 0.15)),
+        (Color(red: 0.32, green: 0.36, blue: 0.44), Color(red: 0.20, green: 0.23, blue: 0.29)),
+        (Color(red: 0.41, green: 0.28, blue: 0.30), Color(red: 0.22, green: 0.14, blue: 0.16)),
+        (Color(red: 0.34, green: 0.42, blue: 0.38), Color(red: 0.21, green: 0.27, blue: 0.24))
+    ]
+
     static let surfaceSoft = dynamic(
         light: UIColor(red: 0.961, green: 0.941, blue: 0.910, alpha: 1), // #F5F0E8
         dark: UIColor(red: 0.118, green: 0.114, blue: 0.102, alpha: 1)   // #1E1D1A
@@ -313,6 +323,7 @@ struct WeReadUnderlineTabs<Tab: Identifiable & Equatable>: View where Tab.ID: Ha
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
     }

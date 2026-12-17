@@ -120,8 +120,10 @@ struct BookCoverView: View {
     }
 
     private func generatedCover(size: CGSize) -> some View {
-        let palette = coverPalette(for: book.title)
-        let compact = size.width < 60
+        let seed = book.title.utf8.reduce(UInt64(0)) { ($0 &* 31) &+ UInt64($1) }
+        let inks = WeReadColors.coverInks
+        let palette = inks[Int(seed % UInt64(inks.count))]
+        let compact = size.width < 76
         return ZStack {
             LinearGradient(
                 colors: [palette.top, palette.bottom],
@@ -135,11 +137,8 @@ struct BookCoverView: View {
                 .padding(compact ? 4 : 6)
 
             VStack(alignment: .leading, spacing: compact ? 3 : 6) {
-                if !compact {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.48))
-                        .frame(width: 18, height: 1.8)
-                }
+                coverIllustration(seed: seed)
+                    .frame(height: size.height * (compact ? 0.30 : 0.36))
 
                 Spacer(minLength: 0)
 
@@ -147,6 +146,7 @@ struct BookCoverView: View {
                     .font(.system(size: max(9, min(15.5, size.width * 0.125)), weight: .semibold, design: .serif))
                     .foregroundStyle(.white.opacity(0.95))
                     .lineLimit(compact ? 2 : 3)
+                    .minimumScaleFactor(0.82)
                     .multilineTextAlignment(.leading)
 
                 if !compact {
@@ -174,17 +174,28 @@ struct BookCoverView: View {
         }
     }
 
-    private func coverPalette(for title: String) -> (top: Color, bottom: Color) {
-        // Warm editorial Morandi palettes: terracotta ochre, pine ink, burnt umber, dusty slate, warm charcoal, muted teal
-        let palettes: [(Color, Color)] = [
-            (Color(red: 0.49, green: 0.31, blue: 0.25), Color(red: 0.32, green: 0.19, blue: 0.15)),
-            (Color(red: 0.24, green: 0.39, blue: 0.35), Color(red: 0.14, green: 0.25, blue: 0.22)),
-            (Color(red: 0.44, green: 0.34, blue: 0.25), Color(red: 0.28, green: 0.21, blue: 0.15)),
-            (Color(red: 0.32, green: 0.36, blue: 0.44), Color(red: 0.20, green: 0.23, blue: 0.29)),
-            (Color(red: 0.25, green: 0.24, blue: 0.22), Color(red: 0.15, green: 0.14, blue: 0.13)),
-            (Color(red: 0.34, green: 0.42, blue: 0.38), Color(red: 0.21, green: 0.27, blue: 0.24))
-        ]
-        let hash = title.unicodeScalars.reduce(UInt64(0)) { ($0 &* 31) &+ UInt64($1.value) }
-        return palettes[Int(hash % UInt64(palettes.count))]
+    // 用书名稳定生成日月与山脊的版画纹样，避免存储额外图片。
+    private func coverIllustration(seed: UInt64) -> some View {
+        Canvas { context, size in
+            let w = size.width, h = size.height
+            let paper = WeReadColors.onDark
+            let x = w * (0.22 + CGFloat(seed % 7) * 0.09)
+            let radius = h * 0.22
+            let sun = CGRect(x: x - radius, y: h * 0.11, width: radius * 2, height: radius * 2)
+            context.fill(Path(ellipseIn: sun), with: .color(paper.opacity(0.78)))
+            let phase = CGFloat(seed % 17) * .pi / 8
+            for i in 0..<9 {
+                var ridge = Path()
+                for step in 0...48 {
+                    let u = CGFloat(step) / 48
+                    let wave = sin(u * 5 + phase + CGFloat(i) * 0.24)
+                    let y = 0.53 + CGFloat(i) * 0.045 + 0.09 * wave
+                    let point = CGPoint(x: u * w, y: y * h)
+                    if step == 0 { ridge.move(to: point) } else { ridge.addLine(to: point) }
+                }
+                context.stroke(ridge, with: .color(paper.opacity(0.38)), lineWidth: 0.7)
+            }
+        }
+        .accessibilityHidden(true)
     }
 }

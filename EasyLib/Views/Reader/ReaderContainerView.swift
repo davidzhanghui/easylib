@@ -77,6 +77,7 @@ struct ReaderContainerView: View {
     @State private var currentExcerpt: String = ""
     @State private var pendingAnchor: String?
     @State private var scrubberValue: Double = 0
+    @State private var previousScrubSpot: (chapter: Int, progress: Double)?
     @State private var isScrubbing = false
 
     // Engine commands
@@ -853,8 +854,28 @@ struct ReaderContainerView: View {
                 .transition(.scale(scale: 0.94).combined(with: .opacity))
             }
 
+            if let spot = previousScrubSpot, !isScrubbing {
+                HStack(spacing: 4) {
+                    Button {
+                        previousScrubSpot = nil
+                        jumpToChapter(spot.chapter, progress: spot.progress, anchor: nil)
+                    } label: {
+                        Label("返回跳转前的位置", systemImage: "arrow.uturn.backward")
+                            .padding(.leading, 14).frame(minHeight: 44)
+                    }
+                    Button { previousScrubSpot = nil } label: {
+                        Image(systemName: "xmark").frame(width: 44, height: 44)
+                    }.accessibilityLabel("关闭返回提示")
+                }
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(settings.theme.textColor)
+                .background(settings.theme.chromeBackgroundColor, in: Capsule())
+                .overlay(Capsule().strokeBorder(settings.theme.textColor.opacity(0.12)))
+                .padding(.bottom, 10)
+            }
+
             // Bottom bar
-            VStack(spacing: 14) {
+            VStack(spacing: 8) {
                 HStack(spacing: 12) {
                     if usesSingleUnitProgressScrubber {
                         Button {
@@ -862,7 +883,7 @@ struct ReaderContainerView: View {
                         } label: {
                             Text("上一屏")
                                 .font(.caption.weight(.medium))
-                                .padding(.horizontal, 4)
+                                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                         }
                         .disabled(currentChapterProgress <= 0.001 && currentPageInChapter <= 1)
 
@@ -875,7 +896,10 @@ struct ReaderContainerView: View {
                             }
                             if !editing {
                                 let clamped = min(max(scrubberValue, 0), 1)
-                                jumpToChapter(currentChapterIndex, progress: clamped, anchor: nil)
+                                if abs(clamped - currentChapterProgress) > 0.001 {
+                                    previousScrubSpot = (currentChapterIndex, currentChapterProgress)
+                                    jumpToChapter(currentChapterIndex, progress: clamped, anchor: nil)
+                                }
                             }
                         }
                         .tint(WeReadColors.accent)
@@ -885,7 +909,7 @@ struct ReaderContainerView: View {
                         } label: {
                             Text("下一屏")
                                 .font(.caption.weight(.medium))
-                                .padding(.horizontal, 4)
+                                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                         }
                         .disabled(currentChapterProgress >= 0.999 && currentPageInChapter >= totalPagesInChapter)
                     } else {
@@ -898,7 +922,7 @@ struct ReaderContainerView: View {
                         } label: {
                             Text(book.format == .pdf ? "上一页" : "上一章")
                                 .font(.caption.weight(.medium))
-                                .padding(.horizontal, 4)
+                                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                         }
                         .disabled(currentChapterIndex <= 0)
 
@@ -912,12 +936,15 @@ struct ReaderContainerView: View {
                             }
                             if !editing {
                                 let target = Int(scrubberValue.rounded())
-                                if target != currentChapterIndex {
+                                if totalUnits > 1 && target != currentChapterIndex {
+                                    previousScrubSpot = (currentChapterIndex, currentChapterProgress)
                                     jumpToChapter(target, progress: 0, anchor: nil)
                                 }
                             }
                         }
                         .tint(WeReadColors.accent)
+                        .disabled(totalUnits <= 1)
+                        .accessibilityLabel(book.format == .pdf ? "页码" : "章节")
 
                         Button {
                             if book.format == .pdf {
@@ -928,7 +955,7 @@ struct ReaderContainerView: View {
                         } label: {
                             Text(book.format == .pdf ? "下一页" : "下一章")
                                 .font(.caption.weight(.medium))
-                                .padding(.horizontal, 4)
+                                .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                         }
                         .disabled(currentChapterIndex >= totalUnits - 1)
                     }

@@ -15,6 +15,20 @@ struct PreviewImageItem: Identifiable {
     let image: UIImage
 }
 
+/// 模型选择面板的锚点：顶部标题栏入口或输入框上方胶囊入口。
+/// 系统 `Menu` / `Popover` 字号与内边距不可控，故改用轻量浮动面板分别锚定到两处入口。
+enum ModelPickerAnchor {
+    case header
+    case composerChip
+}
+
+private struct ModelChipFramePreferenceKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        value = nextValue()
+    }
+}
+
 enum ChatSlashCommand: String, CaseIterable, Identifiable {
     case clear
     case fork
@@ -142,6 +156,8 @@ struct AgentChatView: View {
     @State var drawerDragOffset: CGFloat = 0
     @State var showCompressedContextSheet = false
     @State var showLLMSettings = false
+    @State var modelPickerAnchor: ModelPickerAnchor?
+    @State var modelChipFrame: CGRect = .zero
     @State var llmSettingsInitialTab: LLMSettingsTab = .models
     @State var previewImage: PreviewImageItem?
     @State var previewFileAttachment: ChatFileAttachment?
@@ -428,12 +444,20 @@ struct AgentChatView: View {
                             composerBar
                                 .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.chatContentMaxWidth)
                         }
+                        .coordinateSpace(name: "chatModelPickerSpace")
+                        .onPreferenceChange(ModelChipFramePreferenceKey.self) { frame in
+                            if modelChipFrame != frame {
+                                modelChipFrame = frame
+                            }
+                        }
+                        .overlay { modelPickerOverlay }
                         .background(WeReadColors.pageBackground)
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) {
                                 Button {
                                     dismissKeyboard()
+                                    modelPickerAnchor = nil
                                     withAnimation(.spring(response: 0.30, dampingFraction: 0.88)) {
                                         if usePersistentSidebar {
                                             isSplitSidebarVisible.toggle()
@@ -762,14 +786,19 @@ struct AgentChatView: View {
             if !oldValue && newValue {
                 handleChatTabBecameActive()
             } else if oldValue && !newValue {
+                modelPickerAnchor = nil
                 isInputFocused = false
                 isKeyboardVisible = false
                 store.recordChatTabActivity()
             }
         }
+        .onChange(of: isDrawerOpen) { _, isOpen in
+            if isOpen { modelPickerAnchor = nil }
+        }
         .onChange(of: scenePhase) { oldPhase, newPhase in
             guard isActiveTab else { return }
             if oldPhase == .active && newPhase != .active {
+                modelPickerAnchor = nil
                 store.recordChatTabActivity()
             } else if newPhase == .active && oldPhase != .active {
                 handleChatTabBecameActive()
@@ -792,6 +821,7 @@ struct AgentChatView: View {
     }
 
     private func handleChatTabBecameActive() {
+        modelPickerAnchor = nil
         if store.handleChatTabEntered(isBusy: isBusy) {
             isDrawerOpen = false
             drawerDragOffset = 0
@@ -829,39 +859,8 @@ struct AgentChatView: View {
     // MARK: - Header & Banners
 
     var modelSwitcherHeader: some View {
-        Menu {
-            if store.selectableProviders.isEmpty {
-                Button {
-                    openLLMSettings(tab: .models)
-                } label: {
-                    Label("配置供应商并勾选模型", systemImage: "plus.circle")
-                }
-            } else {
-                ForEach(store.selectableProviders) { provider in
-                    Section(provider.name) {
-                        ForEach(provider.selectedModels) { model in
-                            let isCurrent = store.activeSelection?.provider.id == provider.id
-                                && store.activeSelection?.model.id == model.id
-                            Button {
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                store.selectModel(providerID: provider.id, modelID: model.id)
-                            } label: {
-                                if isCurrent {
-                                    Label(model.effectiveDisplayName, systemImage: "checkmark")
-                                } else {
-                                    Text(model.effectiveDisplayName)
-                                }
-                            }
-                        }
-                    }
-                }
-                Divider()
-                Button {
-                    openLLMSettings(tab: .models)
-                } label: {
-                    Label("管理供应商与模型…", systemImage: "slider.horizontal.3")
-                }
-            }
+        Button {
+            toggleModelPicker(.header)
         } label: {
             VStack(spacing: 1) {
                 Text(currentConversation?.title ?? "新对话")
@@ -883,63 +882,280 @@ struct AgentChatView: View {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .bold))
                         .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(modelPickerAnchor == .header ? 180 : 0))
                 }
             }
             .frame(maxWidth: 210)
+            .opacity(modelPickerAnchor == .header ? 0.72 : 1)
+            .animation(.easeOut(duration: 0.16), value: modelPickerAnchor == .header)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("切换模型")
+    }
+
+    /// 输入框内的模型切换胶囊（点击弹出轻量的供应商分组模型面板）
+    var modelChipMenu: some View {
+        let currentModelLabel = store.activeSelection?.model.effectiveDisplayName ?? "选择模型"
+        let isOpen = modelPickerAnchor == .composerChip
+        return Button {
+            dismissKeyboard()
+            toggleModelPicker(.composerChip)
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "cpu")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(WeReadColors.accent)
+                Text(currentModelLabel)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(WeReadColors.bodyText)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 7.5, weight: .bold))
+                    .foregroundStyle(WeReadColors.mutedSoftText)
+                    .rotationEffect(.degrees(isOpen ? 180 : 0))
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4.5)
+            .background(
+                isOpen
+                    ? WeReadColors.accent.opacity(colorScheme == .dark ? 0.18 : 0.10)
+                    : WeReadColors.surfaceSoft,
+                in: Capsule()
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(
+                        isOpen
+                            ? WeReadColors.accent.opacity(0.32)
+                            : WeReadColors.cardBorder(for: colorScheme),
+                        lineWidth: 0.75
+                    )
+            )
+            .contentShape(Capsule())
+            .animation(.spring(response: 0.24, dampingFraction: 0.86), value: isOpen)
+        }
+        .buttonStyle(.plain)
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: ModelChipFramePreferenceKey.self,
+                    value: proxy.frame(in: .named("chatModelPickerSpace"))
+                )
+            }
+        )
+        .accessibilityLabel("切换模型，当前 \(currentModelLabel)")
+    }
+
+    // MARK: - Model Picker Floating Panel
+
+    private var modelPickerPanelMaxWidth: CGFloat { 260 }
+
+    private var modelPickerListHeight: CGFloat {
+        let providers = store.selectableProviders
+        let totalModels = providers.reduce(0) { $0 + $1.selectedModels.count }
+        guard totalModels > 0, !providers.isEmpty else { return 0 }
+        let estimated = 10
+            + CGFloat(providers.count) * 21.5
+            + CGFloat(totalModels) * 27.5
+            + CGFloat(max(0, providers.count - 1)) * 8.5
+        return min(max(estimated, 48), 224)
+    }
+
+    private var modelPickerPanelHeight: CGFloat {
+        if store.selectableProviders.isEmpty { return 81 }
+        return modelPickerListHeight + 35
+    }
+
+    func toggleModelPicker(_ anchor: ModelPickerAnchor) {
+        if modelPickerAnchor == anchor {
+            closeModelPicker()
+        } else {
+            withAnimation(.spring(response: 0.26, dampingFraction: 0.86)) {
+                modelPickerAnchor = anchor
+            }
         }
     }
 
-    /// 输入框内的模型切换胶囊（按供应商分组展示已勾选模型）
-    var modelChipMenu: some View {
-        let currentModelLabel = store.activeSelection?.model.effectiveDisplayName ?? "选择模型"
-        return Menu {
-            ForEach(store.selectableProviders) { provider in
-                Section(provider.name) {
-                    ForEach(provider.selectedModels) { model in
-                        let isCurrent = store.activeSelection?.provider.id == provider.id
-                            && store.activeSelection?.model.id == model.id
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            store.selectModel(providerID: provider.id, modelID: model.id)
-                        } label: {
-                            if isCurrent {
-                                Label(model.effectiveDisplayName, systemImage: "checkmark")
-                            } else {
-                                Text(model.effectiveDisplayName)
+    func closeModelPicker() {
+        guard modelPickerAnchor != nil else { return }
+        withAnimation(.easeOut(duration: 0.16)) {
+            modelPickerAnchor = nil
+        }
+    }
+
+    @ViewBuilder
+    var modelPickerOverlay: some View {
+        if let anchor = modelPickerAnchor {
+            GeometryReader { geo in
+                let panelWidth = min(modelPickerPanelMaxWidth, max(220, geo.size.width - 24))
+                let panelHeight = modelPickerPanelHeight
+                let origin: CGPoint = {
+                    switch anchor {
+                    case .header:
+                        return CGPoint(x: (geo.size.width - panelWidth) / 2, y: 6)
+                    case .composerChip:
+                        let chip = modelChipFrame
+                        if chip.width > 0 {
+                            let x = min(
+                                max(chip.minX - 4, 12),
+                                max(12, geo.size.width - panelWidth - 12)
+                            )
+                            let y = max(chip.minY - panelHeight - 10, 8)
+                            return CGPoint(x: x, y: y)
+                        }
+                        return CGPoint(x: 12, y: max(geo.size.height - panelHeight - 84, 8))
+                    }
+                }()
+                ZStack(alignment: .topLeading) {
+                    Color.black.opacity(0.001)
+                        .contentShape(Rectangle())
+                        .onTapGesture { closeModelPicker() }
+
+                    modelPickerPanel(width: panelWidth)
+                        .offset(x: origin.x, y: origin.y)
+                        .transition(.opacity.combined(with: .scale(scale: 0.95)))
+                }
+            }
+            .transition(.opacity)
+        }
+    }
+
+    func modelPickerPanel(width: CGFloat) -> some View {
+        let providers = store.selectableProviders
+        let listHeight = modelPickerListHeight
+        return VStack(alignment: .leading, spacing: 0) {
+            if providers.isEmpty {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("还没有可用的模型")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(WeReadColors.ink)
+                    Text("先配置供应商并勾选模型")
+                        .font(.system(size: 11))
+                        .foregroundStyle(WeReadColors.mutedText)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 6)
+
+                Rectangle()
+                    .fill(WeReadColors.hairline)
+                    .frame(height: 0.5)
+
+                modelPickerManageRow(title: "去配置供应商与模型", systemImage: "plus.circle")
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(providers.enumerated()), id: \.element.id) { index, provider in
+                            if index > 0 {
+                                Rectangle()
+                                    .fill(WeReadColors.hairline.opacity(0.75))
+                                    .frame(height: 0.5)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                            }
+
+                            Text(provider.name)
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(WeReadColors.mutedSoftText)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 12)
+                                .padding(.top, 7)
+                                .padding(.bottom, 2)
+
+                            ForEach(provider.selectedModels) { model in
+                                let isCurrent = store.activeSelection?.provider.id == provider.id
+                                    && store.activeSelection?.model.id == model.id
+                                Button {
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    store.selectModel(providerID: provider.id, modelID: model.id)
+                                    closeModelPicker()
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Text(model.effectiveDisplayName)
+                                            .font(.system(size: 13, weight: isCurrent ? .semibold : .regular))
+                                            .foregroundStyle(isCurrent ? WeReadColors.accent : WeReadColors.ink)
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
+                                        Spacer(minLength: 4)
+                                        if isCurrent {
+                                            Image(systemName: "checkmark")
+                                                .font(.system(size: 10.5, weight: .bold))
+                                                .foregroundStyle(WeReadColors.accent)
+                                        }
+                                    }
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 6)
+                                    .background(
+                                        isCurrent
+                                            ? WeReadColors.accent.opacity(colorScheme == .dark ? 0.16 : 0.10)
+                                            : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    )
+                                    .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                }
+                                .buttonStyle(.plain)
+                                .padding(.horizontal, 5)
+                                .accessibilityLabel(model.effectiveDisplayName)
+                                .accessibilityAddTraits(isCurrent ? .isSelected : [])
                             }
                         }
                     }
+                    .padding(.vertical, 5)
                 }
+                .frame(height: listHeight)
+                .scrollBounceBehavior(.basedOnSize)
+
+                Rectangle()
+                    .fill(WeReadColors.hairline)
+                    .frame(height: 0.5)
+
+                modelPickerManageRow(title: "管理供应商与模型…", systemImage: "slider.horizontal.3")
             }
-            Divider()
-            Button {
-                openLLMSettings(tab: .models)
-            } label: {
-                Label("管理供应商与模型…", systemImage: "slider.horizontal.3")
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "cpu")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(WeReadColors.accent)
-                Text(currentModelLabel)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Image(systemName: "chevron.down")
-                    .font(.system(size: 8, weight: .bold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
-            .background(WeReadColors.accent.opacity(colorScheme == .dark ? 0.18 : 0.10), in: Capsule())
-            .overlay(
-                Capsule()
-                    .stroke(WeReadColors.accent.opacity(colorScheme == .dark ? 0.35 : 0.22), lineWidth: 0.75)
-            )
-            .contentShape(Capsule())
         }
-        .accessibilityLabel("切换模型，当前 \(currentModelLabel)")
+        .frame(width: width)
+        .background(
+            WeReadColors.cardBackground,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(WeReadColors.cardBorder(for: colorScheme), lineWidth: 0.75)
+        )
+        .shadow(
+            color: Color.black.opacity(colorScheme == .dark ? 0.38 : 0.13),
+            radius: 16,
+            x: 0,
+            y: 7
+        )
+    }
+
+    private func modelPickerManageRow(title: String, systemImage: String) -> some View {
+        Button {
+            closeModelPicker()
+            openLLMSettings(tab: .models)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(WeReadColors.accent)
+                Text(title)
+                    .font(.system(size: 12.5, weight: .medium))
+                    .foregroundStyle(WeReadColors.bodyText)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(WeReadColors.mutedSoftText)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     var missingProviderBanner: some View {

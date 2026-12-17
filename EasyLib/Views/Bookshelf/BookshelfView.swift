@@ -3,36 +3,49 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-private enum BookshelfTab: Hashable, Identifiable {
-    case defaultOrder
-    case recentAdded
-    case progress
-    case reading
-    case unread
-    case title
-    case format(BookFormat)
-
-    var id: String {
-        switch self {
-        case .defaultOrder: return "default"
-        case .recentAdded: return "recentAdded"
-        case .progress: return "progress"
-        case .reading: return "reading"
-        case .unread: return "unread"
-        case .title: return "title"
-        case .format(let format): return "fmt-\(format.rawValue)"
-        }
+struct ShelfQuery: Hashable {
+    enum Status: String, CaseIterable, Identifiable {
+        case all = "全部", reading = "在读", unread = "未读", finished = "读完"
+        var id: Self { self }
     }
 
-    var title: String {
-        switch self {
-        case .defaultOrder: return "默认"
-        case .recentAdded: return "更新"
-        case .progress: return "进度"
-        case .reading: return "在读"
-        case .unread: return "未读"
-        case .title: return "书名"
-        case .format(let format): return format.displayName
+    enum Order: String, CaseIterable {
+        case recent = "最近阅读", added = "最近添加", progress = "阅读进度", title = "书名"
+    }
+
+    var status = Status.all
+    var order = Order.recent
+    var format: BookFormat?
+    var category: String?
+    var text = ""
+
+    static func status(of book: Book) -> Status {
+        if book.progress >= 0.999 { return .finished }
+        let started = book.progress > 0.00001 || book.currentChapterIndex > 0 ||
+            book.currentChapterProgress > 0.01 || book.readingSeconds >= 5
+        return started ? .reading : .unread
+    }
+
+    func results(in books: [Book]) -> [Book] {
+        let term = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return books.filter { book in
+            (status == .all || Self.status(of: book) == status) &&
+            (category == nil || category == book.category) &&
+            (format == nil || format == book.format) &&
+            (term.isEmpty || book.title.localizedStandardContains(term) || book.author.localizedStandardContains(term))
+        }.sorted { lhs, rhs in
+            if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+            switch order {
+            case .recent:
+                if lhs.lastOpenedAt != rhs.lastOpenedAt {
+                    return (lhs.lastOpenedAt ?? .distantPast) > (rhs.lastOpenedAt ?? .distantPast)
+                }
+            case .added: return lhs.addedAt > rhs.addedAt
+            case .progress:
+                if lhs.progress != rhs.progress { return lhs.progress > rhs.progress }
+            case .title: return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+            }
+            return lhs.sortDate > rhs.sortDate
         }
     }
 }
@@ -48,10 +61,13 @@ struct BookshelfView: View {
     @Query(sort: \Book.addedAt, order: .reverse) private var allBooks: [Book]
     @Query(sort: \ReadingSession.startedAt, order: .reverse) private var sessions: [ReadingSession]
 
-    @State private var searchText = ""
+    @State private var query = ShelfQuery()
+    @State private var newCategory = ""
+    @State private var categoryTargets: Set<UUID> = []
+    @State private var creatingCategory = false
+    @AppStorage("shelf.showRecent") private var showRecent = true
     @FocusState private var isSearchFocused: Bool
     @State private var isKeyboardVisible = false
-    @State private var selectedTab: BookshelfTab = .defaultOrder
     @State private var showFileImporter = false
     @State private var showWiFiTransfer = false
     @State private var activeBook: Book?
@@ -87,78 +103,34 @@ struct BookshelfView: View {
         allBooks.filter { !$0.isLibraryArticle }
     }
 
-    private func isBookStarted(_ book: Book) -> Bool {
-        book.progress > 0.00001 || book.currentChapterIndex > 0 || book.currentChapterProgress > 0.01 || book.readingSeconds >= 5
+    private var displayedBooks: [Book] { query.results(in: shelfBooks) }
+
+    private var categories: [String] {
+        Set(shelfBooks.map(\.category)).subtracting(["默认", ""]).sorted {
+            $0.localizedStandardCompare($1) == .orderedAscending
+        }
     }
 
-    private var availableTabs: [BookshelfTab] {
-        var tabs: [BookshelfTab] = [.defaultOrder, .recentAdded, .progress, .reading, .unread, .title]
-        for format in BookFormat.allCases {
-            if shelfBooks.contains(where: { $0.format == format }) {
-                tabs.append(.format(format))
-            }
-        }
-        return tabs
-    }
-
-    private var displayedBooks: [Book] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-
-        let filtered = shelfBooks.filter { book in
-            switch selectedTab {
-            case .defaultOrder, .recentAdded, .progress, .title:
-                break
-            case .reading:
-                if !isBookStarted(book) || book.progress >= 0.999 { return false }
-            case .unread:
-                if isBookStarted(book) { return false }
-            case .format(let format):
-                if book.format != format { return false }
-            }
-
-            if !query.isEmpty {
-                return book.title.lowercased().contains(query) || book.author.lowercased().contains(query)
-            }
-            return true
-        }
-
-        return filtered.sorted { lhs, rhs in
-            if lhs.isPinned != rhs.isPinned {
-                return lhs.isPinned && !rhs.isPinned
-            }
-            switch selectedTab {
-            case .defaultOrder, .reading, .unread, .format:
-                return lhs.sortDate > rhs.sortDate
-            case .recentAdded:
-                return lhs.addedAt > rhs.addedAt
-            case .progress:
-                if abs(lhs.progress - rhs.progress) > 0.0001 {
-                    return lhs.progress > rhs.progress
-                }
-                return lhs.sortDate > rhs.sortDate
-            case .title:
-                return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
-            }
-        }
+    private var recentBooks: [Book] {
+        guard showRecent, !isManaging, !isSearchFocused, query == ShelfQuery() else { return [] }
+        return Array(shelfBooks.filter { $0.lastOpenedAt != nil && ShelfQuery.status(of: $0) == .reading }
+            .sorted { ($0.lastOpenedAt ?? .distantPast) > ($1.lastOpenedAt ?? .distantPast) }.prefix(6))
     }
 
     private var gridColumns: [GridItem] {
         WeReadAdaptiveLayout.bookshelfGridColumns(isRegular: isRegularWidth)
     }
 
-    private var showsProgressSubtitleInGrid: Bool {
-        selectedTab == .progress || selectedTab == .reading
-    }
-
     var body: some View {
+        let books = displayedBooks
         NavigationStack {
             VStack(spacing: 0) {
-                weReadHeader
+                weReadHeader(books: books)
 
                 if shelfBooks.isEmpty {
                     emptyShelfView
                 } else {
-                    shelfContentView
+                    shelfContentView(books: books)
                 }
             }
             .background(WeReadColors.shelfBackground)
@@ -180,6 +152,14 @@ struct BookshelfView: View {
             }
             .fullScreenCover(item: $activeBook) { book in
                 ReaderContainerView(book: book)
+            }
+            .alert("新建分类", isPresented: $creatingCategory) {
+                TextField("分类名称", text: $newCategory)
+                Button("取消", role: .cancel) { categoryTargets.removeAll() }
+                Button("移入") { categorize(categoryTargets, as: newCategory) }
+                    .disabled(newCategory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            } message: {
+                Text("将 \(categoryTargets.count) 本书移入这个分类，每本书只属于一个分类。")
             }
             .alert("编辑书籍信息", isPresented: Binding(
                 get: { editingBook != nil },
@@ -280,6 +260,14 @@ struct BookshelfView: View {
                     isDropTargeted = targeted
                 }
             }
+            .onChange(of: books.map(\.id)) { _, visibleIDs in
+                if let category = query.category, !shelfBooks.contains(where: { $0.category == category }) {
+                    query.category = nil
+                }
+                guard isManaging else { return }
+                selectedBookIDs.formIntersection(visibleIDs)
+                if shelfBooks.isEmpty { isManaging = false }
+            }
             .onDisappear {
                 dismissKeyboard()
             }
@@ -292,234 +280,226 @@ struct BookshelfView: View {
         }
     }
 
-    // MARK: - WeRead-Style Minimalist Header
+    // MARK: - Shelf controls
 
-    private var weReadHeader: some View {
+    private func weReadHeader(books: [Book]) -> some View {
         VStack(spacing: 0) {
-            // 1. Unified search capsule (WeRead style: icon + input + vertical divider + quick action)
-            HStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 14.5, weight: .medium))
-                        .foregroundStyle(.secondary.opacity(0.85))
-
-                    TextField("搜索书名或作者", text: $searchText)
-                        .font(.system(size: 15))
-                        .focused($isSearchFocused)
-                        .submitLabel(.search)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .onSubmit {
-                            dismissKeyboard()
-                        }
-
-                    if !searchText.isEmpty {
-                        Button {
-                            searchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 15))
-                                .foregroundStyle(.tertiary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("清空搜索")
-                    }
-
-                    if !isSearchFocused && searchText.isEmpty {
-                        Rectangle()
-                            .fill(Color.primary.opacity(0.10))
-                            .frame(width: 0.8, height: 15)
-                            .padding(.horizontal, 2)
-
-                        Button {
-                            showWiFiTransfer = true
-                        } label: {
-                            Text("传书")
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 4)
-                                .padding(.vertical, 2)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Wi-Fi 传书")
-                    }
-                }
-                .padding(.horizontal, 14)
-                .frame(height: 40)
-                .background(WeReadColors.searchPillBackground, in: Capsule())
-                .overlay(
-                    Capsule()
-                        .strokeBorder(WeReadColors.cardBorder(for: colorScheme), lineWidth: 0.75)
-                )
-
-                if isSearchFocused || !searchText.isEmpty {
-                    Button("取消") {
-                        searchText = ""
-                        dismissKeyboard()
-                    }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(WeReadColors.accent)
-                    .padding(.vertical, 6)
-                    .contentShape(Rectangle())
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
-                }
+            if !isSearchFocused || isRegularWidth {
+                shelfToolbar(books: books)
+            } else {
+                Color.clear.frame(height: 8)
             }
-            .animation(.easeOut(duration: 0.18), value: isSearchFocused || !searchText.isEmpty)
-            .padding(.horizontal, horizontalPadding)
-            .padding(.top, 8)
-            .padding(.bottom, 14)
 
-            // 2. Title + clean inline icon actions ("书架"  ...  ⊕导入  ⊙选择)
-            HStack(alignment: .center, spacing: 14) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(isManaging ? "已选 \(selectedBookIDs.count) 本" : "书架")
-                        .font(EasyLibTypography.editorialHeading(size: 23, weight: .medium))
-                        .foregroundStyle(WeReadColors.ink)
-
-                    if !isManaging && todayReadingSeconds >= 60 {
-                        Text("今日 \(ReadingStatsHelper.formatShortDuration(todayReadingSeconds))")
-                            .font(.system(size: 12, weight: .medium).monospacedDigit())
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-
-                Spacer(minLength: 8)
-
-                if isManaging {
-                    let allSelected = !displayedBooks.isEmpty && selectedBookIDs.count == displayedBooks.count
-                    Button(allSelected ? "取消全选" : "全选") {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        if allSelected {
-                            selectedBookIDs.removeAll()
-                        } else {
-                            selectedBookIDs = Set(displayedBooks.map(\.id))
-                        }
-                    }
-                    .font(.system(size: 14.5, weight: .medium))
-                    .foregroundStyle(.primary)
-
-                    Button("完成") {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
-                            isManaging = false
-                            selectedBookIDs.removeAll()
-                        }
-                    }
-                    .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundStyle(WeReadColors.accent)
-                } else {
-                    Menu {
-                        Button {
-                            showFileImporter = true
-                        } label: {
-                            Label("从「文件」/ iCloud 导入", systemImage: "folder")
-                        }
-
-                        Button {
-                            showWiFiTransfer = true
-                        } label: {
-                            Label("Wi-Fi 电脑网页传书", systemImage: "wifi")
-                        }
-
-                        Button {
-                            Task {
-                                let count = await BookImportService.scanSharedFolders(modelContext: modelContext)
-                                showToast(count > 0 ? "已导入 \(count) 本新书" : "共享目录暂无新文件")
-                            }
-                        } label: {
-                            Label("扫描 Finder / AirDrop 文件", systemImage: "arrow.triangle.2.circlepath")
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "plus.circle")
-                                .font(.system(size: 15, weight: .regular))
-                            Text("导入")
-                                .font(.system(size: 14.5, weight: .regular))
-                        }
-                        .foregroundStyle(.primary.opacity(0.82))
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
-                    }
-
-                    if !shelfBooks.isEmpty {
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
-                                isManaging = true
-                            }
-                        } label: {
-                            HStack(spacing: 4) {
-                                Image(systemName: "checkmark.circle")
-                                    .font(.system(size: 15, weight: .regular))
-                                Text("选择")
-                                    .font(.system(size: 14.5, weight: .regular))
-                            }
-                            .foregroundStyle(.primary.opacity(0.82))
-                            .padding(.vertical, 4)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            withAnimation(.easeInOut(duration: 0.18)) {
-                                settings.isGridMode.toggle()
-                            }
-                        } label: {
-                            Image(systemName: settings.isGridMode ? "list.bullet" : "square.grid.3x3")
-                                .font(.system(size: 14.5, weight: .regular))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 26, height: 26)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(settings.isGridMode ? "切换列表视图" : "切换封面网格")
-                    }
-                }
-            }
-            .contentShape(Rectangle())
-            .simultaneousGesture(
-                TapGesture().onEnded {
-                    if isAnyKeyboardActive {
-                        dismissKeyboard()
-                    }
-                }
-            )
-            .padding(.horizontal, horizontalPadding)
-            .padding(.bottom, shelfBooks.isEmpty ? 10 : 12)
-
-            // 3. Pure-text horizontal sort & filter strip (WeRead style: 默认 更新 进度 在读 未读 书名 ...)
             if !shelfBooks.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 22) {
-                        ForEach(availableTabs) { tab in
-                            let isSelected = selectedTab == tab
-                            Button {
-                                if isAnyKeyboardActive {
-                                    dismissKeyboard()
-                                }
-                                guard selectedTab != tab else { return }
-                                UISelectionFeedbackGenerator().selectionChanged()
-                                withAnimation(.easeInOut(duration: 0.18)) {
-                                    selectedTab = tab
-                                }
-                            } label: {
-                                Text(tab.title)
-                                    .font(.system(size: 15.5, weight: isSelected ? .semibold : .regular))
-                                    .foregroundStyle(isSelected ? WeReadColors.accent : .secondary)
-                                    .padding(.vertical, 4)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
+                searchBar
+                HStack(spacing: 8) {
+                    WeReadUnderlineTabs(tabs: ShelfQuery.Status.allCases, selection: $query.status,
+                                        title: { $0.rawValue }, spacing: 16)
+                    Spacer(minLength: 0)
+                    Menu {
+                        Picker("排序", selection: $query.order) {
+                            ForEach(ShelfQuery.Order.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }
+                        Picker("分类", selection: $query.category) {
+                            Text("所有分类").tag(nil as String?)
+                            Text("未分类").tag(Optional("默认"))
+                            ForEach(categories, id: \.self) { Text($0).tag(Optional($0)) }
+                        }
+                        Picker("格式", selection: $query.format) {
+                            Text("不限格式").tag(nil as BookFormat?)
+                            ForEach(BookFormat.allCases) { Text($0.displayName).tag(Optional($0)) }
+                        }
+                        Toggle("显示继续阅读", isOn: $showRecent)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text(query.format?.displayName ?? query.order.rawValue)
+                                .font(.caption.weight(.medium)).lineLimit(1)
+                            Image(systemName: "slider.horizontal.3")
+                        }
+                        .foregroundStyle(query.category == nil && query.format == nil && query.order == .recent ? WeReadColors.mutedText : WeReadColors.accent)
+                        .frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
                     }
+                    .accessibilityLabel("排序、分类和格式")
+                    .accessibilityValue("\(query.order.rawValue)，\(query.format?.displayName ?? "不限格式")")
+                }
+                .padding(.horizontal, horizontalPadding)
+                .onChange(of: query.status) { _, _ in dismissKeyboard() }
+                if let category = query.category {
+                    Button { query.category = nil } label: {
+                        HStack {
+                            Image(systemName: "folder")
+                            Text(category == "默认" ? "未分类" : category).lineLimit(1)
+                            Image(systemName: "xmark.circle.fill")
+                        }
+                        .font(.subheadline.weight(.medium)).foregroundStyle(WeReadColors.accentActive)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(WeReadColors.secondaryCardBackground, in: Capsule())
+                    }
+                    .accessibilityHint("清除分类筛选")
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, horizontalPadding)
                 }
-                .padding(.bottom, 10)
             }
         }
         .background(WeReadColors.shelfBackground)
+    }
+
+    private func shelfToolbar(books: [Book]) -> some View {
+        HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(isManaging ? "已选 \(selectedBookIDs.count) 本" : "书架")
+                    .font(isManaging ? EasyLibTypography.displayMedium : EasyLibTypography.displayLarge)
+                    .foregroundStyle(WeReadColors.ink)
+                if !isManaging && !shelfBooks.isEmpty {
+                    let today = todayReadingSeconds
+                    Text("\(books.count) 本" + (today >= 60 ? " · 今日 \(ReadingStatsHelper.formatShortDuration(today))" : ""))
+                        .font(.caption.monospacedDigit()).foregroundStyle(WeReadColors.mutedText)
+                        .lineLimit(1).minimumScaleFactor(0.85)
+                }
+            }
+            Spacer(minLength: 0)
+            if isManaging {
+                let visible = Set(books.map(\.id))
+                let allSelected = !visible.isEmpty && selectedBookIDs == visible
+                Button(allSelected ? "取消全选" : "全选") {
+                    selectedBookIDs = allSelected ? [] : visible
+                }
+                .disabled(visible.isEmpty)
+                .frame(minWidth: 54, minHeight: 44)
+                Button("完成") {
+                    isManaging = false
+                    selectedBookIDs.removeAll()
+                }
+                .fontWeight(.semibold)
+                .frame(minWidth: 44, minHeight: 44)
+            } else {
+                if !shelfBooks.isEmpty {
+                    Button {
+                        settings.isGridMode.toggle()
+                    } label: {
+                        Image(systemName: settings.isGridMode ? "list.bullet" : "square.grid.2x2")
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel(settings.isGridMode ? "切换列表视图" : "切换封面网格")
+                    Button {
+                        dismissKeyboard()
+                        isManaging = true
+                    } label: {
+                        Image(systemName: "checkmark.circle")
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("批量选择")
+                }
+                Menu {
+                    Button {
+                        showFileImporter = true
+                    } label: {
+                        Label("从「文件」/ iCloud 导入", systemImage: "folder")
+                    }
+
+                    Button {
+                        showWiFiTransfer = true
+                    } label: {
+                        Label("Wi-Fi 电脑网页传书", systemImage: "wifi")
+                    }
+
+                    Button {
+                        Task {
+                            let count = await BookImportService.scanSharedFolders(modelContext: modelContext)
+                            showToast(count > 0 ? "已导入 \(count) 本新书" : "共享目录暂无新文件")
+                        }
+                    } label: {
+                        Label("扫描 Finder / AirDrop 文件", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                } label: {
+                    Label("导入", systemImage: "plus")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(WeReadColors.ink)
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .background(WeReadColors.secondaryCardBackground, in: Capsule())
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                }
+            }
+        }
+        .tint(WeReadColors.bodyText)
+        .padding(.horizontal, horizontalPadding)
+        .padding(.vertical, 10)
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 14.5, weight: .medium))
+                    .foregroundStyle(WeReadColors.mutedText)
+
+                TextField("搜索书名或作者", text: $query.text)
+                    .font(.system(size: 15))
+                    .focused($isSearchFocused)
+                    .submitLabel(.search)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onSubmit {
+                        dismissKeyboard()
+                    }
+
+                if !query.text.isEmpty {
+                    Button {
+                        query.text = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 15))
+                            .foregroundStyle(WeReadColors.mutedText)
+                            .frame(width: 32, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("清空搜索")
+                }
+
+                if !isSearchFocused && query.text.isEmpty {
+                    Rectangle()
+                        .fill(WeReadColors.hairline)
+                        .frame(width: 0.8, height: 15)
+                        .padding(.horizontal, 2)
+
+                    Button {
+                        showWiFiTransfer = true
+                    } label: {
+                        Label("传书", systemImage: "wifi")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 4)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Wi-Fi 传书")
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 44)
+            .background(WeReadColors.searchPillBackground, in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(WeReadColors.cardBorder(for: colorScheme), lineWidth: 0.75)
+            )
+
+            if isSearchFocused || !query.text.isEmpty {
+                Button("取消") {
+                    query.text = ""
+                    dismissKeyboard()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(WeReadColors.accent)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.18), value: isSearchFocused || !query.text.isEmpty)
+        .padding(.horizontal, horizontalPadding)
+        .padding(.bottom, 8)
     }
 
     // MARK: - Batch Manage Bottom Bar
@@ -553,6 +533,16 @@ struct BookshelfView: View {
             }
             .disabled(disabled)
 
+            Menu {
+                categoryActions(selectedBookIDs)
+            } label: {
+                VStack(spacing: 3) {
+                    Image(systemName: "folder").font(.subheadline)
+                    Text("分类").font(.caption2)
+                }
+                .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .disabled(disabled)
             Button(role: .destructive) {
                 showBatchDeleteConfirm = true
             } label: {
@@ -591,10 +581,10 @@ struct BookshelfView: View {
                 }
 
                 VStack(spacing: 8) {
-                    Text("书架还是空的")
+                    Text("导入第一本书")
                         .font(EasyLibTypography.displayMedium)
                         .foregroundStyle(WeReadColors.ink)
-                    Text("支持 EPUB、PDF、TXT 电子书，全部离线本地存储，\n像翻开纸质书一样安静阅读。")
+                    Text("支持 EPUB、PDF 和 TXT，书籍保存在本机。")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -682,32 +672,87 @@ struct BookshelfView: View {
 
     // MARK: - Main Bookshelf Grid & List
 
-    private var shelfContentView: some View {
+    private func resumeCard(_ book: Book) -> some View {
+        Button { openBook(book) } label: {
+            HStack(spacing: 16) {
+                BookCoverView(book: book).frame(width: 62)
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("继续阅读", systemImage: "book.pages")
+                        .font(.caption.weight(.semibold)).foregroundStyle(WeReadColors.accentActive)
+                    Text(book.title).font(EasyLibTypography.displaySmall)
+                        .foregroundStyle(WeReadColors.ink).lineLimit(2)
+                    HStack(spacing: 10) {
+                        ProgressView(value: min(max(book.progress, 0), 1)).tint(WeReadColors.accent)
+                        Text(book.progressPercentageText).font(.caption.monospacedDigit())
+                            .foregroundStyle(WeReadColors.mutedText)
+                    }
+                }
+                Image(systemName: "chevron.right").font(.footnote).foregroundStyle(WeReadColors.mutedText)
+            }
+            .weReadCard(cornerRadius: 18, padding: 14)
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder private var recentShelf: some View {
+        let recent = recentBooks
+        if !recent.isEmpty {
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 12) {
+                    ForEach(recent) { book in
+                        resumeCard(book)
+                            .containerRelativeFrame(.horizontal) { length, _ in
+                                if recent.count == 1 { return length }
+                                return length >= 540 ? (length - 12) / 2 : length - 28
+                            }
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .contentMargins(.horizontal, horizontalPadding, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            .padding(.vertical, 4)
+            .padding(.bottom, 8)
+        }
+    }
+
+    private func shelfContentView(books: [Book]) -> some View {
         ScrollView {
-            Group {
-                if displayedBooks.isEmpty {
-                    ContentUnavailableView.search(text: searchText.isEmpty ? selectedTab.title : searchText)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 56)
+            VStack(spacing: 8) {
+                recentShelf
+                if books.isEmpty {
+                    VStack(spacing: 14) {
+                        Image(systemName: "magnifyingglass").font(.title).foregroundStyle(WeReadColors.mutedText)
+                        Text("没有符合条件的书").font(EasyLibTypography.displaySmall)
+                            .foregroundStyle(WeReadColors.ink)
+                        Button("显示全部书籍") {
+                            dismissKeyboard()
+                            query = ShelfQuery(order: query.order)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                    .frame(maxWidth: .infinity).padding(.top, 44)
                 } else if settings.isGridMode {
                     LazyVGrid(columns: gridColumns, spacing: isRegularWidth ? 28 : 22) {
-                        ForEach(displayedBooks) { book in
+                        ForEach(books) { book in
                             gridBookCell(book)
                         }
                     }
                     .padding(.horizontal, horizontalPadding)
                 } else if isRegularWidth {
                     LazyVGrid(columns: WeReadAdaptiveLayout.cardGridColumns(minWidth: 340, spacing: 14), spacing: 14) {
-                        ForEach(displayedBooks) { book in
+                        ForEach(books) { book in
                             listBookRow(book)
                         }
                     }
                     .padding(.horizontal, horizontalPadding)
                 } else {
                     LazyVStack(spacing: 0) {
-                        ForEach(Array(displayedBooks.enumerated()), id: \.element.id) { index, book in
+                        ForEach(Array(books.enumerated()), id: \.element.id) { index, book in
                             listBookRow(book)
-                            if index < displayedBooks.count - 1 {
+                            if index < books.count - 1 {
                                 Divider()
                                     .padding(.leading, 84)
                             }
@@ -720,6 +765,7 @@ struct BookshelfView: View {
             .padding(.bottom, 32)
         }
         .scrollDismissesKeyboard(.immediately)
+        .id(query)
         .contentShape(Rectangle())
         .simultaneousGesture(
             TapGesture().onEnded {
@@ -733,7 +779,7 @@ struct BookshelfView: View {
     private func gridBookCell(_ book: Book) -> some View {
         let isSelected = selectedBookIDs.contains(book.id)
         let isFinished = book.progress >= 0.999
-        let started = isBookStarted(book)
+        let started = ShelfQuery.status(of: book) != .unread
 
         return Button {
             if isManaging {
@@ -774,49 +820,31 @@ struct BookshelfView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .center, spacing: 4) {
-                        if !isFinished {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(Color.secondary.opacity(colorScheme == .dark ? 0.55 : 0.40))
-                        }
-
-                        Text(book.title)
-                            .font(.system(size: 13.5, weight: .regular))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-
-                    if showsProgressSubtitleInGrid {
-                        Text(isFinished ? "已读完" : (started ? "已读 \(book.progressPercentageText)" : "未读"))
-                            .font(.system(size: 11, weight: .regular).monospacedDigit())
-                            .foregroundStyle(isFinished ? WeReadColors.bookmarkGold : .secondary)
-                            .lineLimit(1)
-                    }
+                    Text(book.title)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(WeReadColors.ink).lineLimit(1)
+                    Text(isFinished ? "已读完" : (started ? "已读 \(book.progressPercentageText)" : "\(book.format.displayName) · 未读"))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(isFinished ? WeReadColors.bookmarkGold : WeReadColors.mutedText)
+                        .lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isManaging && isSelected ? .isSelected : [])
         .contextMenu {
-            bookContextMenu(book)
+            if !isManaging { bookContextMenu(book) }
         }
     }
 
     private func listBookRow(_ book: Book) -> some View {
         let isSelected = selectedBookIDs.contains(book.id)
-        let started = isBookStarted(book)
+        let started = ShelfQuery.status(of: book) != .unread
         let isFinished = book.progress >= 0.999
 
         return HStack(spacing: 12) {
-            if isManaging {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(isSelected ? WeReadColors.accent : .secondary)
-            }
-
             Button {
                 if isManaging {
                     toggleSelection(book)
@@ -825,6 +853,11 @@ struct BookshelfView: View {
                 }
             } label: {
                 HStack(spacing: 14) {
+                    if isManaging {
+                        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                            .font(.title3)
+                            .foregroundStyle(isSelected ? WeReadColors.accent : WeReadColors.mutedText)
+                    }
                     BookCoverView(
                         book: book,
                         cornerRadius: 4,
@@ -870,6 +903,7 @@ struct BookshelfView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(isManaging && isSelected ? .isSelected : [])
 
             if !isManaging {
                 Menu {
@@ -878,7 +912,8 @@ struct BookshelfView: View {
                     Image(systemName: "ellipsis")
                         .font(.body)
                         .foregroundStyle(.secondary)
-                        .frame(width: 30, height: 30)
+                        .frame(width: 44, height: 44)
+                        .accessibilityLabel("书籍操作")
                         .contentShape(Rectangle())
                 }
             }
@@ -892,7 +927,7 @@ struct BookshelfView: View {
             in: RoundedRectangle(cornerRadius: 14, style: .continuous)
         )
         .contextMenu {
-            bookContextMenu(book)
+            if !isManaging { bookContextMenu(book) }
         }
     }
 
@@ -909,6 +944,12 @@ struct BookshelfView: View {
             try? modelContext.save()
         } label: {
             Label(book.isPinned ? "取消置顶" : "置顶到书架", systemImage: book.isPinned ? "pin.slash" : "pin")
+        }
+
+        Menu {
+            categoryActions([book.id])
+        } label: {
+            Label(book.category == "默认" ? "移入分类" : "分类 · \(book.category)", systemImage: "folder")
         }
 
         Button {
@@ -930,6 +971,37 @@ struct BookshelfView: View {
 
     // MARK: - Actions
 
+    @ViewBuilder private func categoryActions(_ ids: Set<UUID>) -> some View {
+        Button {
+            categoryTargets = ids
+            newCategory = ""
+            creatingCategory = true
+        } label: { Label("新建分类", systemImage: "folder.badge.plus") }
+        ForEach(categories, id: \.self) { name in
+            Button(name) { categorize(ids, as: name) }
+        }
+        Divider()
+        Button("移出分类") { categorize(ids, as: "默认") }
+    }
+
+    private func categorize(_ ids: Set<UUID>, as input: String) {
+        let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let targets = displayedBooks.filter { ids.contains($0.id) }
+        guard !name.isEmpty, !targets.isEmpty else { return }
+        let previous = targets.map(\.category)
+        for book in targets { book.category = name }
+        do {
+            try modelContext.save()
+            isManaging = false
+            selectedBookIDs.removeAll()
+            categoryTargets.removeAll()
+            showToast(name == "默认" ? "已移出分类" : "已将 \(targets.count) 本书移入「\(name)」")
+        } catch {
+            for (book, category) in zip(targets, previous) { book.category = category }
+            showToast("分类保存失败，请重试")
+        }
+    }
+
     private func toggleSelection(_ book: Book) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         if selectedBookIDs.contains(book.id) {
@@ -940,7 +1012,7 @@ struct BookshelfView: View {
     }
 
     private func batchTogglePin(pin: Bool) {
-        let targets = shelfBooks.filter { selectedBookIDs.contains($0.id) }
+        let targets = displayedBooks.filter { selectedBookIDs.contains($0.id) }
         for book in targets {
             book.isPinned = pin
         }
@@ -951,7 +1023,7 @@ struct BookshelfView: View {
     }
 
     private func deleteSelectedBooks() {
-        let targets = shelfBooks.filter { selectedBookIDs.contains($0.id) }
+        let targets = displayedBooks.filter { selectedBookIDs.contains($0.id) }
         for book in targets {
             BookImportService.deleteBook(book, modelContext: modelContext)
         }
