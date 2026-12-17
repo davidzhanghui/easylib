@@ -8,6 +8,7 @@ private enum AppMainTab: Int, CaseIterable, Identifiable {
     case chat = 2
     case quickNotes = 3
     case notes = 4
+    case metaphysics = 6
     case profile = 5
 
     var id: Int { rawValue }
@@ -19,6 +20,7 @@ private enum AppMainTab: Int, CaseIterable, Identifiable {
         case .chat: return "聊天"
         case .quickNotes: return "速记"
         case .notes: return "笔记"
+        case .metaphysics: return "命理"
         case .profile: return "我的"
         }
     }
@@ -30,6 +32,7 @@ private enum AppMainTab: Int, CaseIterable, Identifiable {
         case .chat: return "sparkles"
         case .quickNotes: return selected ? "lightbulb.fill" : "lightbulb"
         case .notes: return selected ? "quote.bubble.fill" : "quote.bubble"
+        case .metaphysics: return selected ? "circle.hexagongrid.fill" : "circle.hexagongrid"
         case .profile: return selected ? "person.fill" : "person"
         }
     }
@@ -43,10 +46,17 @@ struct MainTabView: View {
     @Environment(ReaderSettings.self) private var settings
 
     @AppStorage("easylib.ipad.sidebarCollapsed") private var isSidebarCollapsed = false
+    @AppStorage("easylib.metaphysics.pinnedTab") private var isMetaphysicsTabPinned = false
     @State private var selectedTab: Int = AppMainTab.bookshelf.rawValue
     @State private var visitedTabs: Set<Int> = [AppMainTab.bookshelf.rawValue]
     @State private var isKeyboardVisible = false
     @State private var toastMessage: String?
+
+    private var visibleTabs: [AppMainTab] {
+        isMetaphysicsTabPinned
+            ? AppMainTab.allCases
+            : AppMainTab.allCases.filter { $0 != .metaphysics }
+    }
 
     private var usesSidebarNavigation: Bool {
         horizontalSizeClass == .regular
@@ -58,6 +68,7 @@ struct MainTabView: View {
                 if usesSidebarNavigation {
                     HStack(spacing: 0) {
                         WeReadSidebarRail(
+                            tabs: visibleTabs,
                             selectedTab: $selectedTab,
                             isCollapsed: $isSidebarCollapsed
                         )
@@ -74,7 +85,7 @@ struct MainTabView: View {
                         tabContentHost
 
                         if !isKeyboardVisible {
-                            WeReadBottomTabBar(selectedTab: $selectedTab)
+                            WeReadBottomTabBar(tabs: visibleTabs, selectedTab: $selectedTab)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
                     }
@@ -97,6 +108,11 @@ struct MainTabView: View {
         .onChange(of: selectedTab) { _, newValue in
             visitedTabs.insert(newValue)
             dismissKeyboard()
+        }
+        .onChange(of: isMetaphysicsTabPinned) { _, pinned in
+            if !pinned && selectedTab == AppMainTab.metaphysics.rawValue {
+                selectedTab = AppMainTab.profile.rawValue
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             withAnimation(.easeOut(duration: 0.18)) {
@@ -151,6 +167,11 @@ struct MainTabView: View {
             if visitedTabs.contains(AppMainTab.notes.rawValue) {
                 tabSlot(tag: AppMainTab.notes.rawValue) {
                     AllNotesView()
+                }
+            }
+            if visitedTabs.contains(AppMainTab.metaphysics.rawValue) {
+                tabSlot(tag: AppMainTab.metaphysics.rawValue) {
+                    MetaphysicsHomeView(toastMessage: $toastMessage, showsNavigationStack: true)
                 }
             }
             if visitedTabs.contains(AppMainTab.profile.rawValue) {
@@ -219,12 +240,14 @@ struct MainTabView: View {
 }
 
 private struct WeReadBottomTabBar: View {
+    let tabs: [AppMainTab]
     @Binding var selectedTab: Int
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var selectedIcon
 
     var body: some View {
         HStack(spacing: 0) {
-            ForEach(AppMainTab.allCases) { tab in
+            ForEach(tabs) { tab in
                 let isSelected = selectedTab == tab.rawValue
                 Button {
                     if selectedTab != tab.rawValue {
@@ -236,9 +259,13 @@ private struct WeReadBottomTabBar: View {
                         Image(systemName: tab.symbolName(selected: isSelected))
                             .font(.system(size: 18, weight: isSelected ? .semibold : .regular))
                             .symbolVariant(isSelected ? .fill : .none)
-                            .scaleEffect(isSelected ? 1.06 : 1.0)
-                            .animation(.spring(response: 0.25, dampingFraction: 0.72), value: isSelected)
-                            .frame(height: 22)
+                            .frame(width: 42, height: 28)
+                            .background {
+                                if isSelected {
+                                    Capsule().fill(WeReadColors.accent.opacity(0.16))
+                                        .matchedGeometryEffect(id: "activeTab", in: selectedIcon)
+                                }
+                            }
 
                         Text(tab.title)
                             .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
@@ -255,6 +282,7 @@ private struct WeReadBottomTabBar: View {
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: selectedTab)
         .padding(.horizontal, 4)
         .background(
             WeReadColors.tabBarBackground
@@ -269,6 +297,7 @@ private struct WeReadBottomTabBar: View {
 }
 
 private struct WeReadSidebarRail: View {
+    let tabs: [AppMainTab]
     @Binding var selectedTab: Int
     @Binding var isCollapsed: Bool
     @Environment(\.colorScheme) private var colorScheme
@@ -308,7 +337,7 @@ private struct WeReadSidebarRail: View {
                     Image(systemName: isCollapsed ? "sidebar.leading" : "sidebar.left")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(.secondary)
-                        .frame(width: 34, height: 34)
+                        .frame(width: 44, height: 44)
                         .background(
                             WeReadColors.surfaceSoft,
                             in: RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -321,58 +350,61 @@ private struct WeReadSidebarRail: View {
             .padding(.top, 12)
 
             // Navigation items
-            VStack(spacing: 6) {
-                ForEach(AppMainTab.allCases) { tab in
-                    let isSelected = selectedTab == tab.rawValue
-                    Button {
-                        if selectedTab != tab.rawValue {
-                            UISelectionFeedbackGenerator().selectionChanged()
-                            selectedTab = tab.rawValue
-                        }
-                    } label: {
-                        Group {
-                            if isCollapsed {
-                                VStack(spacing: 4) {
-                                    Image(systemName: tab.symbolName(selected: isSelected))
-                                        .font(.system(size: 18, weight: isSelected ? .semibold : .regular))
-                                        .symbolVariant(isSelected ? .fill : .none)
-                                        .frame(height: 22)
-                                    Text(tab.title)
-                                        .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
-                                        .lineLimit(1)
-                                }
-                                .frame(width: 54, height: 50)
-                            } else {
-                                HStack(spacing: 12) {
-                                    Image(systemName: tab.symbolName(selected: isSelected))
-                                        .font(.system(size: 16.5, weight: isSelected ? .semibold : .regular))
-                                        .symbolVariant(isSelected ? .fill : .none)
-                                        .frame(width: 24)
-                                    Text(tab.title)
-                                        .font(.system(size: 15, weight: isSelected ? .semibold : .medium))
-                                        .lineLimit(1)
-                                    Spacer(minLength: 0)
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 10)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+            ScrollView {
+                VStack(spacing: 6) {
+                    ForEach(tabs) { tab in
+                        let isSelected = selectedTab == tab.rawValue
+                        Button {
+                            if selectedTab != tab.rawValue {
+                                UISelectionFeedbackGenerator().selectionChanged()
+                                selectedTab = tab.rawValue
                             }
+                        } label: {
+                            Group {
+                                if isCollapsed {
+                                    VStack(spacing: 4) {
+                                        Image(systemName: tab.symbolName(selected: isSelected))
+                                            .font(.system(size: 18, weight: isSelected ? .semibold : .regular))
+                                            .symbolVariant(isSelected ? .fill : .none)
+                                            .frame(height: 22)
+                                        Text(tab.title)
+                                            .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
+                                            .lineLimit(1)
+                                    }
+                                    .frame(width: 54, height: 50)
+                                } else {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: tab.symbolName(selected: isSelected))
+                                            .font(.system(size: 16.5, weight: isSelected ? .semibold : .regular))
+                                            .symbolVariant(isSelected ? .fill : .none)
+                                            .frame(width: 24)
+                                        Text(tab.title)
+                                            .font(.system(size: 15, weight: isSelected ? .semibold : .medium))
+                                            .lineLimit(1)
+                                        Spacer(minLength: 0)
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 10)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            }
+                            .foregroundStyle(isSelected ? WeReadColors.accent : WeReadColors.mutedText)
+                            .background(
+                                isSelected
+                                    ? WeReadColors.secondaryCardBackground
+                                    : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            )
+                            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
-                        .foregroundStyle(isSelected ? WeReadColors.accent : WeReadColors.mutedText)
-                        .background(
-                            isSelected
-                                ? WeReadColors.secondaryCardBackground
-                                : Color.clear,
-                            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(tab.title)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(tab.title)
-                    .accessibilityAddTraits(isSelected ? .isSelected : [])
                 }
+                .padding(.horizontal, isCollapsed ? 0 : 10)
             }
-            .padding(.horizontal, isCollapsed ? 0 : 10)
+            .scrollBounceBehavior(.basedOnSize)
 
             Spacer(minLength: 0)
         }

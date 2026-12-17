@@ -77,6 +77,7 @@ struct ProfileSettingsView: View {
                                     .frame(maxWidth: 420)
 
                                 VStack(spacing: 16) {
+                                    metaphysicsEntrySection
                                     syncAndBackupSection
                                     readingPreferencesSection
                                     notesAndMaintenanceSection
@@ -91,6 +92,7 @@ struct ProfileSettingsView: View {
                         VStack(spacing: 16) {
                             profileHeader
                             readingReportHeroCard
+                            metaphysicsEntrySection
                             syncAndBackupSection
                             readingPreferencesSection
                             notesAndMaintenanceSection
@@ -299,6 +301,51 @@ struct ProfileSettingsView: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - Personal Metaphysics Entry
+
+    private var metaphysicsEntrySection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionTitle("私人命理空间")
+
+            NavigationLink {
+                MetaphysicsHomeView(toastMessage: $toastMessage)
+            } label: {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) {
+                        WeReadIconBadge(systemName: "circle.hexagongrid.fill", color: WeReadColors.accent, size: 36, cornerRadius: 9)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("私人命理分析")
+                                .font(EasyLibTypography.editorialHeading(size: 17, weight: .medium))
+                                .foregroundStyle(WeReadColors.ink)
+                            Text("本地精准排盘 · 档案隐私隔离 · 支持 AI 深度解盘")
+                                .font(.caption2)
+                                .foregroundStyle(WeReadColors.mutedText)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+
+                    HStack(spacing: 6) {
+                        ForEach(MetaphysicsSystem.allCases) { sys in
+                            Text(sys.shortTitle)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(sys.accentColor)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(sys.accentColor.opacity(0.11), in: Capsule())
+                        }
+                    }
+                }
+                .padding(14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .weReadCard(cornerRadius: 16)
+        }
     }
 
     // MARK: - Sync & Backup Section
