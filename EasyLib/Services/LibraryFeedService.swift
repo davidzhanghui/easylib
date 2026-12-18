@@ -36,19 +36,7 @@ enum LibraryFeedService {
             id: "x-article-cf",
             title: "X 长文深度研读库（Cloudflare）",
             url: "https://x-article-translate.zkf15138.workers.dev/catalog.json",
-            note: "默认推荐 · 全球 CDN 加速"
-        ),
-        LibraryFeedPreset(
-            id: "x-article-vercel",
-            title: "X 长文深度研读库（Vercel）",
-            url: "https://x-article-translate.vercel.app/catalog.json",
-            note: "备用镜像 · Vercel"
-        ),
-        LibraryFeedPreset(
-            id: "x-article-gh",
-            title: "X 长文深度研读库（GitHub Pages）",
-            url: "https://davidzhanghui.github.io/x-article-translate/catalog.json",
-            note: "备用镜像 · GitHub Pages"
+            note: "唯一实时主源 · R2 托管 EPUB 与原图（Vercel / GitHub Pages 镜像已停更）"
         )
     ]
 
@@ -106,16 +94,19 @@ enum LibraryFeedService {
         return defaultFeed
     }
 
-    static func groupArticlesByYearMonth(_ articles: [RemoteLibraryArticle]) -> [LibraryArticleMonthGroup] {
+    static func groupArticlesByYearMonth(
+        _ articles: [RemoteLibraryArticle],
+        sortOrder: LibraryArticleSortOrder = .publishedAt
+    ) -> [LibraryArticleMonthGroup] {
         var bucketOrder: [String] = []
         var buckets: [String: [RemoteLibraryArticle]] = [:]
         var titles: [String: String] = [:]
 
         for article in articles {
-            let key = article.yearMonthKey
+            let key = article.yearMonthKey(for: sortOrder)
             if buckets[key] == nil {
                 bucketOrder.append(key)
-                titles[key] = article.yearMonthTitle
+                titles[key] = article.yearMonthTitle(for: sortOrder)
             }
             buckets[key, default: []].append(article)
         }
@@ -128,6 +119,11 @@ enum LibraryFeedService {
 
         return sortedKeys.map { key in
             let sortedArticles = (buckets[key] ?? []).sorted { lhs, rhs in
+                let lt = lhs.sortTimestamp(for: sortOrder)
+                let rt = rhs.sortTimestamp(for: sortOrder)
+                if lt != rt {
+                    return lt > rt
+                }
                 if lhs.publishedAt != rhs.publishedAt {
                     return lhs.publishedAt > rhs.publishedAt
                 }

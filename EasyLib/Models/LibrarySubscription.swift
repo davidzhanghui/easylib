@@ -57,12 +57,20 @@ struct RemoteLibraryCatalog: Codable, Equatable {
     let items: [RemoteLibraryArticle]
 }
 
+enum LibraryArticleSortOrder: String, CaseIterable, Identifiable {
+    case addedAt = "最新入库"
+    case publishedAt = "原文发布"
+
+    var id: String { rawValue }
+}
+
 struct RemoteLibraryArticle: Codable, Identifiable, Equatable {
     let id: String
     let title: String
     let subtitle: String?
     let author: String
     let publishedAt: String
+    let addedAt: String?
     let summary: String
     let estimatedMinutes: Int?
     let imageCount: Int?
@@ -72,6 +80,40 @@ struct RemoteLibraryArticle: Codable, Identifiable, Equatable {
     let sourceUrl: String?
     let sha256: String
     let fileSize: Int64
+
+    init(
+        id: String,
+        title: String,
+        subtitle: String?,
+        author: String,
+        publishedAt: String,
+        addedAt: String? = nil,
+        summary: String,
+        estimatedMinutes: Int?,
+        imageCount: Int?,
+        cover: String?,
+        epub: String,
+        webUrl: String?,
+        sourceUrl: String?,
+        sha256: String,
+        fileSize: Int64
+    ) {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.author = author
+        self.publishedAt = publishedAt
+        self.addedAt = addedAt
+        self.summary = summary
+        self.estimatedMinutes = estimatedMinutes
+        self.imageCount = imageCount
+        self.cover = cover
+        self.epub = epub
+        self.webUrl = webUrl
+        self.sourceUrl = sourceUrl
+        self.sha256 = sha256
+        self.fileSize = fileSize
+    }
 
     func resolvedEPUBURL(relativeTo catalogURL: URL) -> URL? {
         URL(string: epub, relativeTo: catalogURL)?.absoluteURL
@@ -91,9 +133,27 @@ struct RemoteLibraryArticle: Codable, Identifiable, Equatable {
         ByteCountFormatter.string(fromByteCount: fileSize, countStyle: .file)
     }
 
-    var yearMonthKey: String {
-        let trimmed = publishedAt.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parts = trimmed.split(separator: "-")
+    func sortTimestamp(for order: LibraryArticleSortOrder) -> String {
+        if order == .addedAt,
+           let added = addedAt?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !added.isEmpty {
+            return added
+        }
+        let pub = publishedAt.trimmingCharacters(in: .whitespacesAndNewlines)
+        return pub.contains("T") ? pub : "\(pub)T00:00:00Z"
+    }
+
+    func yearMonthKey(for order: LibraryArticleSortOrder) -> String {
+        let source: String
+        if order == .addedAt,
+           let added = addedAt?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !added.isEmpty {
+            source = added
+        } else {
+            source = publishedAt.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let datePart = source.split(separator: "T").first.map(String.init) ?? source
+        let parts = datePart.split(separator: "-")
         if parts.count >= 2,
            parts[0].count == 4, Int(parts[0]) != nil,
            let month = Int(parts[1]), (1...12).contains(month) {
@@ -102,12 +162,20 @@ struct RemoteLibraryArticle: Codable, Identifiable, Equatable {
         return "unknown"
     }
 
-    var yearMonthTitle: String {
-        let parts = yearMonthKey.split(separator: "-")
+    func yearMonthTitle(for order: LibraryArticleSortOrder) -> String {
+        let parts = yearMonthKey(for: order).split(separator: "-")
         if parts.count == 2, let month = Int(parts[1]) {
             return "\(parts[0])年\(month)月"
         }
         return "其他时间"
+    }
+
+    var yearMonthKey: String {
+        yearMonthKey(for: .publishedAt)
+    }
+
+    var yearMonthTitle: String {
+        yearMonthTitle(for: .publishedAt)
     }
 }
 

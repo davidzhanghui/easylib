@@ -42,11 +42,16 @@ struct OnlineLibraryView: View {
     private let favoritesStore = LibraryFavoritesStore.shared
     private let deletedStore = LibraryDeletedArticlesStore.shared
 
+    @AppStorage("easylib.library.sortOrder") private var sortOrderRaw = LibraryArticleSortOrder.addedAt.rawValue
     @State private var selectedFeedID: UUID?
     @State private var searchText = ""
     @State private var filterMode: LibraryFilterMode = .all
     @State private var selectedMonthKey: String?
     @State private var collapsedMonths: Set<String> = []
+
+    private var sortOrder: LibraryArticleSortOrder {
+        LibraryArticleSortOrder(rawValue: sortOrderRaw) ?? .addedAt
+    }
 
     @State private var isRefreshing = false
     @State private var refreshError: String?
@@ -124,7 +129,7 @@ struct OnlineLibraryView: View {
     }
 
     private var availableMonthGroups: [LibraryArticleMonthGroup] {
-        LibraryFeedService.groupArticlesByYearMonth(baseFilteredItems)
+        LibraryFeedService.groupArticlesByYearMonth(baseFilteredItems, sortOrder: sortOrder)
     }
 
     private var displayedMonthGroups: [LibraryArticleMonthGroup] {
@@ -501,10 +506,53 @@ struct OnlineLibraryView: View {
                 }
             }
 
+            sortCompactMenu
+
             if availableMonthGroups.count > 1 {
                 monthCompactMenu
             }
         }
+    }
+
+    private var sortCompactMenu: some View {
+        let isCustom = sortOrder != .addedAt
+        return Menu {
+            ForEach(LibraryArticleSortOrder.allCases) { order in
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        sortOrderRaw = order.rawValue
+                        selectedMonthKey = nil
+                    }
+                } label: {
+                    if sortOrder == order {
+                        Label(order.rawValue, systemImage: "checkmark")
+                    } else {
+                        Text(order.rawValue)
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "arrow.up.arrow.down")
+                    .font(.system(size: 9.5, weight: .semibold))
+                Text(sortOrder.rawValue)
+                    .font(.caption.weight(isCustom ? .semibold : .regular))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(isCustom ? WeReadColors.accent : .secondary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6.5)
+            .background(
+                isCustom ? WeReadColors.accent.opacity(0.13) : WeReadColors.cardBackground,
+                in: Capsule()
+            )
+            .overlay(
+                Capsule()
+                    .strokeBorder(WeReadColors.hairline.opacity(isCustom ? 0 : 0.8), lineWidth: 0.5)
+            )
+        }
+        .fixedSize()
+        .accessibilityLabel("切换文章排序方式")
     }
 
     /// 月份筛选收敛为右侧紧凑菜单，避免另起一排胶囊堆叠顶部层级
