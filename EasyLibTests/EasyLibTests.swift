@@ -4364,3 +4364,30 @@ private extension Data {
         append(UnsafeBufferPointer(start: &v, count: 1))
     }
 }
+
+extension EasyLibTests {
+    @MainActor
+    func testReadingProgressCoalescesUpdatesAndCancelsPendingSave() async {
+        let book = Book(title: "滚动", format: .txt, fileName: "a", fileHash: "a", fileSize: 1)
+        var writes = 0
+        var pending: Task<Void, Never>?
+        for value in [0.1, 0.4, 0.7] {
+            pending = ReaderContainerView.debounceProgressSave(replacing: pending, delay: .milliseconds(10)) {
+                writes += 1
+                book.progress = value
+            }
+            XCTAssertEqual(book.progress, 0)
+        }
+        await pending?.value
+        XCTAssertEqual(writes, 1)
+        XCTAssertEqual(book.progress, 0.7)
+
+        let stale = ReaderContainerView.debounceProgressSave(replacing: nil, delay: .milliseconds(10)) {
+            book.progress = 0.8
+        }
+        stale.cancel()
+        book.progress = 0.9
+        await stale.value
+        XCTAssertEqual(book.progress, 0.9)
+    }
+}

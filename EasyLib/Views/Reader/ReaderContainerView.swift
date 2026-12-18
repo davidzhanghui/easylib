@@ -1339,17 +1339,22 @@ struct ReaderContainerView: View {
     }
 
     private func scheduleDebouncedProgressSave() {
-        if !isBookmarkPreviewMode {
-            book.currentChapterIndex = currentChapterIndex
-            book.currentChapterProgress = currentChapterProgress
-            book.progress = overallProgress
-            book.lastOpenedAt = Date()
+        progressSaveTask = Self.debounceProgressSave(replacing: progressSaveTask) {
+            persistReadingProgress()
         }
-        progressSaveTask?.cancel()
-        progressSaveTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(1.0))
+    }
+
+    // Coalesce observable Book mutations as well as the disk write.
+    static func debounceProgressSave(
+        replacing previous: Task<Void, Never>?,
+        delay: Duration = .seconds(1),
+        save: @escaping @MainActor () -> Void
+    ) -> Task<Void, Never> {
+        previous?.cancel()
+        return Task { @MainActor in
+            try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
-            try? modelContext.save()
+            save()
         }
     }
 

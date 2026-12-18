@@ -21,6 +21,13 @@ extension ReflowableWebReaderView.Coordinator {
             return
         }
 
+        // Both SwiftUI updates and bridge messages can request preloads. The
+        // settle progress message retries after dragging and deceleration.
+        let scrollView = active.webView.scrollView
+        if parent.pageTurnMode == .scroll, scrollView.isDragging || scrollView.isDecelerating {
+            return
+        }
+
         let size = currentEffectiveSize()
         guard size.width > 100, size.height > 100 else { return }
 
@@ -535,9 +542,6 @@ extension ReflowableWebReaderView.Coordinator {
                     active.reportedTotalPages = totalPages
                     lastKnownProgress = progress
                     parent.onProgressChange(progress, currentPage, totalPages, "")
-                    if progress >= 0.55 {
-                        schedulePreloadsIfNeeded()
-                    }
                 }
             }
             return
