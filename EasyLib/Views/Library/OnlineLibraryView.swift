@@ -2,6 +2,69 @@ import SwiftData
 import SwiftUI
 import UIKit
 
+enum LibraryDigestPeriodTab: String, CaseIterable, Identifiable {
+    case daily = "日报"
+    case weekly = "周报"
+    case monthly = "月报"
+
+    var id: String { rawValue }
+}
+
+struct LibraryDigestBadge: Equatable {
+    let primary: String
+    let secondary: String
+
+    static func make(for article: RemoteLibraryArticle, period: LibraryDigestPeriodTab) -> LibraryDigestBadge {
+        switch period {
+        case .daily:
+            let parts = article.publishedAt.split(separator: "-")
+            if parts.count == 3, let month = Int(parts[1]), let day = Int(parts[2]) {
+                return LibraryDigestBadge(primary: "\(day)", secondary: "\(month).\(day)")
+            }
+            return LibraryDigestBadge(primary: "日", secondary: article.publishedAt)
+
+        case .weekly:
+            let weekNumber: String = {
+                for candidate in [article.id, article.title] {
+                    if let range = candidate.range(of: #"[Ww](\d{1,2})"#, options: .regularExpression) {
+                        let digits = candidate[range].dropFirst()
+                        if let n = Int(digits) {
+                            return "\(n)"
+                        }
+                    }
+                }
+                return "周"
+            }()
+            let startDateLabel: String = {
+                if let subtitle = article.subtitle,
+                   let range = subtitle.range(of: #"\d{4}-\d{2}-\d{2}"#, options: .regularExpression) {
+                    let parts = subtitle[range].split(separator: "-")
+                    if parts.count == 3, let month = Int(parts[1]), let day = Int(parts[2]) {
+                        return "\(month).\(day) 起"
+                    }
+                }
+                let parts = article.publishedAt.split(separator: "-")
+                if parts.count == 3, let month = Int(parts[1]), let day = Int(parts[2]) {
+                    return "\(month).\(day)"
+                }
+                return article.publishedAt
+            }()
+            return LibraryDigestBadge(primary: weekNumber, secondary: startDateLabel)
+
+        case .monthly:
+            for candidate in [article.id, article.title, article.publishedAt] {
+                if let range = candidate.range(of: #"(\d{4})-(\d{2})"#, options: .regularExpression) {
+                    let parts = candidate[range].split(separator: "-")
+                    if parts.count == 2, let month = Int(parts[1]) {
+                        return LibraryDigestBadge(primary: "\(month)月", secondary: String(parts[0]))
+                    }
+                }
+            }
+            return LibraryDigestBadge(primary: "月", secondary: article.publishedAt)
+        }
+    }
+}
+
 private enum LibraryFilterMode: String, CaseIterable, Identifiable {
     case all = "全部"
     case pending = "未下载"
@@ -50,6 +113,7 @@ struct OnlineLibraryView: View {
     @State private var filterMode: LibraryFilterMode = .all
     @State private var selectedMonthKey: String?
     @State private var collapsedMonths: Set<String> = []
+    @State private var selectedDigestTab: LibraryDigestPeriodTab = .daily
 
     private var sortOrder: LibraryArticleSortOrder {
         LibraryArticleSortOrder(rawValue: sortOrderRaw) ?? .addedAt
@@ -100,14 +164,43 @@ struct OnlineLibraryView: View {
         max(rawCatalogItems.count - catalogItems.count, 0)
     }
 
+    private var availableDigestTabs: [LibraryDigestPeriodTab] {
+        let tags = Set(catalogItems.compactMap(\.categoryTag))
+        let matched = LibraryDigestPeriodTab.allCases.filter { tags.contains($0.rawValue) }
+        return matched.count >= 2 ? matched : []
+    }
+
+    private var activeDigestTab: LibraryDigestPeriodTab? {
+        guard !availableDigestTabs.isEmpty else { return nil }
+        if availableDigestTabs.contains(selectedDigestTab) {
+            return selectedDigestTab
+        }
+        return availableDigestTabs.first
+    }
+
+    private var scopedCatalogItems: [RemoteLibraryArticle] {
+        guard let tab = activeDigestTab else { return catalogItems }
+        return catalogItems.filter { $0.categoryTag == tab.rawValue }
+    }
+
+    private var latestArticleIDInActiveTab: String? {
+        guard activeDigestTab != nil else { return nil }
+        return scopedCatalogItems.max { lhs, rhs in
+            let lt = lhs.sortTimestamp(for: .addedAt)
+            let rt = rhs.sortTimestamp(for: .addedAt)
+            if lt != rt { return lt < rt }
+            return lhs.publishedAt < rhs.publishedAt
+        }?.id
+    }
+
     private var favoritedCountInActiveFeed: Int {
         guard let feed = activeFeed else { return 0 }
-        return catalogItems.filter { favoritesStore.isFavorited(articleID: $0.id, feedURL: feed.feedURL) }.count
+        return scopedCatalogItems.filter { favoritesStore.isFavorited(articleID: $0.id, feedURL: feed.feedURL) }.count
     }
 
     private var baseFilteredItems: [RemoteLibraryArticle] {
         guard let feed = activeFeed else { return [] }
-        return catalogItems.filter { article in
+        return scopedCatalogItems.filter { article in
             let state = LibraryFeedService.syncState(
                 for: article,
                 feedURL: feed.feedURL,
@@ -140,7 +233,32 @@ struct OnlineLibraryView: View {
     }
 
     private var availableMonthGroups: [LibraryArticleMonthGroup] {
-        LibraryFeedService.groupArticlesByYearMonth(baseFilteredItems, sortOrder: sortOrder)
+        if activeDigestTab == .monthly {
+            var buckets: [String: [RemoteLibraryArticle]] = [:]
+            for article in baseFilteredItems {
+                let year = String(article.publishedAt.prefix(4))
+                let key = year.count == 4 && Int(year) != nil ? year : "unknown"
+                buckets[key, default: []].append(article)
+            }
+            return buckets.keys.sorted { lhs, rhs in
+                if lhs == "unknown" { return false }
+                if rhs == "unknown" { return true }
+                return lhs > rhs
+            }.map { key in
+                let sorted = (buckets[key] ?? []).sorted { lhs, rhs in
+                    let lt = lhs.sortTimestamp(for: sortOrder)
+                    let rt = rhs.sortTimestamp(for: sortOrder)
+                    if lt != rt { return lt > rt }
+                    return lhs.publishedAt > rhs.publishedAt
+                }
+                return LibraryArticleMonthGroup(
+                    id: key,
+                    title: key == "unknown" ? "其他时间" : "\(key)年",
+                    articles: sorted
+                )
+            }
+        }
+        return LibraryFeedService.groupArticlesByYearMonth(baseFilteredItems, sortOrder: sortOrder)
     }
 
     private var displayedMonthGroups: [LibraryArticleMonthGroup] {
@@ -155,7 +273,7 @@ struct OnlineLibraryView: View {
 
     private var pendingSyncItems: [(RemoteLibraryArticle, Book?)] {
         guard let feed = activeFeed else { return [] }
-        return catalogItems.compactMap { article in
+        return scopedCatalogItems.compactMap { article in
             let state = LibraryFeedService.syncState(
                 for: article,
                 feedURL: feed.feedURL,
@@ -285,9 +403,14 @@ struct OnlineLibraryView: View {
                 guard oldValue != newValue else { return }
                 selectedMonthKey = nil
                 collapsedMonths.removeAll()
+                selectedDigestTab = .daily
                 if hasPerformedInitialLoad, let feed = activeFeed {
                     Task { await refreshIfNeeded(feed: feed) }
                 }
+            }
+            .onChange(of: selectedDigestTab) { _, _ in
+                selectedMonthKey = nil
+                applyDefaultCollapsedGroupsForActiveTab()
             }
             .onChange(of: isActiveTab) { oldValue, newValue in
                 guard !oldValue && newValue, let feed = activeFeed else { return }
@@ -324,6 +447,10 @@ struct OnlineLibraryView: View {
 
                 if let feed = activeFeed {
                     feedHeaderCard(feed)
+                }
+
+                if !availableDigestTabs.isEmpty {
+                    digestPeriodSegmentedControl
                 }
 
                 if let activeRefreshError {
@@ -382,18 +509,38 @@ struct OnlineLibraryView: View {
                     ForEach(displayedMonthGroups) { group in
                         monthSectionHeader(group)
                         if !collapsedMonths.contains(group.id) {
+                            let digestTab = activeDigestTab
+                            let latestID = latestArticleIDInActiveTab
                             if isRegularWidth {
                                 LazyVGrid(
                                     columns: WeReadAdaptiveLayout.cardGridColumns(minWidth: 340, spacing: 12),
                                     spacing: 12
                                 ) {
                                     ForEach(group.articles) { article in
-                                        articleCard(article, feed: feed)
+                                        if let digestTab {
+                                            digestIssueCard(
+                                                article,
+                                                feed: feed,
+                                                period: digestTab,
+                                                isLatestInTab: article.id == latestID
+                                            )
+                                        } else {
+                                            articleCard(article, feed: feed)
+                                        }
                                     }
                                 }
                             } else {
                                 ForEach(group.articles) { article in
-                                    articleCard(article, feed: feed)
+                                    if let digestTab {
+                                        digestIssueCard(
+                                            article,
+                                            feed: feed,
+                                            period: digestTab,
+                                            isLatestInTab: article.id == latestID
+                                        )
+                                    } else {
+                                        articleCard(article, feed: feed)
+                                    }
                                 }
                             }
                         }
@@ -436,7 +583,7 @@ struct OnlineLibraryView: View {
                             .font(.subheadline.weight(.semibold))
                             .lineLimit(1)
 
-                        Text("\(catalogItems.count) 篇")
+                        Text("\(scopedCatalogItems.count) \(activeDigestTab != nil ? "期" : "篇")")
                             .font(.caption2.monospacedDigit().weight(.medium))
                             .foregroundStyle(.secondary)
 
@@ -677,6 +824,348 @@ struct OnlineLibraryView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    private var digestPeriodSegmentedControl: some View {
+        let current = activeDigestTab ?? availableDigestTabs.first
+        return HStack(spacing: 4) {
+            ForEach(availableDigestTabs) { tab in
+                let isSelected = tab == current
+                let count = catalogItems.filter { $0.categoryTag == tab.rawValue }.count
+                Button {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                        selectedDigestTab = tab
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(tab.rawValue)
+                            .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                        Text("\(count)")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(isSelected ? WeReadColors.accent.opacity(0.85) : WeReadColors.mutedText.opacity(0.75))
+                    }
+                    .foregroundStyle(isSelected ? WeReadColors.accent : WeReadColors.mutedText)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8.5)
+                    .background {
+                        if isSelected {
+                            Capsule()
+                                .fill(WeReadColors.cardBackground)
+                                .shadow(color: .black.opacity(colorScheme == .dark ? 0.28 : 0.06), radius: 4, x: 0, y: 1.5)
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(WeReadColors.secondaryCardBackground, in: Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(WeReadColors.hairline, lineWidth: 0.6)
+        )
+    }
+
+    private func applyDefaultCollapsedGroupsForActiveTab() {
+        guard activeDigestTab != nil else {
+            collapsedMonths.removeAll()
+            return
+        }
+        let groups = availableMonthGroups
+        if groups.count > 2 {
+            collapsedMonths = Set(groups.dropFirst(2).map(\.id))
+        } else {
+            collapsedMonths.removeAll()
+        }
+    }
+
+    private func digestIssueCard(
+        _ article: RemoteLibraryArticle,
+        feed: LibraryFeed,
+        period: LibraryDigestPeriodTab,
+        isLatestInTab: Bool
+    ) -> some View {
+        let state = LibraryFeedService.syncState(
+            for: article,
+            feedURL: feed.feedURL,
+            localBooks: allBooks
+        )
+        let isDownloading = downloadingArticleIDs.contains(article.id)
+        let isFavorited = favoritesStore.isFavorited(articleID: article.id, feedURL: feed.feedURL)
+        let badge = LibraryDigestBadge.make(for: article, period: period)
+        let headline: String = {
+            if period == .daily, let sub = article.subtitle, !sub.isEmpty {
+                return sub
+            }
+            if !article.summary.isEmpty {
+                return article.summary
+            }
+            return article.title
+        }()
+        let secondaryLine: String? = {
+            if period == .daily {
+                let s = article.summary.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !s.isEmpty && s != article.subtitle { return s }
+                return nil
+            }
+            if let range = article.subtitle, !range.isEmpty {
+                return range
+            }
+            return nil
+        }()
+
+        return HStack(alignment: .top, spacing: 12) {
+            // Issue number badge (mirrors aihot.news daily/weekly/monthly archive aesthetic in warm editorial palette)
+            VStack(spacing: 2) {
+                Text(badge.primary)
+                    .font(.system(size: period == .monthly ? 15.5 : 22, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(isLatestInTab ? WeReadColors.accent : WeReadColors.ink)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+
+                Text(badge.secondary)
+                    .font(.system(size: 10.5, weight: .medium).monospacedDigit())
+                    .foregroundStyle(isLatestInTab ? WeReadColors.accent.opacity(0.85) : WeReadColors.mutedText)
+                    .lineLimit(1)
+            }
+            .frame(width: 58, height: 58)
+            .background(
+                isLatestInTab ? WeReadColors.accent.opacity(0.11) : WeReadColors.surfaceSoft,
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        isLatestInTab ? WeReadColors.accent.opacity(0.28) : WeReadColors.hairline,
+                        lineWidth: 0.7
+                    )
+            )
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text(headline)
+                    .font(.system(size: 15.2, weight: .semibold))
+                    .foregroundStyle(WeReadColors.ink)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if let secondaryLine {
+                    Text(secondaryLine)
+                        .font(.caption)
+                        .foregroundStyle(WeReadColors.mutedText)
+                        .lineSpacing(2)
+                        .lineLimit(period == .daily ? 2 : 1)
+                }
+
+                HStack(spacing: 8) {
+                    if let book = state.localBook {
+                        Label(book.progressPercentageText, systemImage: "checkmark.circle.fill")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(book.progress >= 0.999 ? WeReadColors.freshGreen : WeReadColors.mutedText)
+                    } else {
+                        Text(article.formattedFileSize)
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.tertiary)
+                    }
+
+                    if case .updateAvailable = state {
+                        Text("有更新")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(WeReadColors.warmOrange)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(WeReadColors.warmOrange.opacity(0.14), in: Capsule())
+                    }
+
+                    Spacer(minLength: 4)
+
+                    articleActionControls(
+                        article: article,
+                        feed: feed,
+                        state: state,
+                        isDownloading: isDownloading,
+                        isFavorited: isFavorited
+                    )
+                }
+                .padding(.top, 2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .weReadCard(cornerRadius: 16, padding: 13)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard !isDownloading else { return }
+            if let book = state.localBook {
+                activeReaderSession = ArticleReaderSession(book: book, feed: feed)
+            } else {
+                Task { await download(article, from: feed, existingBook: nil, openAfter: true) }
+            }
+        }
+        .contextMenu {
+            articleContextMenuItems(article: article, feed: feed, state: state, isFavorited: isFavorited)
+        }
+    }
+
+    @ViewBuilder
+    private func articleActionControls(
+        article: RemoteLibraryArticle,
+        feed: LibraryFeed,
+        state: LibraryArticleSyncState,
+        isDownloading: Bool,
+        isFavorited: Bool
+    ) -> some View {
+        Button {
+            let nowFav = favoritesStore.toggle(article: article, feed: feed)
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            showToast(nowFav ? "已收藏文章" : "已取消收藏")
+        } label: {
+            Image(systemName: isFavorited ? "star.fill" : "star")
+                .font(.system(size: 13.5))
+                .foregroundStyle(isFavorited ? WeReadColors.warmOrange : .secondary)
+                .frame(width: 28, height: 28)
+                .background(
+                    isFavorited ? WeReadColors.warmOrange.opacity(0.12) : WeReadColors.secondaryCardBackground,
+                    in: Circle()
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isFavorited ? "取消收藏" : "收藏文章")
+
+        if isDownloading {
+            HStack(spacing: 5) {
+                ProgressView().controlSize(.mini)
+                Text("下载中")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+        } else {
+            switch state {
+            case .notDownloaded:
+                Button {
+                    Task { await download(article, from: feed, existingBook: nil, openAfter: false) }
+                } label: {
+                    Label("获取", systemImage: "arrow.down.circle")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(WeReadColors.accent, in: Capsule())
+                }
+                .buttonStyle(.plain)
+
+            case .downloaded(let book):
+                Button {
+                    activeReaderSession = ArticleReaderSession(book: book, feed: feed)
+                } label: {
+                    Label("阅读", systemImage: "book.fill")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(WeReadColors.accent)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(WeReadColors.accent.opacity(0.12), in: Capsule())
+                }
+                .buttonStyle(.plain)
+
+            case .updateAvailable(let book):
+                Button("阅读") {
+                    activeReaderSession = ArticleReaderSession(book: book, feed: feed)
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(WeReadColors.accent)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(WeReadColors.accent.opacity(0.12), in: Capsule())
+                .buttonStyle(.plain)
+
+                Button {
+                    Task { await download(article, from: feed, existingBook: book, openAfter: false) }
+                } label: {
+                    Label("更新", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 6)
+                        .background(WeReadColors.warmOrange, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func articleContextMenuItems(
+        article: RemoteLibraryArticle,
+        feed: LibraryFeed,
+        state: LibraryArticleSyncState,
+        isFavorited: Bool
+    ) -> some View {
+        Button {
+            let nowFav = favoritesStore.toggle(article: article, feed: feed)
+            showToast(nowFav ? "已收藏文章" : "已取消收藏")
+        } label: {
+            Label(isFavorited ? "取消收藏" : "收藏文章", systemImage: isFavorited ? "star.slash" : "star")
+        }
+
+        if let book = state.localBook {
+            Button {
+                activeReaderSession = ArticleReaderSession(book: book, feed: feed)
+            } label: {
+                Label("打开阅读", systemImage: "book")
+            }
+
+            Button {
+                Task { await download(article, from: feed, existingBook: book, openAfter: false) }
+            } label: {
+                Label("重新下载最新文章", systemImage: "arrow.clockwise")
+            }
+
+            Button(role: .destructive) {
+                BookImportService.deleteBook(book, modelContext: modelContext)
+                LibrarySyncedVersionsStore.shared.remove(articleID: article.id, feedURL: feed.feedURL)
+                showToast("已删除本地离线缓存")
+            } label: {
+                Label("删除本地离线缓存", systemImage: "trash")
+            }
+        } else {
+            Button {
+                Task { await download(article, from: feed, existingBook: nil, openAfter: true) }
+            } label: {
+                Label("下载并立即阅读", systemImage: "arrow.down.doc")
+            }
+        }
+
+        if let base = feed.catalogBaseURL, let webURL = article.resolvedWebURL(relativeTo: base) {
+            Button {
+                openURL(webURL)
+            } label: {
+                Label("在浏览器打开网页版", systemImage: "safari")
+            }
+        }
+
+        if let sourceStr = article.sourceUrl, let sourceURL = URL(string: sourceStr) {
+            let host = sourceURL.host?.lowercased() ?? ""
+            let isXPost = host.contains("x.com") || host.contains("twitter.com")
+            Button {
+                openURL(sourceURL)
+            } label: {
+                Label(isXPost ? "查看 X 原帖" : "查看原文", systemImage: "link")
+            }
+        }
+
+        Divider()
+
+        Button(role: .destructive) {
+            pendingDeletion = PendingArticleDeletion(
+                article: article,
+                feed: feed,
+                localBook: state.localBook
+            )
+        } label: {
+            Label("从文库删除文章", systemImage: "trash.fill")
+        }
     }
 
     private func articleCard(_ article: RemoteLibraryArticle, feed: LibraryFeed) -> some View {

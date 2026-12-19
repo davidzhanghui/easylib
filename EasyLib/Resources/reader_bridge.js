@@ -264,9 +264,21 @@
 
     const accentHex = cfg.isDark ? '#D98A6C' : '#CC785C';
     const noteBadgeBg = cfg.isDark ? 'rgba(217, 138, 108, 0.22)' : 'rgba(204, 120, 92, 0.15)';
+    // Semantic palette for structured digest/article documents (AIHOT, RSS, etc.)
+    const docTitleHex = cfg.isDark ? '#FAF9F5' : '#141413';
+    const docBodyHex = cfg.isDark ? '#CFCBC1' : '#3F3B36';
+    const docSourceHex = cfg.isDark ? '#6EC6BA' : '#236B63';
+    const docSourceBg = cfg.isDark ? 'rgba(110, 198, 186, 0.15)' : 'rgba(35, 107, 99, 0.10)';
+    const docTimeHex = cfg.isDark ? '#DFB178' : '#8A5A2B';
+    const docAccentHex = cfg.isDark ? '#E29273' : '#B85A3A';
+    const docAccentBg = cfg.isDark ? 'rgba(217, 138, 108, 0.17)' : 'rgba(204, 120, 92, 0.12)';
+    const docCardBg = cfg.isDark ? 'rgba(250, 249, 245, 0.05)' : 'rgba(255, 255, 255, 0.52)';
+    const docCardBorder = cfg.isDark ? 'rgba(250, 249, 245, 0.12)' : 'rgba(120, 100, 80, 0.16)';
+    const docLeadBg = cfg.isDark ? 'rgba(217, 138, 108, 0.09)' : 'rgba(204, 120, 92, 0.065)';
+    const docQuoteBg = cfg.isDark ? 'rgba(250, 249, 245, 0.06)' : 'rgba(120, 100, 80, 0.07)';
     const darkImageRule = cfg.isDark
-      ? `img, svg { opacity: 0.88; } a { color: ${accentHex} !important; }`
-      : `a { color: ${accentHex}; }`;
+      ? `img, svg { opacity: 0.88; } a { color: ${docAccentHex} !important; }`
+      : `a { color: ${docAccentHex} !important; }`;
 
     let layoutRules = '';
     if (currentMode === 'paginated') {
@@ -456,6 +468,129 @@
         margin-bottom: 0.85em;
       }
       ${darkImageRule}
+      /* Semantic document hierarchy overrides (beats body * inherit) */
+      .el-doc-card, .entry-card {
+        margin: 14px 0 !important;
+        padding: 13px 14px !important;
+        border-radius: 12px !important;
+        background-color: ${docCardBg} !important;
+        border: 1px solid ${docCardBorder} !important;
+        break-inside: avoid;
+        -webkit-column-break-inside: avoid;
+      }
+      .el-doc-lead {
+        background-color: ${docLeadBg} !important;
+        border-left: 3.5px solid ${docAccentHex} !important;
+      }
+      .el-doc-title, .entry-title {
+        color: ${docTitleHex} !important;
+        font-weight: 700 !important;
+        font-size: 1.07em !important;
+        line-height: 1.42 !important;
+        text-align: left !important;
+        margin: 0 0 6px 0 !important;
+      }
+      .el-doc-meta, .entry-meta {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        align-items: center !important;
+        gap: 6px !important;
+        margin: 0 0 8px 0 !important;
+        font-size: 0.8em !important;
+        color: ${docTimeHex} !important;
+      }
+      .el-doc-source {
+        display: inline-block !important;
+        color: ${docSourceHex} !important;
+        background-color: ${docSourceBg} !important;
+        padding: 2px 8px !important;
+        border-radius: 999px !important;
+        font-weight: 600 !important;
+        font-size: 0.96em !important;
+        line-height: 1.35 !important;
+      }
+      .el-doc-time {
+        color: ${docTimeHex} !important;
+        font-size: 0.94em !important;
+        font-variant-numeric: tabular-nums !important;
+      }
+      .el-doc-body,
+      .el-doc-card > p:not(.el-doc-title):not(.el-doc-meta):not(.el-doc-links),
+      .entry-card > p:not(.entry-title):not(.entry-meta):not(.entry-links) {
+        color: ${docBodyHex} !important;
+        font-size: 0.96em !important;
+        line-height: 1.72 !important;
+        margin: 0 0 8px 0 !important;
+      }
+      .el-doc-links, .entry-links {
+        display: flex !important;
+        flex-wrap: wrap !important;
+        align-items: center !important;
+        gap: 8px !important;
+        margin: 10px 0 0 0 !important;
+        padding-top: 8px !important;
+        border-top: 1px solid ${docCardBorder} !important;
+      }
+      .el-doc-link, .entry-links a {
+        display: inline-block !important;
+        text-decoration: none !important;
+        font-size: 0.82em !important;
+        font-weight: 600 !important;
+        padding: 3px 10px !important;
+        border-radius: 999px !important;
+        line-height: 1.4 !important;
+        color: ${docAccentHex} !important;
+        background-color: ${docAccentBg} !important;
+      }
+      .el-doc-link-origin {
+        color: ${docSourceHex} !important;
+        background-color: ${docSourceBg} !important;
+      }
+      .el-doc-section-heading {
+        color: ${docTitleHex} !important;
+        border-left: 3.5px solid ${docAccentHex} !important;
+        padding-left: 10px !important;
+        margin: 1.15em 0 0.6em 0 !important;
+      }
+      .el-doc-quote, blockquote {
+        background-color: ${docQuoteBg} !important;
+        border-left: 3px solid ${docAccentHex} !important;
+        color: ${docBodyHex} !important;
+        padding: 10px 12px !important;
+        border-radius: 8px !important;
+      }
+      .el-doc-flash-list {
+        list-style: none !important;
+        padding-left: 0 !important;
+        margin: 0 !important;
+      }
+      .el-doc-flash-item {
+        padding: 10px 0 !important;
+        border-bottom: 1px solid ${docCardBorder} !important;
+      }
+      .el-doc-flash-title {
+        color: ${docTitleHex} !important;
+        font-weight: 600 !important;
+        text-decoration: none !important;
+      }
+      .source-footer {
+        margin-top: 20px !important;
+        padding-top: 12px !important;
+        border-top: 1px solid ${docCardBorder} !important;
+        display: flex !important;
+        flex-wrap: wrap !important;
+        gap: 10px !important;
+      }
+      .source-footer a {
+        display: inline-block !important;
+        text-decoration: none !important;
+        font-size: 0.84em !important;
+        font-weight: 600 !important;
+        padding: 4px 11px !important;
+        border-radius: 999px !important;
+        color: ${docAccentHex} !important;
+        background-color: ${docAccentBg} !important;
+      }
       mark.el-hl {
         color: inherit !important;
         border-radius: 3px;

@@ -1813,7 +1813,7 @@ final class EasyLibTests: XCTestCase {
         XCTAssertEqual(rssItem.webUrl, "https://aihot.news/items/abc123")
         XCTAssertEqual(rssItem.sourceUrl, "https://blog.google/gemini")
         XCTAssertEqual(rssItem.publishedAt, "2026-12-19")
-        XCTAssertTrue(rssItem.sha256.hasPrefix("v:rss:"))
+        XCTAssertTrue(rssItem.sha256.hasPrefix("v:rss2:"))
         XCTAssertFalse(rssItem.inlineHTML?.contains("<img") ?? true)
 
         let epubData = try RSSFeedParser.buildEPUB(for: rssItem, feedTitle: rssCatalog.title)
@@ -1916,12 +1916,96 @@ final class EasyLibTests: XCTestCase {
         let parsedDaily = try EPUBParser.parse(epubURL: dailyURL, extractDirectory: tempDir.appendingPathComponent("d-ext"))
         XCTAssertEqual(parsedDaily.spine.count, 3)
         XCTAssertEqual(parsedDaily.toc.map(\.title), ["今日导览", "模型发布", "快讯速览"])
+        let dailyOverviewHTML = try String(contentsOf: parsedDaily.spine[0].fileURL, encoding: .utf8)
+        XCTAssertTrue(dailyOverviewHTML.contains("el-doc-card el-doc-lead"))
+        XCTAssertTrue(dailyOverviewHTML.contains("el-doc-title"))
+        XCTAssertTrue(dailyOverviewHTML.contains("el-doc-source"))
+        XCTAssertTrue(dailyOverviewHTML.contains("el-doc-body"))
+        XCTAssertTrue(dailyOverviewHTML.contains("el-doc-link-aihot"))
+        XCTAssertTrue(dailyOverviewHTML.contains("el-doc-link-origin"))
+        let dailyFlashHTML = try String(contentsOf: parsedDaily.spine[2].fileURL, encoding: .utf8)
+        XCTAssertTrue(dailyFlashHTML.contains("el-doc-flash-list"))
+        XCTAssertTrue(dailyArticle.sha256.hasPrefix("v:aihot2:daily:"))
 
         let weeklyURL = tempDir.appendingPathComponent("weekly.epub")
         try weeklyEPUB.write(to: weeklyURL)
         let parsedWeekly = try EPUBParser.parse(epubURL: weeklyURL, extractDirectory: tempDir.appendingPathComponent("w-ext"))
         XCTAssertEqual(parsedWeekly.spine.count, 2)
         XCTAssertEqual(parsedWeekly.toc.map(\.title), ["本期综述", "核心事件"])
+        let weeklySectionHTML = try String(contentsOf: parsedWeekly.spine[1].fileURL, encoding: .utf8)
+        XCTAssertTrue(weeklySectionHTML.contains("el-doc-quote"))
+        XCTAssertTrue(weeklyArticle.sha256.hasPrefix("v:aihot2:weekly:"))
+    }
+
+    func testLibraryDigestBadgeParsing() {
+        let daily = RemoteLibraryArticle(
+            id: "aihot-daily-2026-12-09",
+            title: "AIHOT 日报 · 2026-12-09",
+            subtitle: "Nano Banana 3 发布",
+            author: "AIHOT 日报",
+            publishedAt: "2026-12-09",
+            summary: "摘要",
+            estimatedMinutes: 6,
+            imageCount: 0,
+            cover: nil,
+            epub: "https://aihot.news/api/v1/dailies/2026-12-09",
+            webUrl: nil,
+            sourceUrl: nil,
+            sha256: "v:aihot2:daily:2026-12-09:t",
+            fileSize: 16_000,
+            categoryTag: "日报"
+        )
+        XCTAssertEqual(LibraryDigestBadge.make(for: daily, period: .daily), LibraryDigestBadge(primary: "9", secondary: "12.9"))
+
+        let weekly = RemoteLibraryArticle(
+            id: "aihot-weekly-2026-W50",
+            title: "AIHOT 周报 · 2026-W50",
+            subtitle: "2026-12-07 至 2026-12-13",
+            author: "AIHOT 周报",
+            publishedAt: "2026-12-13",
+            summary: "本周重点",
+            estimatedMinutes: 10,
+            imageCount: 0,
+            cover: nil,
+            epub: "https://aihot.news/api/v1/weeklies/2026-W50",
+            webUrl: nil,
+            sourceUrl: nil,
+            sha256: "v:aihot2:weekly:2026-W50:t",
+            fileSize: 18_000,
+            categoryTag: "周报"
+        )
+        XCTAssertEqual(LibraryDigestBadge.make(for: weekly, period: .weekly), LibraryDigestBadge(primary: "50", secondary: "12.7 起"))
+
+        let monthly = RemoteLibraryArticle(
+            id: "aihot-monthly-2026-11",
+            title: "AIHOT 月报 · 2026-11",
+            subtitle: "2026-11-01 至 2026-11-30",
+            author: "AIHOT 月报",
+            publishedAt: "2026-11-30",
+            summary: "十一月回顾",
+            estimatedMinutes: 15,
+            imageCount: 0,
+            cover: nil,
+            epub: "https://aihot.news/api/v1/monthlies/2026-11",
+            webUrl: nil,
+            sourceUrl: nil,
+            sha256: "v:aihot2:monthly:2026-11:t",
+            fileSize: 20_000,
+            categoryTag: "月报"
+        )
+        XCTAssertEqual(LibraryDigestBadge.make(for: monthly, period: .monthly), LibraryDigestBadge(primary: "11月", secondary: "2026"))
+    }
+
+    func testReaderBridgeIncludesDocumentSemanticPaletteRules() throws {
+        let jsURL = try XCTUnwrap(Bundle.main.url(forResource: "reader_bridge", withExtension: "js"))
+        let js = try String(contentsOf: jsURL, encoding: .utf8)
+        XCTAssertTrue(js.contains(".el-doc-title"))
+        XCTAssertTrue(js.contains(".el-doc-source"))
+        XCTAssertTrue(js.contains(".el-doc-body"))
+        XCTAssertTrue(js.contains(".el-doc-link-origin"))
+        XCTAssertTrue(js.contains("color: ${docTitleHex} !important;"))
+        XCTAssertTrue(js.contains("color: ${docSourceHex} !important;"))
+        XCTAssertTrue(js.contains("color: ${docBodyHex} !important;"))
     }
 
     @MainActor

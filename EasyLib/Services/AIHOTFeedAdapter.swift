@@ -77,10 +77,10 @@ enum AIHOTFeedAdapter {
             ? fetchDailyEntries(limit: 30, session: session)
             : nil
         async let weeklyResult: Result<[RemoteLibraryArticle], Error>? = wantWeekly
-            ? fetchWeeklyEntries(limit: wantDaily ? 8 : 12, session: session)
+            ? fetchWeeklyEntries(limit: wantDaily ? 24 : 12, session: session)
             : nil
         async let monthlyResult: Result<[RemoteLibraryArticle], Error>? = wantMonthly
-            ? fetchMonthlyEntries(limit: wantDaily ? 6 : 12, session: session)
+            ? fetchMonthlyEntries(limit: wantDaily ? 12 : 12, session: session)
             : nil
 
         for result in [await dailyResult, await weeklyResult, await monthlyResult] {
@@ -168,7 +168,7 @@ enum AIHOTFeedAdapter {
                     epub: "https://aihot.news/api/v1/dailies/\(entry.date)",
                     webUrl: entry.links.aihot,
                     sourceUrl: nil,
-                    sha256: "v:aihot:daily:\(entry.date):\(entry.generatedAt)",
+                    sha256: "v:aihot2:daily:\(entry.date):\(entry.generatedAt)",
                     fileSize: 16_000,
                     inlineHTML: nil,
                     categoryTag: "日报"
@@ -200,7 +200,7 @@ enum AIHOTFeedAdapter {
                     epub: "https://aihot.news/api/v1/weeklies/\(entry.week)",
                     webUrl: entry.links.aihot,
                     sourceUrl: nil,
-                    sha256: "v:aihot:weekly:\(entry.week):\(entry.generatedAt)",
+                    sha256: "v:aihot2:weekly:\(entry.week):\(entry.generatedAt)",
                     fileSize: 18_000,
                     inlineHTML: nil,
                     categoryTag: "周报"
@@ -232,7 +232,7 @@ enum AIHOTFeedAdapter {
                     epub: "https://aihot.news/api/v1/monthlies/\(entry.month)",
                     webUrl: entry.links.aihot,
                     sourceUrl: nil,
-                    sha256: "v:aihot:monthly:\(entry.month):\(entry.generatedAt)",
+                    sha256: "v:aihot2:monthly:\(entry.month):\(entry.generatedAt)",
                     fileSize: 20_000,
                     inlineHTML: nil,
                     categoryTag: "月报"
@@ -277,17 +277,17 @@ enum AIHOTFeedAdapter {
         var overviewParts: [String] = []
         let windowText = formatBeijingWindow(start: report.windowStart, end: report.windowEnd)
         if let windowText {
-            overviewParts.append("<p class=\"entry-meta\">收录时间窗：\(LocalEPUBBuilder.xmlEscape(windowText))（北京时间）</p>")
+            overviewParts.append("<p class=\"el-doc-meta\"><span class=\"el-doc-time\">收录时间窗：\(LocalEPUBBuilder.xmlEscape(windowText))（北京时间）</span></p>")
         }
         if let lead = report.lead {
-            overviewParts.append("<h2>今日头条</h2>")
-            overviewParts.append("<div class=\"entry-card\">")
-            overviewParts.append("<p class=\"entry-title\">\(LocalEPUBBuilder.xmlEscape(lead.title))</p>")
-            overviewParts.append("<p>\(LocalEPUBBuilder.xmlEscape(lead.leadParagraph))</p>")
+            overviewParts.append("<h2 class=\"el-doc-section-heading\">今日头条</h2>")
+            overviewParts.append("<div class=\"el-doc-card el-doc-lead\">")
+            overviewParts.append("<p class=\"el-doc-title\">\(LocalEPUBBuilder.xmlEscape(lead.title))</p>")
+            overviewParts.append("<p class=\"el-doc-body\">\(LocalEPUBBuilder.xmlEscape(lead.leadParagraph))</p>")
             overviewParts.append("</div>")
         }
         if let highlights = report.highlights, !highlights.isEmpty {
-            overviewParts.append("<h2>今日看点</h2>")
+            overviewParts.append("<h2 class=\"el-doc-section-heading\">今日看点</h2>")
             for item in highlights {
                 overviewParts.append(renderReportItemCard(
                     title: item.title,
@@ -300,7 +300,7 @@ enum AIHOTFeedAdapter {
             }
         }
         if overviewParts.isEmpty {
-            overviewParts.append("<p>本期暂无新增动态。</p>")
+            overviewParts.append("<p class=\"el-doc-body\">本期暂无新增动态。</p>")
         }
         chapters.append(LocalEPUBChapter(
             id: "overview",
@@ -330,19 +330,25 @@ enum AIHOTFeedAdapter {
 
         // Flashes chapter
         if !report.flashes.isEmpty {
-            var listParts: [String] = ["<ul>"]
+            var listParts: [String] = ["<ul class=\"el-doc-flash-list\">"]
             for flash in report.flashes {
                 let timeLabel = formatBeijingShortTime(flash.publishedAt)
                 let linkTarget = LocalEPUBBuilder.sanitizeSafeLinkURL(flash.links.original)
                     ?? LocalEPUBBuilder.sanitizeSafeLinkURL(flash.links.aihot)
                 let titleHTML: String
                 if let linkTarget {
-                    titleHTML = "<a href=\"\(LocalEPUBBuilder.xmlEscape(linkTarget))\">\(LocalEPUBBuilder.xmlEscape(flash.title))</a>"
+                    titleHTML = "<a class=\"el-doc-flash-title\" href=\"\(LocalEPUBBuilder.xmlEscape(linkTarget))\">\(LocalEPUBBuilder.xmlEscape(flash.title))</a>"
                 } else {
-                    titleHTML = LocalEPUBBuilder.xmlEscape(flash.title)
+                    titleHTML = "<span class=\"el-doc-flash-title\">\(LocalEPUBBuilder.xmlEscape(flash.title))</span>"
                 }
-                let meta = [timeLabel, flash.source.name].compactMap { nonEmpty($0) }.joined(separator: " · ")
-                listParts.append("<li>\(titleHTML)<br/><span class=\"entry-meta\">\(LocalEPUBBuilder.xmlEscape(meta))</span></li>")
+                var metaSpans: [String] = []
+                if let timeLabel = nonEmpty(timeLabel) {
+                    metaSpans.append("<span class=\"el-doc-time\">\(LocalEPUBBuilder.xmlEscape(timeLabel))</span>")
+                }
+                if let sourceName = nonEmpty(flash.source.name) {
+                    metaSpans.append("<span class=\"el-doc-source\">\(LocalEPUBBuilder.xmlEscape(sourceName))</span>")
+                }
+                listParts.append("<li class=\"el-doc-flash-item\">\(titleHTML)<div class=\"el-doc-meta\">\(metaSpans.joined(separator: " "))</div></li>")
             }
             listParts.append("</ul>")
             chapters.append(LocalEPUBChapter(
@@ -370,19 +376,19 @@ enum AIHOTFeedAdapter {
 
         var overviewParts: [String] = []
         if let range = formatPeriodRange(start: report.periodStart, end: report.periodEnd) {
-            overviewParts.append("<p class=\"entry-meta\">覆盖周期：\(LocalEPUBBuilder.xmlEscape(range))</p>")
+            overviewParts.append("<p class=\"el-doc-meta\"><span class=\"el-doc-time\">覆盖周期：\(LocalEPUBBuilder.xmlEscape(range))</span></p>")
         }
         if let headline = nonEmpty(report.headline) {
-            overviewParts.append("<div class=\"entry-card\"><p class=\"entry-title\">\(LocalEPUBBuilder.xmlEscape(headline))</p>")
+            overviewParts.append("<div class=\"el-doc-card el-doc-lead\"><p class=\"el-doc-title\">\(LocalEPUBBuilder.xmlEscape(headline))</p>")
             if let overview = nonEmpty(report.overview) {
-                overviewParts.append("<p>\(LocalEPUBBuilder.xmlEscape(overview))</p>")
+                overviewParts.append("<p class=\"el-doc-body\">\(LocalEPUBBuilder.xmlEscape(overview))</p>")
             }
             overviewParts.append("</div>")
         } else if let overview = nonEmpty(report.overview) {
-            overviewParts.append("<p>\(LocalEPUBBuilder.xmlEscape(overview))</p>")
+            overviewParts.append("<p class=\"el-doc-body\">\(LocalEPUBBuilder.xmlEscape(overview))</p>")
         }
         if overviewParts.isEmpty {
-            overviewParts.append("<p>本期暂无汇总综述。</p>")
+            overviewParts.append("<p class=\"el-doc-body\">本期暂无汇总综述。</p>")
         }
         chapters.append(LocalEPUBChapter(
             id: "overview",
@@ -393,7 +399,7 @@ enum AIHOTFeedAdapter {
         for (idx, section) in report.sections.enumerated() where !section.items.isEmpty {
             var htmlParts: [String] = []
             if let secSummary = nonEmpty(section.summary) {
-                htmlParts.append("<blockquote><p>\(LocalEPUBBuilder.xmlEscape(secSummary))</p></blockquote>")
+                htmlParts.append("<blockquote class=\"el-doc-quote\"><p class=\"el-doc-body\">\(LocalEPUBBuilder.xmlEscape(secSummary))</p></blockquote>")
             }
             for item in section.items {
                 htmlParts.append(renderReportItemCard(
@@ -434,23 +440,23 @@ enum AIHOTFeedAdapter {
         aihotURL: String?,
         originalURL: String?
     ) -> String {
-        var metaParts: [String] = [sourceName]
+        var metaSpans: [String] = ["<span class=\"el-doc-source\">\(LocalEPUBBuilder.xmlEscape(sourceName))</span>"]
         if let time = publishedAt.flatMap({ formatBeijingShortTime($0) }) {
-            metaParts.append(time)
+            metaSpans.append("<span class=\"el-doc-time\">\(LocalEPUBBuilder.xmlEscape(time))</span>")
         }
         var links: [String] = []
         if let aihot = LocalEPUBBuilder.sanitizeSafeLinkURL(aihotURL) {
-            links.append("<a href=\"\(LocalEPUBBuilder.xmlEscape(aihot))\">AIHOT 详情</a>")
+            links.append("<a class=\"el-doc-link el-doc-link-aihot\" href=\"\(LocalEPUBBuilder.xmlEscape(aihot))\">AIHOT 详情</a>")
         }
         if let orig = LocalEPUBBuilder.sanitizeSafeLinkURL(originalURL), orig != aihotURL {
-            links.append("<a href=\"\(LocalEPUBBuilder.xmlEscape(orig))\">查看原文</a>")
+            links.append("<a class=\"el-doc-link el-doc-link-origin\" href=\"\(LocalEPUBBuilder.xmlEscape(orig))\">查看原文</a>")
         }
-        let linksHTML = links.isEmpty ? "" : "<p class=\"entry-links\">\(links.joined(separator: " · "))</p>"
+        let linksHTML = links.isEmpty ? "" : "<div class=\"el-doc-links\">\(links.joined(separator: " "))</div>"
         return """
-        <div class="entry-card">
-          <p class="entry-title">\(LocalEPUBBuilder.xmlEscape(title))</p>
-          <p class="entry-meta">\(LocalEPUBBuilder.xmlEscape(metaParts.joined(separator: " · ")))</p>
-          <p>\(LocalEPUBBuilder.xmlEscape(summary))</p>
+        <div class="el-doc-card">
+          <p class="el-doc-title">\(LocalEPUBBuilder.xmlEscape(title))</p>
+          <div class="el-doc-meta">\(metaSpans.joined(separator: " "))</div>
+          <p class="el-doc-body">\(LocalEPUBBuilder.xmlEscape(summary))</p>
           \(linksHTML)
         </div>
         """

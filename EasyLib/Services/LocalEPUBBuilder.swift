@@ -122,33 +122,102 @@ enum LocalEPUBBuilder {
           opacity: 0.82;
           margin: 0.2em 0 0.55em 0;
         }
-        .entry-card {
+        .entry-card, .el-doc-card {
           margin: 1.0em 0;
-          padding: 0.75em 0.85em;
-          border: 1px solid rgba(128, 128, 128, 0.22);
-          border-radius: 8px;
-          background: rgba(128, 128, 128, 0.04);
+          padding: 0.78em 0.88em;
+          border: 1px solid rgba(120, 100, 80, 0.16);
+          border-radius: 12px;
+          background: rgba(255, 255, 255, 0.52);
         }
-        .entry-title {
-          font-size: 1.04em;
+        .el-doc-lead {
+          background: rgba(204, 120, 92, 0.065);
+          border-left: 3.5px solid #b85a3a;
+        }
+        .entry-title, .el-doc-title {
+          font-size: 1.07em;
+          font-weight: 700;
+          color: #141413;
+          margin: 0 0 0.35em 0;
+          line-height: 1.42;
+        }
+        .entry-meta, .el-doc-meta {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 6px;
+          font-size: 0.8em;
+          color: #8a5a2b;
+          margin: 0 0 0.5em 0;
+        }
+        .el-doc-source {
+          display: inline-block;
+          color: #236b63;
+          background: rgba(35, 107, 99, 0.10);
+          padding: 2px 8px;
+          border-radius: 999px;
           font-weight: 600;
-          margin: 0 0 0.3em 0;
-          line-height: 1.4;
         }
-        .entry-meta {
-          font-size: 0.82em;
-          opacity: 0.68;
+        .el-doc-time {
+          color: #8a5a2b;
+        }
+        .el-doc-body {
+          color: #3f3b36;
+          font-size: 0.96em;
+          line-height: 1.72;
           margin: 0 0 0.45em 0;
         }
-        .entry-links, .source-footer {
-          font-size: 0.85em;
-          opacity: 0.82;
-          margin-top: 0.5em;
+        .entry-links, .el-doc-links, .source-footer {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          gap: 8px;
+          font-size: 0.84em;
+          margin-top: 0.55em;
+          padding-top: 0.5em;
+          border-top: 1px solid rgba(120, 100, 80, 0.16);
+        }
+        .el-doc-link {
+          display: inline-block;
+          text-decoration: none;
+          font-weight: 600;
+          padding: 3px 10px;
+          border-radius: 999px;
+          color: #b85a3a;
+          background: rgba(204, 120, 92, 0.12);
+        }
+        .el-doc-link-origin {
+          color: #236b63;
+          background: rgba(35, 107, 99, 0.10);
+        }
+        .el-doc-section-heading {
+          border-left: 3.5px solid #b85a3a;
+          padding-left: 10px;
+          border-bottom: none;
+          margin: 1.15em 0 0.6em 0;
+        }
+        .el-doc-quote {
+          background: rgba(120, 100, 80, 0.07);
+          border-left: 3px solid #b85a3a;
+          border-radius: 8px;
+          padding: 10px 12px;
+        }
+        .el-doc-flash-list {
+          list-style: none;
+          padding-left: 0;
+          margin: 0;
+        }
+        .el-doc-flash-item {
+          padding: 10px 0;
+          border-bottom: 1px solid rgba(120, 100, 80, 0.16);
+        }
+        .el-doc-flash-title {
+          color: #141413;
+          font-weight: 600;
+          text-decoration: none;
         }
         .source-footer {
           margin-top: 1.6em;
           padding-top: 0.8em;
-          border-top: 1px solid rgba(128, 128, 128, 0.22);
         }
         .media-ref {
           font-size: 0.88em;
@@ -329,13 +398,13 @@ enum LocalEPUBBuilder {
     private static func buildFooterLinksHTML(webURL: String?, sourceURL: String?) -> String {
         var links: [String] = []
         if let webURL = sanitizeSafeLinkURL(webURL) {
-            links.append("<a href=\"\(xmlEscape(webURL))\">在浏览器打开阅读页</a>")
+            links.append("<a class=\"el-doc-link el-doc-link-aihot\" href=\"\(xmlEscape(webURL))\">在浏览器打开阅读页</a>")
         }
         if let sourceURL = sanitizeSafeLinkURL(sourceURL), sourceURL != webURL {
-            links.append("<a href=\"\(xmlEscape(sourceURL))\">查看原文出处</a>")
+            links.append("<a class=\"el-doc-link el-doc-link-origin\" href=\"\(xmlEscape(sourceURL))\">查看原文出处</a>")
         }
         guard !links.isEmpty else { return "" }
-        return "<div class=\"source-footer\">\(links.joined(separator: " · "))</div>"
+        return "<div class=\"source-footer\">\(links.joined(separator: " "))</div>"
     }
 
     // MARK: - HTML Sanitization & XML Escaping

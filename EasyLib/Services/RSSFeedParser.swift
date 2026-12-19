@@ -107,7 +107,7 @@ enum RSSFeedParser {
                 epub: "rss://inline/\(safeID)",
                 webUrl: webURL,
                 sourceUrl: originalURL,
-                sha256: "v:rss:\(versionFingerprint)",
+                sha256: "v:rss2:\(versionFingerprint)",
                 fileSize: Int64(max(normalizedBodyHTML.utf8.count, 512)),
                 inlineHTML: normalizedBodyHTML,
                 categoryTag: raw.categories.first.map { cleanText($0) }.flatMap(\.nonEmpty)
@@ -153,7 +153,7 @@ enum RSSFeedParser {
             webURL: article.webUrl,
             sourceURL: article.sourceUrl,
             chapters: [
-                LocalEPUBChapter(id: "article", title: article.title, bodyHTML: body)
+                LocalEPUBChapter(id: "article", title: article.title, bodyHTML: "<div class=\"el-doc-body\">\(body)</div>")
             ]
         )
         return try LocalEPUBBuilder.build(document: doc)
