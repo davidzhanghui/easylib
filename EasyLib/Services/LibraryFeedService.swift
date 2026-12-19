@@ -30,6 +30,29 @@ struct LibraryFeedPreset: Identifiable, Hashable {
 
 enum LibraryFeedService {
     static let defaultFeedURL = "https://x-article-translate.zkf15138.workers.dev/catalog.json"
+    static let autoRefreshInterval: TimeInterval = 5 * 60
+    static let autoRefreshRetryCooldown: TimeInterval = 30
+
+    static func shouldAutoRefresh(
+        cachedCatalogData: Data?,
+        lastSyncedAt: Date?,
+        lastAttemptAt: Date? = nil,
+        now: Date = Date(),
+        staleInterval: TimeInterval = autoRefreshInterval,
+        retryCooldown: TimeInterval = autoRefreshRetryCooldown
+    ) -> Bool {
+        if let lastAttemptAt {
+            let attemptElapsed = now.timeIntervalSince(lastAttemptAt)
+            if (0..<retryCooldown).contains(attemptElapsed) {
+                return false
+            }
+        }
+        guard cachedCatalogData != nil, let lastSyncedAt else {
+            return true
+        }
+        let elapsed = now.timeIntervalSince(lastSyncedAt)
+        return elapsed < 0 || elapsed >= staleInterval
+    }
 
     static let presets: [LibraryFeedPreset] = [
         LibraryFeedPreset(
@@ -173,6 +196,7 @@ enum LibraryFeedService {
         feedURLString: String,
         etag: String? = nil,
         cachedData: Data? = nil,
+        forceReload: Bool = false,
         session: URLSession = .shared
     ) async throws -> FetchResult {
         guard let url = URL(string: feedURLString) else {
@@ -181,7 +205,7 @@ enum LibraryFeedService {
 
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let etag, !etag.isEmpty, cachedData != nil {
+        if !forceReload, let etag, !etag.isEmpty, cachedData != nil {
             request.setValue(etag, forHTTPHeaderField: "If-None-Match")
         }
 
@@ -225,12 +249,14 @@ enum LibraryFeedService {
     static func refreshFeed(
         _ feed: LibraryFeed,
         modelContext: ModelContext,
+        forceReload: Bool = false,
         session: URLSession = .shared
     ) async throws -> RemoteLibraryCatalog {
         let result = try await fetchRemoteCatalog(
             feedURLString: feed.feedURL,
             etag: feed.etag,
             cachedData: feed.cachedCatalogData,
+            forceReload: forceReload,
             session: session
         )
 

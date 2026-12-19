@@ -26,11 +26,13 @@ private struct PendingArticleDeletion: Identifiable {
 
 struct OnlineLibraryView: View {
     @Binding var toastMessage: String?
+    var isActiveTab: Bool = true
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openURL) private var openURL
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.scenePhase) private var scenePhase
 
     private var isRegularWidth: Bool {
         horizontalSizeClass == .regular
@@ -53,8 +55,9 @@ struct OnlineLibraryView: View {
         LibraryArticleSortOrder(rawValue: sortOrderRaw) ?? .addedAt
     }
 
-    @State private var isRefreshing = false
-    @State private var refreshError: String?
+    @State private var refreshingFeedIDs: Set<UUID> = []
+    @State private var feedRefreshErrors: [UUID: String] = [:]
+    @State private var lastAutoRefreshAttemptAt: [UUID: Date] = [:]
     @State private var downloadingArticleIDs: Set<String> = []
     @State private var batchSyncProgress: (current: Int, total: Int)?
 
@@ -62,6 +65,14 @@ struct OnlineLibraryView: View {
     @State private var activeReaderSession: ArticleReaderSession?
     @State private var pendingDeletion: PendingArticleDeletion?
     @State private var hasPerformedInitialLoad = false
+
+    private var isActiveFeedRefreshing: Bool {
+        activeFeed.map { refreshingFeedIDs.contains($0.id) } ?? false
+    }
+
+    private var activeRefreshError: String? {
+        activeFeed.flatMap { feedRefreshErrors[$0.id] }
+    }
 
     private var activeFeed: LibraryFeed? {
         if let selectedFeedID, let found = feeds.first(where: { $0.id == selectedFeedID }) {
@@ -191,15 +202,15 @@ struct OnlineLibraryView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     if let feed = activeFeed {
                         Button {
-                            Task { await refresh(feed: feed, showFeedback: true) }
+                            Task { await refresh(feed: feed, showFeedback: true, forceReload: true) }
                         } label: {
-                            if isRefreshing {
+                            if isActiveFeedRefreshing {
                                 ProgressView()
                             } else {
                                 Image(systemName: "arrow.clockwise")
                             }
                         }
-                        .disabled(isRefreshing)
+                        .disabled(isActiveFeedRefreshing)
                         .accessibilityLabel("刷新订阅源")
                     }
                 }
@@ -218,7 +229,12 @@ struct OnlineLibraryView: View {
                     selectedFeedID: $selectedFeedID,
                     onFeedAdded: { newFeed in
                         selectedFeedID = newFeed.id
-                        Task { await refresh(feed: newFeed, showFeedback: true) }
+                        if let catalog = newFeed.cachedCatalog {
+                            favoritesStore.refreshMetadata(from: catalog, feed: newFeed)
+                            showToast("已添加《\(newFeed.title)》（共 \(catalog.items.count) 篇）")
+                        } else {
+                            showToast("已添加《\(newFeed.title)》")
+                        }
                     }
                 )
             }
@@ -260,9 +276,26 @@ struct OnlineLibraryView: View {
                     selectedFeedID = seeded.id
                 }
                 if let feed = activeFeed {
+                    lastAutoRefreshAttemptAt[feed.id] = Date()
                     selectedFeedID = feed.id
-                    await refresh(feed: feed, showFeedback: false)
+                    await refresh(feed: feed, showFeedback: false, forceReload: false)
                 }
+            }
+            .onChange(of: selectedFeedID) { oldValue, newValue in
+                guard oldValue != newValue else { return }
+                selectedMonthKey = nil
+                collapsedMonths.removeAll()
+                if hasPerformedInitialLoad, let feed = activeFeed {
+                    Task { await refreshIfNeeded(feed: feed) }
+                }
+            }
+            .onChange(of: isActiveTab) { oldValue, newValue in
+                guard !oldValue && newValue, let feed = activeFeed else { return }
+                Task { await refreshIfNeeded(feed: feed) }
+            }
+            .onChange(of: scenePhase) { _, newPhase in
+                guard newPhase == .active, isActiveTab, let feed = activeFeed else { return }
+                Task { await refreshIfNeeded(feed: feed) }
             }
         }
     }
@@ -293,14 +326,14 @@ struct OnlineLibraryView: View {
                     feedHeaderCard(feed)
                 }
 
-                if let refreshError {
-                    errorBanner(refreshError)
+                if let activeRefreshError {
+                    errorBanner(activeRefreshError)
                 }
 
                 filterBar
 
                 if catalogItems.isEmpty {
-                    if isRefreshing {
+                    if isActiveFeedRefreshing {
                         VStack(spacing: 12) {
                             ProgressView()
                             Text("正在拉取最新文库目录…")
@@ -374,7 +407,7 @@ struct OnlineLibraryView: View {
         }
         .refreshable {
             if let feed = activeFeed {
-                await refresh(feed: feed, showFeedback: true)
+                await refresh(feed: feed, showFeedback: true, forceReload: true)
             }
         }
     }
@@ -386,12 +419,6 @@ struct OnlineLibraryView: View {
                     let isSelected = feed.id == activeFeed?.id
                     WeReadFilterChip(title: feed.title, isSelected: isSelected) {
                         selectedFeedID = feed.id
-                        selectedMonthKey = nil
-                        collapsedMonths.removeAll()
-                        refreshError = nil
-                        if feed.cachedCatalog == nil {
-                            Task { await refresh(feed: feed, showFeedback: false) }
-                        }
                     }
                 }
             }
@@ -904,27 +931,51 @@ struct OnlineLibraryView: View {
     // MARK: - Actions
 
     @MainActor
-    private func refresh(feed: LibraryFeed, showFeedback: Bool) async {
-        guard !isRefreshing else { return }
-        isRefreshing = true
-        refreshError = nil
-        defer { isRefreshing = false }
+    private func refreshIfNeeded(feed: LibraryFeed) async {
+        guard !refreshingFeedIDs.contains(feed.id) else { return }
+        let now = Date()
+        guard LibraryFeedService.shouldAutoRefresh(
+            cachedCatalogData: feed.cachedCatalogData,
+            lastSyncedAt: feed.lastSyncedAt,
+            lastAttemptAt: lastAutoRefreshAttemptAt[feed.id],
+            now: now
+        ) else { return }
+        lastAutoRefreshAttemptAt[feed.id] = now
+        await refresh(feed: feed, showFeedback: false, forceReload: false)
+    }
+
+    @MainActor
+    private func refresh(feed: LibraryFeed, showFeedback: Bool, forceReload: Bool = false) async {
+        guard !refreshingFeedIDs.contains(feed.id) else { return }
+        refreshingFeedIDs.insert(feed.id)
+        feedRefreshErrors[feed.id] = nil
+        defer { refreshingFeedIDs.remove(feed.id) }
 
         do {
-            let catalog = try await LibraryFeedService.refreshFeed(feed, modelContext: modelContext)
+            let catalog = try await LibraryFeedService.refreshFeed(
+                feed,
+                modelContext: modelContext,
+                forceReload: forceReload
+            )
+            feedRefreshErrors[feed.id] = nil
             favoritesStore.refreshMetadata(from: catalog, feed: feed)
             if showFeedback {
-                let pending = catalog.items.filter { article in
+                let visibleItems = catalog.items.filter { article in
+                    !deletedStore.isDeleted(articleID: article.id, feedURL: feed.feedURL)
+                }
+                let pending = visibleItems.filter { article in
                     LibraryFeedService.syncState(for: article, feedURL: feed.feedURL, localBooks: allBooks).needsSync
                 }.count
                 if pending > 0 {
                     showToast("已刷新：发现 \(pending) 篇可同步文章")
                 } else {
-                    showToast("文库已是最新（共 \(catalog.items.count) 篇）")
+                    showToast("文库已是最新（共 \(visibleItems.count) 篇）")
                 }
             }
         } catch {
-            refreshError = error.localizedDescription
+            if showFeedback || feed.cachedCatalogData == nil {
+                feedRefreshErrors[feed.id] = error.localizedDescription
+            }
             if showFeedback {
                 showToast("刷新失败，已显示本地缓存")
             }

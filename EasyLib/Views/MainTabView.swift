@@ -148,7 +148,10 @@ struct MainTabView: View {
             }
             if visitedTabs.contains(AppMainTab.library.rawValue) {
                 tabSlot(tag: AppMainTab.library.rawValue) {
-                    OnlineLibraryView(toastMessage: $toastMessage)
+                    OnlineLibraryView(
+                        toastMessage: $toastMessage,
+                        isActiveTab: selectedTab == AppMainTab.library.rawValue
+                    )
                 }
             }
             if visitedTabs.contains(AppMainTab.chat.rawValue) {

@@ -1517,6 +1517,190 @@ final class EasyLibTests: XCTestCase {
         }
     }
 
+    func testLibraryFeedAutoRefreshPolicy() {
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        let dummyData = Data("{}".utf8)
+
+        // Missing cache or lastSyncedAt always refreshes.
+        XCTAssertTrue(LibraryFeedService.shouldAutoRefresh(cachedCatalogData: nil, lastSyncedAt: base, now: base))
+        XCTAssertTrue(LibraryFeedService.shouldAutoRefresh(cachedCatalogData: dummyData, lastSyncedAt: nil, now: base))
+
+        // Fresh cache within staleInterval skips refresh.
+        XCTAssertFalse(
+            LibraryFeedService.shouldAutoRefresh(
+                cachedCatalogData: dummyData,
+                lastSyncedAt: base.addingTimeInterval(-299),
+                now: base
+            )
+        )
+
+        // Stale cache at/after staleInterval triggers refresh.
+        XCTAssertTrue(
+            LibraryFeedService.shouldAutoRefresh(
+                cachedCatalogData: dummyData,
+                lastSyncedAt: base.addingTimeInterval(-300),
+                now: base
+            )
+        )
+
+        // Retry cooldown prevents immediate repeated attempts.
+        XCTAssertFalse(
+            LibraryFeedService.shouldAutoRefresh(
+                cachedCatalogData: dummyData,
+                lastSyncedAt: base.addingTimeInterval(-600),
+                lastAttemptAt: base.addingTimeInterval(-29),
+                now: base
+            )
+        )
+        XCTAssertTrue(
+            LibraryFeedService.shouldAutoRefresh(
+                cachedCatalogData: dummyData,
+                lastSyncedAt: base.addingTimeInterval(-600),
+                lastAttemptAt: base.addingTimeInterval(-30),
+                now: base
+            )
+        )
+
+        // Clock rollback relative to lastSyncedAt triggers refresh.
+        XCTAssertTrue(
+            LibraryFeedService.shouldAutoRefresh(
+                cachedCatalogData: dummyData,
+                lastSyncedAt: base.addingTimeInterval(60),
+                now: base
+            )
+        )
+    }
+
+    @MainActor
+    func testLibraryFeedFetchForceReloadAndCatalogReplacement() async throws {
+        let feedURL = "https://example.com/x-kol-daily/catalog.json"
+        let oldJSON = """
+        {
+          "schemaVersion": 1,
+          "id": "x-kol-daily",
+          "title": "X KOL 日报",
+          "description": "旧清单",
+          "category": "KOL 日报",
+          "homepage": "https://example.com/x-kol-daily/",
+          "generatedAt": "2026-12-04T00:00:00Z",
+          "items": [
+            {
+              "id": "x-kol-daily-2026-12-04",
+              "title": "X KOL 日报 · 2026-12-04",
+              "author": "david-kol-x-news",
+              "publishedAt": "2026-12-04",
+              "summary": "旧一期",
+              "epub": "2026-12-04/daily.epub",
+              "sha256": "oldhash",
+              "fileSize": 100
+            },
+            {
+              "id": "x-kol-daily-2026-12-03",
+              "title": "X KOL 日报 · 2026-12-03",
+              "author": "david-kol-x-news",
+              "publishedAt": "2026-12-03",
+              "summary": "旧二期",
+              "epub": "2026-12-03/daily.epub",
+              "sha256": "oldhash2",
+              "fileSize": 100
+            }
+          ]
+        }
+        """
+        let newJSON = """
+        {
+          "schemaVersion": 1,
+          "id": "x-kol-daily",
+          "title": "X KOL 日报",
+          "description": "最新清单",
+          "category": "KOL 日报",
+          "homepage": "https://example.com/x-kol-daily/",
+          "generatedAt": "2026-12-19T16:27:02Z",
+          "items": [
+            {
+              "id": "x-kol-daily-2026-12-19",
+              "title": "X KOL 日报 · 2026-12-19",
+              "author": "david-kol-x-news",
+              "publishedAt": "2026-12-19",
+              "summary": "新一期",
+              "epub": "2026-12-19/daily.epub",
+              "sha256": "newhash",
+              "fileSize": 200
+            }
+          ]
+        }
+        """
+
+        let oldData = Data(oldJSON.utf8)
+        let newData = Data(newJSON.utf8)
+        var capturedIfNoneMatch: [String?] = []
+
+        MockLibraryFeedURLProtocol.requestHandler = { request in
+            capturedIfNoneMatch.append(request.value(forHTTPHeaderField: "If-None-Match"))
+            let url = try XCTUnwrap(request.url)
+            if request.value(forHTTPHeaderField: "If-None-Match") == "\"old-etag\"" {
+                let response = HTTPURLResponse(
+                    url: url,
+                    statusCode: 304,
+                    httpVersion: nil,
+                    headerFields: ["ETag": "\"old-etag\""]
+                )!
+                return (response, Data())
+            }
+            let response = HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["ETag": "\"new-etag\"", "Content-Type": "application/json"]
+            )!
+            return (response, newData)
+        }
+        defer { MockLibraryFeedURLProtocol.requestHandler = nil }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockLibraryFeedURLProtocol.self]
+        let session = URLSession(configuration: config)
+
+        // 1. Non-forced fetch sends If-None-Match and preserves cache on 304.
+        let notModifiedResult = try await LibraryFeedService.fetchRemoteCatalog(
+            feedURLString: feedURL,
+            etag: "\"old-etag\"",
+            cachedData: oldData,
+            forceReload: false,
+            session: session
+        )
+        XCTAssertTrue(notModifiedResult.notModified)
+        XCTAssertEqual(notModifiedResult.catalog.items.count, 2)
+        XCTAssertEqual(capturedIfNoneMatch.last ?? nil, "\"old-etag\"")
+
+        // 2. Forced refresh omits If-None-Match and replaces cached catalog completely.
+        let schema = Schema([LibraryFeed.self])
+        let modelConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        let container = try ModelContainer(for: schema, configurations: [modelConfig])
+        let context = container.mainContext
+        let feed = LibraryFeed(
+            title: "X KOL 日报",
+            feedURL: feedURL,
+            etag: "\"old-etag\"",
+            lastSyncedAt: Date().addingTimeInterval(-3600),
+            cachedCatalogData: oldData
+        )
+        context.insert(feed)
+        try context.save()
+
+        let refreshedCatalog = try await LibraryFeedService.refreshFeed(
+            feed,
+            modelContext: context,
+            forceReload: true,
+            session: session
+        )
+        XCTAssertNil(capturedIfNoneMatch.last ?? nil)
+        XCTAssertEqual(refreshedCatalog.items.map(\.id), ["x-kol-daily-2026-12-19"])
+        XCTAssertEqual(feed.cachedCatalog?.items.map(\.id), ["x-kol-daily-2026-12-19"])
+        XCTAssertEqual(feed.etag, "\"new-etag\"")
+        XCTAssertEqual(feed.subtitle, "最新清单")
+    }
+
     func testGeneratedXArticleEPUBParsing() throws {
         guard let epubPath = ProcessInfo.processInfo.environment["EASYLIB_TEST_XARTICLE_EPUB"],
               !epubPath.isEmpty else {
@@ -4363,6 +4547,35 @@ private extension Data {
         var v = value.littleEndian
         append(UnsafeBufferPointer(start: &v, count: 1))
     }
+}
+
+private final class MockLibraryFeedURLProtocol: URLProtocol {
+    static var requestHandler: ((URLRequest) throws -> (HTTPURLResponse, Data))?
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        true
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest {
+        request
+    }
+
+    override func startLoading() {
+        guard let handler = Self.requestHandler else {
+            client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+            return
+        }
+        do {
+            let (response, data) = try handler(request)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch {
+            client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+
+    override func stopLoading() {}
 }
 
 extension EasyLibTests {
