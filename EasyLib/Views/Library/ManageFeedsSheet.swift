@@ -29,7 +29,7 @@ struct ManageFeedsSheet: View {
                     HStack(spacing: 8) {
                         ScrollableTextField(
                             text: $inputURL,
-                            placeholder: "粘贴站点或 catalog.json 地址",
+                            placeholder: "粘贴 catalog.json、AIHOT 或 RSS/Atom 地址",
                             keyboardType: .URL
                         )
                         .frame(height: 22)
@@ -78,7 +78,7 @@ struct ManageFeedsSheet: View {
                 } header: {
                     Text("添加自定义文库源")
                 } footer: {
-                    Text("支持任意符合 EasyLib catalog.json 协议的静态站点，直接粘贴站点首页地址即可自动补全 /catalog.json。")
+                    Text("支持 EasyLib catalog.json 静态文库、AIHOT 报刊 API（aihot.news/daily）以及任意标准 RSS / Atom 订阅地址。")
                 }
 
                 if !feeds.isEmpty {
@@ -144,9 +144,9 @@ struct ManageFeedsSheet: View {
                         .disabled(isAdding)
                     }
                 } header: {
-                    Text("X 长文库官方镜像")
+                    Text("推荐文库与资讯源")
                 } footer: {
-                    Text("如某一镜像访问较慢，可一键添加或切换到备用镜像；同篇文章通过文章 ID 自动去重，不会重复下载。")
+                    Text("可一键添加常用文库、日报与 RSS 订阅源；AIHOT 源由手机端直接只读拉取并在本地生成离线阅读版，不下载外链大图。")
                 }
 
                 if !deletedStore.items.isEmpty {
@@ -313,6 +313,7 @@ struct ManageFeedsSheet: View {
 
         for feedURL in targetURLs {
             LibraryFavoritesStore.shared.removeAll(feedURL: feedURL)
+            LibrarySyncedVersionsStore.shared.removeAll(feedURL: feedURL)
             deletedStore.restoreAll(feedURL: feedURL)
         }
 

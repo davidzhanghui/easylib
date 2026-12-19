@@ -1701,6 +1701,326 @@ final class EasyLibTests: XCTestCase {
         XCTAssertEqual(feed.subtitle, "最新清单")
     }
 
+    func testLibraryFeedNormalizeSupportsAIHOTAndRSS() {
+        XCTAssertEqual(
+            LibraryFeedService.normalizeFeedURL("https://aihot.news/daily"),
+            AIHOTFeedAdapter.defaultDigestFeedURL
+        )
+        XCTAssertEqual(
+            LibraryFeedService.normalizeFeedURL("aihot.news"),
+            AIHOTFeedAdapter.defaultDigestFeedURL
+        )
+        XCTAssertEqual(
+            LibraryFeedService.normalizeFeedURL("https://aihot.news/api/v1/dailies?include=weekly"),
+            "https://aihot.news/api/v1/dailies?include=weekly"
+        )
+        XCTAssertEqual(
+            LibraryFeedService.normalizeFeedURL("https://aihot.news/feed/full.xml"),
+            "https://aihot.news/feed/full.xml"
+        )
+        XCTAssertEqual(
+            LibraryFeedService.normalizeFeedURL("https://example.com/blog/rss"),
+            "https://example.com/blog/rss"
+        )
+        XCTAssertEqual(
+            LibraryFeedService.normalizeFeedURL("https://example.com/atom.xml"),
+            "https://example.com/atom.xml"
+        )
+    }
+
+    func testLocalEPUBBuilderRoundTripWithEPUBParser() throws {
+        let dirtyHTML = """
+        <p>第一段正文<br>换行测试</p>
+        <script>alert('xss')</script>
+        <p onclick="evil()"><a href="javascript:alert(1)">危险链接</a></p>
+        <img src="https://example.com/pic.jpg" alt="示例图片">
+        <p><a href="https://example.com/origin">正常链接</a></p>
+        """
+        let sanitized = LocalEPUBBuilder.sanitizeHTMLFragment(dirtyHTML)
+        XCTAssertFalse(sanitized.contains("<script"))
+        XCTAssertFalse(sanitized.contains("onclick="))
+        XCTAssertFalse(sanitized.contains("javascript:"))
+        XCTAssertFalse(sanitized.contains("<img"))
+        XCTAssertTrue(sanitized.contains("示例图片"))
+        XCTAssertTrue(sanitized.contains("https://example.com/pic.jpg"))
+        XCTAssertTrue(sanitized.contains("<br/>"))
+
+        let doc = LocalEPUBDocument(
+            identifier: "urn:test:epub:1",
+            title: "本地生成测试书",
+            subtitle: "副标题",
+            author: "AIHOT 测试",
+            publishedAt: "2026-12-19",
+            sourceLabel: "来源：测试",
+            webURL: "https://aihot.news/daily/2026-12-19",
+            sourceURL: "https://example.com/source",
+            chapters: [
+                LocalEPUBChapter(id: "ch1", title: "今日导览", bodyHTML: sanitized),
+                LocalEPUBChapter(id: "ch2", title: "模型发布", bodyHTML: "<p>第二章正文 &amp; 内容</p>")
+            ]
+        )
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("easylib-epub-test-\(UUID().uuidString)")
+        let epubURL = tempDir.appendingPathComponent("test.epub")
+        let extractDir = tempDir.appendingPathComponent("extracted")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let epubData = try LocalEPUBBuilder.build(document: doc)
+        try epubData.write(to: epubURL)
+
+        let parsed = try EPUBParser.parse(epubURL: epubURL, extractDirectory: extractDir)
+        XCTAssertEqual(parsed.title, "本地生成测试书")
+        XCTAssertEqual(parsed.author, "AIHOT 测试")
+        XCTAssertEqual(parsed.spine.count, 2)
+        XCTAssertEqual(parsed.toc.map(\.title), ["今日导览", "模型发布"])
+        let ch1HTML = try String(contentsOf: parsed.spine[0].fileURL, encoding: .utf8)
+        XCTAssertTrue(ch1HTML.contains("第一段正文"))
+        XCTAssertFalse(ch1HTML.contains("<img"))
+        XCTAssertFalse(ch1HTML.contains("<script"))
+    }
+
+    func testRSSAndAtomFeedParser() throws {
+        let rssXML = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+          <channel>
+            <title>AIHOT — 精选全文</title>
+            <link>https://aihot.news/</link>
+            <description>最新 50 条 AIHOT 精选</description>
+            <item>
+              <title><![CDATA[Google 发布 Gemini Helium]]></title>
+              <link>https://aihot.news/items/abc123</link>
+              <description><![CDATA[<p>概要说明</p><p><a href="https://blog.google/gemini">阅读原文</a></p>]]></description>
+              <content:encoded><![CDATA[<p>完整正文内容</p><img src="https://pbs.twimg.com/thumb.jpg" alt="配图"><p><a href="https://blog.google/gemini">原文</a></p>]]></content:encoded>
+              <category>AI 模型</category>
+              <pubDate>Fri, 18 Dec 2026 21:48:25 GMT</pubDate>
+              <guid isPermaLink="false">abc123</guid>
+              <author>noreply@aihot.news (Google AI)</author>
+            </item>
+          </channel>
+        </rss>
+        """
+
+        let rssCatalog = try RSSFeedParser.parse(data: Data(rssXML.utf8), feedURL: "https://aihot.news/feed/full.xml")
+        XCTAssertEqual(rssCatalog.title, "AIHOT — 精选全文")
+        XCTAssertEqual(rssCatalog.category, "AIHOT")
+        XCTAssertEqual(rssCatalog.items.count, 1)
+        let rssItem = try XCTUnwrap(rssCatalog.items.first)
+        XCTAssertEqual(rssItem.title, "Google 发布 Gemini Helium")
+        XCTAssertEqual(rssItem.author, "Google AI")
+        XCTAssertEqual(rssItem.categoryTag, "AI 模型")
+        XCTAssertEqual(rssItem.webUrl, "https://aihot.news/items/abc123")
+        XCTAssertEqual(rssItem.sourceUrl, "https://blog.google/gemini")
+        XCTAssertEqual(rssItem.publishedAt, "2026-12-19")
+        XCTAssertTrue(rssItem.sha256.hasPrefix("v:rss:"))
+        XCTAssertFalse(rssItem.inlineHTML?.contains("<img") ?? true)
+
+        let epubData = try RSSFeedParser.buildEPUB(for: rssItem, feedTitle: rssCatalog.title)
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("easylib-rss-test-\(UUID().uuidString)")
+        let epubURL = tempDir.appendingPathComponent("rss.epub")
+        let extractDir = tempDir.appendingPathComponent("extracted")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        try epubData.write(to: epubURL)
+        let parsed = try EPUBParser.parse(epubURL: epubURL, extractDirectory: extractDir)
+        XCTAssertEqual(parsed.spine.count, 1)
+        XCTAssertEqual(parsed.title, "Google 发布 Gemini Helium")
+
+        let atomXML = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <title>Example Atom Blog</title>
+          <subtitle>技术笔记</subtitle>
+          <link href="https://example.com/" rel="alternate"/>
+          <entry>
+            <id>tag:example.com,2026:1</id>
+            <title>Swift 原生解析实践</title>
+            <link href="https://example.com/posts/1" rel="alternate"/>
+            <updated>2026-12-18T10:00:00Z</updated>
+            <author><name>Ada</name></author>
+            <category term="Swift"/>
+            <content type="html">&lt;p&gt;Atom 正文内容&lt;/p&gt;</content>
+          </entry>
+        </feed>
+        """
+        let atomCatalog = try RSSFeedParser.parse(data: Data(atomXML.utf8), feedURL: "https://example.com/atom.xml")
+        XCTAssertEqual(atomCatalog.title, "Example Atom Blog")
+        XCTAssertEqual(atomCatalog.items.count, 1)
+        let atomItem = try XCTUnwrap(atomCatalog.items.first)
+        XCTAssertEqual(atomItem.author, "Ada")
+        XCTAssertEqual(atomItem.sourceUrl, "https://example.com/posts/1")
+        XCTAssertEqual(atomItem.categoryTag, "Swift")
+    }
+
+    func testAIHOTDigestAdapterAggregationAndDetailEPUB() async throws {
+        let dailiesJSON = """
+        {"schemaVersion":1,"count":1,"items":[{"date":"2026-12-19","generatedAt":"2026-12-19T00:00:02Z","leadTitle":"Gemini Helium 发布","leadParagraph":"主打低延迟低成本","links":{"aihot":"https://aihot.news/daily/2026-12-19"}}]}
+        """
+        let weekliesJSON = """
+        {"schemaVersion":1,"count":1,"items":[{"week":"2026-W51","periodStart":"2026-12-14","periodEnd":"2026-12-20","generatedAt":"2026-12-20T01:00:00Z","headline":"本周重点回顾","links":{"aihot":"https://aihot.news/weekly/2026-W51"}}]}
+        """
+        let monthliesJSON = """
+        {"schemaVersion":1,"count":1,"items":[{"month":"2026-11","periodStart":"2026-11-01","periodEnd":"2026-11-30","generatedAt":"2026-12-01T01:00:00Z","headline":"十一月 AI 盘点","links":{"aihot":"https://aihot.news/monthly/2026-11"}}]}
+        """
+        let dailyDetailJSON = """
+        {"schemaVersion":1,"report":{"date":"2026-12-19","generatedAt":"2026-12-19T00:00:02Z","windowStart":"2026-12-18T00:00:00Z","windowEnd":"2026-12-19T00:00:00Z","links":{"aihot":"https://aihot.news/daily/2026-12-19"},"lead":{"title":"Gemini Helium 发布","leadParagraph":"主打低延迟低成本"},"highlights":[{"id":"h1","title":"重点看点","summary":"看点摘要","source":{"name":"Google AI"},"links":{"aihot":"https://aihot.news/items/h1","original":"https://blog.google/h1"}}],"sections":[{"label":"模型发布","items":[{"id":"i1","title":"Helium 上线","summary":"输出减少 40%","source":{"name":"Google Blog"},"links":{"aihot":"https://aihot.news/items/i1","original":"https://blog.google/i1"}}]}],"flashes":[{"id":"f1","title":"快讯一条","source":{"name":"Arena"},"links":{"aihot":"https://aihot.news/items/f1","original":"https://x.com/arena/1"},"publishedAt":"2026-12-19T03:00:00Z"}]}}
+        """
+        let weeklyDetailJSON = """
+        {"schemaVersion":1,"report":{"week":"2026-W51","periodStart":"2026-12-14","periodEnd":"2026-12-20","generatedAt":"2026-12-20T01:00:00Z","windowStart":"2026-12-14T00:00:00Z","windowEnd":"2026-12-20T00:00:00Z","links":{"aihot":"https://aihot.news/weekly/2026-W51"},"headline":"本周重点回顾","overview":"本周多模态与 Agent 加速落地。","sections":[{"label":"核心事件","summary":"本周最重要的两件事。","items":[{"id":"w1","title":"事件一","summary":"事件摘要","source":{"name":"OpenAI"},"links":{"aihot":"https://aihot.news/items/w1","original":"https://openai.com/w1"},"publishedAt":"2026-12-18T12:00:00Z"}]}]}}
+        """
+
+        MockLibraryFeedURLProtocol.requestHandler = { request in
+            let url = try XCTUnwrap(request.url)
+            let path = url.path
+            let body: String
+            switch path {
+            case "/api/v1/dailies": body = dailiesJSON
+            case "/api/v1/weeklies": body = weekliesJSON
+            case "/api/v1/monthlies": body = monthliesJSON
+            case "/api/v1/dailies/2026-12-19": body = dailyDetailJSON
+            case "/api/v1/weeklies/2026-W51": body = weeklyDetailJSON
+            default:
+                let resp = HTTPURLResponse(url: url, statusCode: 404, httpVersion: nil, headerFields: nil)!
+                return (resp, Data())
+            }
+            let resp = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "application/json"])!
+            return (resp, Data(body.utf8))
+        }
+        defer { MockLibraryFeedURLProtocol.requestHandler = nil }
+
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockLibraryFeedURLProtocol.self]
+        let session = URLSession(configuration: config)
+
+        let result = try await LibraryFeedService.fetchRemoteCatalog(
+            feedURLString: AIHOTFeedAdapter.defaultDigestFeedURL,
+            session: session
+        )
+        XCTAssertEqual(result.catalog.title, "AIHOT 报刊")
+        XCTAssertEqual(result.catalog.items.count, 3)
+        XCTAssertEqual(result.catalog.items.map(\.categoryTag), ["周报", "日报", "月报"])
+
+        let dailyArticle = try XCTUnwrap(result.catalog.items.first { $0.categoryTag == "日报" })
+        let dailyEPUB = try await AIHOTFeedAdapter.fetchAndBuildEPUB(for: dailyArticle, session: session)
+
+        let weeklyArticle = try XCTUnwrap(result.catalog.items.first { $0.categoryTag == "周报" })
+        let weeklyEPUB = try await AIHOTFeedAdapter.fetchAndBuildEPUB(for: weeklyArticle, session: session)
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("easylib-aihot-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let dailyURL = tempDir.appendingPathComponent("daily.epub")
+        try dailyEPUB.write(to: dailyURL)
+        let parsedDaily = try EPUBParser.parse(epubURL: dailyURL, extractDirectory: tempDir.appendingPathComponent("d-ext"))
+        XCTAssertEqual(parsedDaily.spine.count, 3)
+        XCTAssertEqual(parsedDaily.toc.map(\.title), ["今日导览", "模型发布", "快讯速览"])
+
+        let weeklyURL = tempDir.appendingPathComponent("weekly.epub")
+        try weeklyEPUB.write(to: weeklyURL)
+        let parsedWeekly = try EPUBParser.parse(epubURL: weeklyURL, extractDirectory: tempDir.appendingPathComponent("w-ext"))
+        XCTAssertEqual(parsedWeekly.spine.count, 2)
+        XCTAssertEqual(parsedWeekly.toc.map(\.title), ["本期综述", "核心事件"])
+    }
+
+    @MainActor
+    func testLibraryFeedVersionedSyncStateAndOfflineRSSDownload() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("easylib-ver-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let versionStore = LibrarySyncedVersionsStore(storageURL: tempDir.appendingPathComponent("versions.json"))
+        let feedURL = "https://example.com/feed.xml"
+        let articleV1 = RemoteLibraryArticle(
+            id: "rss-test-1",
+            title: "测试 RSS 条目",
+            subtitle: nil,
+            author: "Tester",
+            publishedAt: "2026-12-19",
+            summary: "摘要内容",
+            estimatedMinutes: 1,
+            imageCount: 0,
+            cover: nil,
+            epub: "rss://inline/rss-test-1",
+            webUrl: "https://example.com/1",
+            sourceUrl: "https://example.com/1",
+            sha256: "v:rss:v1hash",
+            fileSize: 1024,
+            inlineHTML: "<p>版本一正文</p>",
+            categoryTag: "测试"
+        )
+
+        let schema = Schema([Book.self, Highlight.self, Bookmark.self, LibraryFeed.self])
+        let modelConfig = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        let container = try ModelContainer(for: schema, configurations: [modelConfig])
+        let context = container.mainContext
+
+        let feed = LibraryFeed(title: "测试 RSS", feedURL: feedURL, categoryName: "RSS 订阅")
+        context.insert(feed)
+
+        // 1. Download offline inline RSS article
+        let book = try await LibraryFeedService.downloadAndSyncArticle(
+            articleV1,
+            from: feed,
+            existingBook: nil,
+            modelContext: context,
+            syncedVersionStore: versionStore
+        )
+        defer { BookImportService.deleteBook(book, modelContext: context) }
+
+        XCTAssertEqual(book.title, "测试 RSS 条目")
+        XCTAssertEqual(book.sourceArticleID, "rss-test-1")
+        XCTAssertEqual(versionStore.version(articleID: "rss-test-1", feedURL: feedURL), "v:rss:v1hash")
+
+        // 2. Same logical version -> .downloaded
+        let stateSame = LibraryFeedService.syncState(
+            for: articleV1,
+            feedURL: feedURL,
+            localBooks: [book],
+            syncedVersionLookup: { id, url in versionStore.version(articleID: id, feedURL: url) }
+        )
+        if case .downloaded(let matched) = stateSame {
+            XCTAssertEqual(matched.id, book.id)
+        } else {
+            XCTFail("Expected .downloaded for matching logical version")
+        }
+
+        // 3. Updated logical version -> .updateAvailable
+        let articleV2 = RemoteLibraryArticle(
+            id: "rss-test-1",
+            title: "测试 RSS 条目",
+            subtitle: nil,
+            author: "Tester",
+            publishedAt: "2026-12-19",
+            summary: "摘要内容更新",
+            estimatedMinutes: 1,
+            imageCount: 0,
+            cover: nil,
+            epub: "rss://inline/rss-test-1",
+            webUrl: "https://example.com/1",
+            sourceUrl: "https://example.com/1",
+            sha256: "v:rss:v2hash",
+            fileSize: 1200,
+            inlineHTML: "<p>版本二正文</p>",
+            categoryTag: "测试"
+        )
+        let stateUpdated = LibraryFeedService.syncState(
+            for: articleV2,
+            feedURL: feedURL,
+            localBooks: [book],
+            syncedVersionLookup: { id, url in versionStore.version(articleID: id, feedURL: url) }
+        )
+        if case .updateAvailable(let matched) = stateUpdated {
+            XCTAssertEqual(matched.id, book.id)
+        } else {
+            XCTFail("Expected .updateAvailable for changed logical version")
+        }
+
+        versionStore.removeAll(feedURL: feedURL)
+        XCTAssertNil(versionStore.version(articleID: "rss-test-1", feedURL: feedURL))
+    }
+
     func testGeneratedXArticleEPUBParsing() throws {
         guard let epubPath = ProcessInfo.processInfo.environment["EASYLIB_TEST_XARTICLE_EPUB"],
               !epubPath.isEmpty else {

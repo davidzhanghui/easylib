@@ -80,6 +80,8 @@ struct RemoteLibraryArticle: Codable, Identifiable, Equatable {
     let sourceUrl: String?
     let sha256: String
     let fileSize: Int64
+    let inlineHTML: String?
+    let categoryTag: String?
 
     init(
         id: String,
@@ -96,7 +98,9 @@ struct RemoteLibraryArticle: Codable, Identifiable, Equatable {
         webUrl: String?,
         sourceUrl: String?,
         sha256: String,
-        fileSize: Int64
+        fileSize: Int64,
+        inlineHTML: String? = nil,
+        categoryTag: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -113,6 +117,8 @@ struct RemoteLibraryArticle: Codable, Identifiable, Equatable {
         self.sourceUrl = sourceUrl
         self.sha256 = sha256
         self.fileSize = fileSize
+        self.inlineHTML = inlineHTML
+        self.categoryTag = categoryTag
     }
 
     func resolvedEPUBURL(relativeTo catalogURL: URL) -> URL? {
@@ -529,6 +535,88 @@ final class LibraryDeletedArticlesStore {
 
     private func save() {
         guard let data = try? JSONEncoder().encode(items) else { return }
+        try? data.write(to: storageURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+}
+
+// MARK: - Library Synced Logical Versions Store (for API / RSS Generated EPUBs)
+
+final class LibrarySyncedVersionsStore {
+    static let shared = LibrarySyncedVersionsStore()
+
+    private let lock = NSLock()
+    private var versions: [String: String] = [:]
+    private let storageURL: URL
+
+    init(storageURL: URL? = nil) {
+        if let storageURL {
+            self.storageURL = storageURL
+        } else {
+            self.storageURL = BookStoragePaths.applicationSupportDirectory
+                .appendingPathComponent("library_synced_versions.json")
+        }
+        load()
+    }
+
+    func version(articleID: String, feedURL: String?) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let feedURL, !feedURL.isEmpty {
+            let key = LibraryFavoriteRecord.makeKey(articleID: articleID, feedURL: feedURL)
+            if let value = versions[key] {
+                return value
+            }
+        }
+        let suffix = "#\(articleID)"
+        return versions.first(where: { $0.key == articleID || $0.key.hasSuffix(suffix) })?.value
+    }
+
+    func setVersion(_ version: String, articleID: String, feedURL: String) {
+        let key = LibraryFavoriteRecord.makeKey(articleID: articleID, feedURL: feedURL)
+        lock.lock()
+        versions[key] = version
+        let snapshot = versions
+        lock.unlock()
+        save(snapshot)
+    }
+
+    func remove(articleID: String, feedURL: String) {
+        let key = LibraryFavoriteRecord.makeKey(articleID: articleID, feedURL: feedURL)
+        lock.lock()
+        let hadKey = versions.removeValue(forKey: key) != nil
+        let snapshot = versions
+        lock.unlock()
+        if hadKey {
+            save(snapshot)
+        }
+    }
+
+    func removeAll(feedURL: String) {
+        let prefix = "\(feedURL.trimmingCharacters(in: .whitespacesAndNewlines))#"
+        lock.lock()
+        let before = versions.count
+        versions = versions.filter { !$0.key.hasPrefix(prefix) }
+        let changed = versions.count != before
+        let snapshot = versions
+        lock.unlock()
+        if changed {
+            save(snapshot)
+        }
+    }
+
+    private func load() {
+        guard let data = try? Data(contentsOf: storageURL),
+              let decoded = try? JSONDecoder().decode([String: String].self, from: data) else {
+            versions = [:]
+            return
+        }
+        versions = decoded
+    }
+
+    private func save(_ snapshot: [String: String]) {
+        let dir = storageURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        guard let data = try? JSONEncoder().encode(snapshot) else { return }
         try? data.write(to: storageURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }

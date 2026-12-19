@@ -876,6 +876,7 @@ struct OnlineLibraryView: View {
 
                 Button(role: .destructive) {
                     BookImportService.deleteBook(book, modelContext: modelContext)
+                    LibrarySyncedVersionsStore.shared.remove(articleID: article.id, feedURL: feed.feedURL)
                     showToast("已删除本地离线缓存")
                 } label: {
                     Label("删除本地离线缓存", systemImage: "trash")
@@ -897,10 +898,12 @@ struct OnlineLibraryView: View {
             }
 
             if let sourceStr = article.sourceUrl, let sourceURL = URL(string: sourceStr) {
+                let host = sourceURL.host?.lowercased() ?? ""
+                let isXPost = host.contains("x.com") || host.contains("twitter.com")
                 Button {
                     openURL(sourceURL)
                 } label: {
-                    Label("查看 X 原帖", systemImage: "link")
+                    Label(isXPost ? "查看 X 原帖" : "查看原文", systemImage: "link")
                 }
             }
 
@@ -923,6 +926,7 @@ struct OnlineLibraryView: View {
             BookImportService.deleteBook(book, modelContext: modelContext)
         }
         favoritesStore.remove(articleID: target.article.id, feedURL: target.feed.feedURL)
+        LibrarySyncedVersionsStore.shared.remove(articleID: target.article.id, feedURL: target.feed.feedURL)
         deletedStore.markDeleted(article: target.article, feed: target.feed)
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         showToast("已删除《\(target.article.title)》，可在订阅源管理中恢复")

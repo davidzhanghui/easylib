@@ -60,10 +60,28 @@ enum LibraryFeedService {
             title: "X 长文深度研读库（Cloudflare）",
             url: "https://x-article-translate.zkf15138.workers.dev/catalog.json",
             note: "唯一实时主源 · R2 托管 EPUB 与原图（Vercel / GitHub Pages 镜像已停更）"
+        ),
+        LibraryFeedPreset(
+            id: "x-kol-daily-cf",
+            title: "X KOL 日报（Cloudflare）",
+            url: "https://x-article-translate.zkf15138.workers.dev/x-kol-daily/catalog.json",
+            note: "22 位 X KOL 最近 24 小时推文简报与中文总结"
+        ),
+        LibraryFeedPreset(
+            id: "aihot-digest",
+            title: "AIHOT 报刊（日报·周报·月报）",
+            url: AIHOTFeedAdapter.defaultDigestFeedURL,
+            note: "直连 AIHOT 官方 API · 本地按栏目生成离线阅读版（个人只读合规）"
+        ),
+        LibraryFeedPreset(
+            id: "aihot-rss-full",
+            title: "AIHOT 精选全文（RSS）",
+            url: AIHOTFeedAdapter.fullRSSFeedURL,
+            note: "最新 50 条 AIHOT 精选 · 纯文字离线缓存（不自动下载外链大图）"
         )
     ]
 
-    /// Normalize user-entered site or catalog URL so pasting a homepage auto-resolves `/catalog.json`.
+    /// Normalize user-entered site, AIHOT, RSS/Atom, or catalog URL.
     static func normalizeFeedURL(_ raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -78,6 +96,14 @@ enum LibraryFeedService {
         guard var components = URLComponents(string: withScheme),
               let host = components.host, !host.isEmpty else {
             return nil
+        }
+
+        if let normalizedAIHOT = AIHOTFeedAdapter.normalizeAIHOTURL(components) {
+            return normalizedAIHOT
+        }
+
+        if RSSFeedParser.isLikelyRSSURL(withScheme) {
+            return components.url?.absoluteString
         }
 
         let path = components.path
@@ -163,7 +189,10 @@ enum LibraryFeedService {
     static func syncState(
         for article: RemoteLibraryArticle,
         feedURL: String,
-        localBooks: [Book]
+        localBooks: [Book],
+        syncedVersionLookup: (String, String?) -> String? = { id, url in
+            LibrarySyncedVersionsStore.shared.version(articleID: id, feedURL: url)
+        }
     ) -> LibraryArticleSyncState {
         // 1. Exact match by sourceArticleID (prefer same feed, fallback any feed with same article ID)
         if let matchedBySource = localBooks.first(where: {
@@ -172,13 +201,18 @@ enum LibraryFeedService {
             if matchedBySource.fileHash.lowercased() == article.sha256.lowercased() {
                 return .downloaded(matchedBySource)
             }
+            if article.sha256.hasPrefix("v:"),
+               syncedVersionLookup(article.id, feedURL) == article.sha256 {
+                return .downloaded(matchedBySource)
+            }
             return .updateAvailable(matchedBySource)
         }
 
         // 2. Fallback match by SHA-256 (e.g. user manually imported the EPUB earlier)
-        if let matchedByHash = localBooks.first(where: {
-            $0.fileHash.lowercased() == article.sha256.lowercased()
-        }) {
+        if !article.sha256.hasPrefix("v:"),
+           let matchedByHash = localBooks.first(where: {
+               $0.fileHash.lowercased() == article.sha256.lowercased()
+           }) {
             return .downloaded(matchedByHash)
         }
 
@@ -199,12 +233,23 @@ enum LibraryFeedService {
         forceReload: Bool = false,
         session: URLSession = .shared
     ) async throws -> FetchResult {
+        if AIHOTFeedAdapter.isDigestFeedURL(feedURLString) {
+            return try await AIHOTFeedAdapter.fetchCatalog(feedURLString: feedURLString, session: session)
+        }
+
         guard let url = URL(string: feedURLString) else {
             throw LibraryFeedError.invalidURL
         }
 
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let isRSSLike = RSSFeedParser.isLikelyRSSURL(feedURLString)
+        let acceptHeader = isRSSLike
+            ? "application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8"
+            : "application/json, application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.8, */*;q=0.5"
+        request.setValue(acceptHeader, forHTTPHeaderField: "Accept")
+        if AIHOTFeedAdapter.isAIHOTHost(url.host) {
+            request.setValue(AIHOTFeedAdapter.userAgent, forHTTPHeaderField: "User-Agent")
+        }
         if !forceReload, let etag, !etag.isEmpty, cachedData != nil {
             request.setValue(etag, forHTTPHeaderField: "If-None-Match")
         }
@@ -226,6 +271,18 @@ enum LibraryFeedService {
 
         guard (200...299).contains(httpResponse.statusCode) else {
             throw LibraryFeedError.badHTTPStatus(httpResponse.statusCode)
+        }
+
+        let contentType = httpResponse.value(forHTTPHeaderField: "Content-Type")
+        if isRSSLike || RSSFeedParser.looksLikeXMLFeed(data: data, contentType: contentType) {
+            let catalog = try RSSFeedParser.parse(data: data, feedURL: feedURLString)
+            let encoded = try JSONEncoder().encode(catalog)
+            return FetchResult(
+                catalog: catalog,
+                rawData: encoded,
+                etag: httpResponse.value(forHTTPHeaderField: "ETag"),
+                notModified: false
+            )
         }
 
         let catalog = try decodeCatalog(from: data)
@@ -282,27 +339,48 @@ enum LibraryFeedService {
         from feed: LibraryFeed,
         existingBook: Book?,
         modelContext: ModelContext,
-        session: URLSession = .shared
+        session: URLSession = .shared,
+        syncedVersionStore: LibrarySyncedVersionsStore = .shared
     ) async throws -> Book {
-        guard let baseURL = feed.catalogBaseURL,
-              let epubURL = article.resolvedEPUBURL(relativeTo: baseURL) else {
-            throw LibraryFeedError.missingEPUBURL
-        }
+        let tempDownloadedURL: URL
+        if article.inlineHTML != nil {
+            let feedTitle = feed.title
+            tempDownloadedURL = try await Task.detached(priority: .userInitiated) {
+                let data = try RSSFeedParser.buildEPUB(for: article, feedTitle: feedTitle)
+                let url = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("\(UUID().uuidString).epub")
+                try data.write(to: url, options: .atomic)
+                return url
+            }.value
+        } else if AIHOTFeedAdapter.isReportDetailURL(article.epub) {
+            let data = try await AIHOTFeedAdapter.fetchAndBuildEPUB(for: article, session: session)
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("\(UUID().uuidString).epub")
+            try data.write(to: url, options: .atomic)
+            tempDownloadedURL = url
+        } else {
+            guard let baseURL = feed.catalogBaseURL,
+                  let epubURL = article.resolvedEPUBURL(relativeTo: baseURL) else {
+                throw LibraryFeedError.missingEPUBURL
+            }
 
-        var request = URLRequest(url: epubURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
-        let (tempDownloadedURL, response) = try await session.download(for: request)
+            let request = URLRequest(url: epubURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
+            let (downloadedURL, response) = try await session.download(for: request)
+            if let httpResponse = response as? HTTPURLResponse,
+               !(200...299).contains(httpResponse.statusCode) {
+                try? FileManager.default.removeItem(at: downloadedURL)
+                throw LibraryFeedError.badHTTPStatus(httpResponse.statusCode)
+            }
+            tempDownloadedURL = downloadedURL
+        }
         defer { try? FileManager.default.removeItem(at: tempDownloadedURL) }
-
-        if let httpResponse = response as? HTTPURLResponse,
-           !(200...299).contains(httpResponse.statusCode) {
-            throw LibraryFeedError.badHTTPStatus(httpResponse.statusCode)
-        }
 
         let suggestedName = "\(article.id).epub"
         let category = feed.categoryName.isEmpty ? "订阅文库" : feed.categoryName
 
+        let syncedBook: Book
         if let existingBook {
-            return try await BookImportService.replaceBookFile(
+            syncedBook = try await BookImportService.replaceBookFile(
                 for: existingBook,
                 from: tempDownloadedURL,
                 suggestedFileName: suggestedName,
@@ -311,20 +389,24 @@ enum LibraryFeedService {
                 sourceArticleID: article.id,
                 modelContext: modelContext
             )
+        } else {
+            let result = try await BookImportService.importBook(
+                from: tempDownloadedURL,
+                suggestedFileName: suggestedName,
+                category: category,
+                sourceFeedURL: feed.feedURL,
+                sourceArticleID: article.id,
+                modelContext: modelContext
+            )
+            switch result {
+            case .imported(let book, _), .duplicate(let book):
+                syncedBook = book
+            }
         }
 
-        let result = try await BookImportService.importBook(
-            from: tempDownloadedURL,
-            suggestedFileName: suggestedName,
-            category: category,
-            sourceFeedURL: feed.feedURL,
-            sourceArticleID: article.id,
-            modelContext: modelContext
-        )
-
-        switch result {
-        case .imported(let book, _), .duplicate(let book):
-            return book
+        if article.sha256.hasPrefix("v:") {
+            syncedVersionStore.setVersion(article.sha256, articleID: article.id, feedURL: feed.feedURL)
         }
+        return syncedBook
     }
 }
