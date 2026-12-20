@@ -4,15 +4,34 @@ import Foundation
 enum RSSFeedParser {
     static func isLikelyRSSURL(_ urlString: String) -> Bool {
         guard let components = URLComponents(string: urlString),
-              let host = components.host, !host.isEmpty else {
+              let host = components.host?.lowercased(), !host.isEmpty else {
             return false
+        }
+        if host.contains("rsshub") || host.contains("hnrss") || host.hasPrefix("feeds.") {
+            return true
         }
         let path = components.path.lowercased()
         if path.hasSuffix(".xml") || path.hasSuffix(".rss") || path.hasSuffix(".atom") {
             return true
         }
         let segments = path.split(separator: "/")
-        return segments.contains { $0 == "feed" || $0 == "rss" || $0 == "atom" }
+        if segments.contains(where: { $0 == "feed" || $0 == "feeds" || $0 == "rss" || $0 == "rss2" || $0 == "rsshub" || $0 == "atom" }) {
+            return true
+        }
+        if let queryItems = components.queryItems {
+            for item in queryItems {
+                let name = item.name.lowercased()
+                let value = item.value?.lowercased() ?? ""
+                if name == "rss" && value != "false" && value != "0" {
+                    return true
+                }
+                if (name == "format" || name == "type" || name == "feed" || name == "output"),
+                   value == "rss" || value == "rss2" || value == "atom" || value == "xml" {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     static func looksLikeXMLFeed(data: Data, contentType: String?) -> Bool {
@@ -34,13 +53,62 @@ enum RSSFeedParser {
 
     static func parse(data: Data, feedURL: String) throws -> RemoteLibraryCatalog {
         let delegate = XMLFeedDelegate()
-        let parser = XMLParser(data: data)
-        parser.shouldProcessNamespaces = false
-        parser.delegate = delegate
-        guard parser.parse() else {
-            let detail = parser.parserError?.localizedDescription ?? "无法解析 XML"
-            throw LibraryFeedError.invalidCatalogFormat("RSS/Atom 解析失败：\(detail)")
+        let firstParser = XMLParser(data: data)
+        firstParser.shouldProcessNamespaces = false
+        firstParser.delegate = delegate
+        if !firstParser.parse() {
+            // Retry once after stripping invalid XML 1.0 control chars and escaping bare `&` outside CDATA.
+            guard let rawText = String(data: data, encoding: .utf8),
+                  let cleanedData = sanitizeMalformedXML(rawText).data(using: .utf8) else {
+                let detail = firstParser.parserError?.localizedDescription ?? "无法解析 XML"
+                throw LibraryFeedError.invalidCatalogFormat("RSS/Atom 解析失败：\(detail)")
+            }
+            let retryDelegate = XMLFeedDelegate()
+            let retryParser = XMLParser(data: cleanedData)
+            retryParser.shouldProcessNamespaces = false
+            retryParser.delegate = retryDelegate
+            guard retryParser.parse() else {
+                let detail = retryParser.parserError?.localizedDescription ?? "无法解析 XML"
+                throw LibraryFeedError.invalidCatalogFormat("RSS/Atom 解析失败：\(detail)")
+            }
+            return buildCatalog(from: retryDelegate, feedURL: feedURL)
         }
+
+        return buildCatalog(from: delegate, feedURL: feedURL)
+    }
+
+    private static func sanitizeMalformedXML(_ xml: String) -> String {
+        // Strip XML 1.0 disallowed control chars
+        let validScalars = xml.unicodeScalars.filter { scalar in
+            let v = scalar.value
+            return v == 0x09 || v == 0x0A || v == 0x0D || v >= 0x20
+        }
+        let stripped = String(String.UnicodeScalarView(validScalars))
+
+        // Escape bare `&` only outside <![CDATA[ ... ]]> sections.
+        let parts = stripped.components(separatedBy: "<![CDATA[")
+        var result = escapeBareAmpersands(parts[0])
+        for part in parts.dropFirst() {
+            if let endRange = part.range(of: "]]>") {
+                let cdataContent = String(part[..<endRange.lowerBound])
+                let afterCDATA = String(part[endRange.upperBound...])
+                result += "<![CDATA[" + cdataContent + "]]>" + escapeBareAmpersands(afterCDATA)
+            } else {
+                result += "<![CDATA[" + part
+            }
+        }
+        return result
+    }
+
+    private static func escapeBareAmpersands(_ text: String) -> String {
+        text.replacingOccurrences(
+            of: "&(?!(?:amp|lt|gt|quot|apos|#\\d+|#x[0-9a-fA-F]+);)",
+            with: "&amp;",
+            options: .regularExpression
+        )
+    }
+
+    private static func buildCatalog(from delegate: XMLFeedDelegate, feedURL: String) -> RemoteLibraryCatalog {
 
         let feedHost = URL(string: feedURL)?.host ?? "RSS"
         let channelTitle = cleanText(delegate.channelTitle).nonEmpty ?? feedHost

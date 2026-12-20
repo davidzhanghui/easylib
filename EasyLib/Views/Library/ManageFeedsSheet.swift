@@ -219,12 +219,20 @@ struct ManageFeedsSheet: View {
     @MainActor
     private func addFeed(rawURL: String) async {
         errorMessage = nil
-        guard let normalized = LibraryFeedService.normalizeFeedURL(rawURL) else {
+        let trimmed = rawURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let normalized = LibraryFeedService.normalizeFeedURL(trimmed) else {
             errorMessage = LibraryFeedError.invalidURL.localizedDescription
             return
         }
 
-        if let existing = feeds.first(where: { $0.feedURL == normalized }) {
+        let rawDirectURL: String? = {
+            let withScheme = (trimmed.lowercased().hasPrefix("http://") || trimmed.lowercased().hasPrefix("https://"))
+                ? trimmed
+                : "https://\(trimmed)"
+            return URLComponents(string: withScheme)?.url?.absoluteString
+        }()
+
+        if let existing = feeds.first(where: { $0.feedURL == normalized || (rawDirectURL != nil && $0.feedURL == rawDirectURL) }) {
             selectedFeedID = existing.id
             dismiss()
             return
@@ -234,10 +242,35 @@ struct ManageFeedsSheet: View {
         defer { isAdding = false }
 
         do {
-            let fetched = try await LibraryFeedService.fetchRemoteCatalog(feedURLString: normalized)
+            let finalURL: String
+            let fetched: LibraryFeedService.FetchResult
+            do {
+                fetched = try await LibraryFeedService.fetchRemoteCatalog(feedURLString: normalized)
+                finalURL = normalized
+            } catch let error as LibraryFeedError {
+                let canFallback: Bool
+                switch error {
+                case .badHTTPStatus, .invalidCatalogFormat:
+                    canFallback = rawDirectURL != nil && rawDirectURL != normalized
+                default:
+                    canFallback = false
+                }
+                guard canFallback, let directURL = rawDirectURL else {
+                    throw error
+                }
+                fetched = try await LibraryFeedService.fetchRemoteCatalog(feedURLString: directURL)
+                finalURL = directURL
+            }
+
+            if let existing = feeds.first(where: { $0.feedURL == finalURL }) {
+                selectedFeedID = existing.id
+                dismiss()
+                return
+            }
+
             let feed = LibraryFeed(
                 title: fetched.catalog.title,
-                feedURL: normalized,
+                feedURL: finalURL,
                 subtitle: fetched.catalog.description ?? "",
                 categoryName: fetched.catalog.category ?? "订阅文库",
                 etag: fetched.etag,

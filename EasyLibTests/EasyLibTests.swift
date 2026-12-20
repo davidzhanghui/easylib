@@ -1726,6 +1726,52 @@ final class EasyLibTests: XCTestCase {
             LibraryFeedService.normalizeFeedURL("https://example.com/atom.xml"),
             "https://example.com/atom.xml"
         )
+        XCTAssertEqual(
+            LibraryFeedService.normalizeFeedURL("http://10.0.0.1:8090/tok/hot/ithome?rss=true"),
+            "http://10.0.0.1:8090/tok/hot/ithome?rss=true"
+        )
+        XCTAssertEqual(
+            LibraryFeedService.normalizeFeedURL("http://10.0.0.1:8090/tok/rsshub/hackernews/best"),
+            "http://10.0.0.1:8090/tok/rsshub/hackernews/best"
+        )
+        XCTAssertEqual(
+            LibraryFeedService.normalizeFeedURL("https://example.com/news?format=rss"),
+            "https://example.com/news?format=rss"
+        )
+        XCTAssertEqual(
+            LibraryFeedService.normalizeFeedURL("http://10.0.0.1:8090/tok/wewe/feeds/all.atom"),
+            "http://10.0.0.1:8090/tok/wewe/feeds/all.atom"
+        )
+        XCTAssertEqual(
+            LibraryFeedService.normalizeFeedURL("https://hnrss.org/best"),
+            "https://hnrss.org/best"
+        )
+    }
+
+    func testRSSParserHandlesBareAmpersandsAndTitleOnlyItems() throws {
+        let xml = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <rss version="2.0">
+          <channel>
+            <title>IT之家</title>
+            <link>https://m.ithome.com/rankm/</link>
+            <description>R&D 科技热榜</description>
+            <item>
+              <title><![CDATA[尊界 V800 调查结果公布]]></title>
+              <link>https://www.ithome.com/0/104/4376.htm?a=1&b=2</link>
+              <guid isPermaLink="false">1044376</guid>
+              <pubDate>Sun, 20 Dec 2026 07:33:46 GMT</pubDate>
+            </item>
+          </channel>
+        </rss>
+        """
+        let catalog = try RSSFeedParser.parse(data: Data(xml.utf8), feedURL: "http://10.0.0.1:8090/tok/hot/ithome?rss=true")
+        XCTAssertEqual(catalog.title, "IT之家")
+        XCTAssertEqual(catalog.items.count, 1)
+        let item = try XCTUnwrap(catalog.items.first)
+        XCTAssertEqual(item.title, "尊界 V800 调查结果公布")
+        XCTAssertEqual(item.webUrl, "https://www.ithome.com/0/104/4376.htm?a=1&b=2")
+        XCTAssertEqual(item.publishedAt, "2026-12-20")
     }
 
     func testLocalEPUBBuilderRoundTripWithEPUBParser() throws {
