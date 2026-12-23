@@ -3,1363 +3,455 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>轻阅 EasyLib — 零第三方 Swift 依赖的原生 iOS 阅读与 AI 伴读工作台</title>
-  <meta name="description" content="轻阅（EasyLib）是一款零外部 Swift 依赖的原生 iOS 本地阅读与 AI 伴读工作台，支持 EPUB/PDF/TXT、在线文库订阅、三协议 AI 公式/Mermaid、语音速记、Wi-Fi 分块传书及 JSON v2 SHA-256 备份。" />
+  <title>轻阅 EasyLib — 零第三方 Swift 依赖的原生 iOS / iPadOS 阅读与 AI 伴读工作台</title>
+  <meta name="description" content="轻阅（EasyLib）采用 Claude Warm Editorial 暖纸陶土设计，零外部 Swift 依赖，支持 EPUB/PDF/TXT、iPad 侧栏适配、AIHOT/RSS 本地编 EPUB、四协议 AI（含 Gemini）、语音速记与私人命理六大体系排盘。" />
+  <meta property="og:title" content="轻阅 EasyLib — 安静阅读，本地优先" />
+  <meta property="og:description" content="零第三方 Swift 依赖 · Claude 暖纸陶土 · iPhone & iPad · AIHOT/RSS 端侧生成 EPUB · 四协议 AI 伴读" />
+  <meta property="og:image" content="https://davidzhanghui.github.io/easylib/assets/covers/cover-16x9.png" />
   <link rel="icon" type="image/svg+xml" href="assets/app-icon.svg" />
   <style>
     :root {
-      --bg: #FAF8F3;
-      --surface: #FFFFFF;
-      --surface-soft: #F3EFE6;
-      --ink: #1D2129;
-      --ink-secondary: #5B6472;
-      --ink-muted: #86909C;
-      --brand: #1978F0;
-      --brand-dark: #0E4FC2;
-      --brand-soft: rgba(25, 120, 240, 0.10);
-      --amber: #F59E2D;
-      --amber-soft: rgba(245, 158, 45, 0.14);
-      --green: #2EA866;
-      --border: rgba(29, 33, 41, 0.09);
-      --shadow-sm: 0 2px 10px rgba(15, 23, 42, 0.04);
-      --shadow-md: 0 14px 36px rgba(15, 23, 42, 0.08);
-      --shadow-lg: 0 28px 70px rgba(14, 41, 90, 0.14);
-      --radius-lg: 24px;
-      --radius-md: 16px;
+      --bg: #FAF9F5;
+      --surface: #FDFCF9;
+      --surface-soft: #F5F0E8;
+      --surface-strong: #E8E0D2;
+      --surface-dark: #181715;
+      --ink: #141413;
+      --body: #3D3D3A;
+      --muted: #6C6A64;
+      --hairline: #E6DFD8;
+      --accent: #CC785C;
+      --accent-active: #A9583E;
+      --accent-soft: rgba(204, 120, 92, 0.12);
+      --teal: #2F7D80;
+      --amber: #C9862B;
+      --green: #2E8B57;
+      --shadow-sm: 0 2px 10px rgba(20, 20, 19, 0.04);
+      --shadow-md: 0 18px 44px rgba(20, 20, 19, 0.08);
+      --shadow-lg: 0 28px 68px rgba(20, 20, 19, 0.14);
       --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "SF Pro Display", "Helvetica Neue", sans-serif;
       --font-serif: "Songti SC", "STSong", "Noto Serif SC", Georgia, serif;
       --font-mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+      color-scheme: light dark;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #141311;
+        --surface: #211F1C;
+        --surface-soft: #1E1D1A;
+        --surface-strong: #332F2A;
+        --surface-dark: #0E0D0C;
+        --ink: #FAF9F5;
+        --body: #D8D4CA;
+        --muted: #9E9A92;
+        --hairline: rgba(250, 249, 245, 0.11);
+        --accent: #D98A6C;
+        --accent-active: #C47254;
+        --accent-soft: rgba(217, 138, 108, 0.16);
+        --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
+        --shadow-md: 0 18px 44px rgba(0, 0, 0, 0.42);
+        --shadow-lg: 0 28px 68px rgba(0, 0, 0, 0.56);
+      }
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html { scroll-behavior: smooth; }
     body {
       font-family: var(--font-sans);
-      background: var(--bg);
+      background:
+        radial-gradient(65% 48% at 84% 6%, rgba(204, 120, 92, 0.10), transparent 70%),
+        radial-gradient(50% 42% at 10% 12%, rgba(201, 134, 43, 0.08), transparent 70%),
+        var(--bg);
       color: var(--ink);
       line-height: 1.65;
       -webkit-font-smoothing: antialiased;
       overflow-x: hidden;
     }
-
     a { color: inherit; text-decoration: none; }
     img { display: block; max-width: 100%; }
+    .container { width: min(1160px, calc(100% - 40px)); margin: 0 auto; }
 
-    .container {
-      width: min(1160px, calc(100% - 40px));
-      margin: 0 auto;
-    }
-
-    /* Ambient top paper light */
-    .ambient-top {
-      position: absolute;
-      inset: 0 0 auto 0;
-      height: 680px;
-      background:
-        radial-gradient(62% 58% at 78% 14%, rgba(53, 166, 255, 0.13), transparent 70%),
-        radial-gradient(48% 52% at 15% 8%, rgba(245, 158, 45, 0.11), transparent 70%);
-      pointer-events: none;
-      z-index: 0;
-    }
-
-    /* Navbar */
+    /* Nav */
     .nav {
-      position: sticky;
-      top: 0;
-      z-index: 50;
-      backdrop-filter: saturate(180%) blur(18px);
-      -webkit-backdrop-filter: saturate(180%) blur(18px);
-      background: rgba(250, 248, 243, 0.84);
-      border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; z-index: 40;
+      backdrop-filter: saturate(160%) blur(16px);
+      -webkit-backdrop-filter: saturate(160%) blur(16px);
+      background: color-mix(in srgb, var(--bg) 86%, transparent);
+      border-bottom: 1px solid var(--hairline);
     }
-    .nav-inner {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      height: 68px;
-      gap: 16px;
+    .nav-inner { display: flex; align-items: center; justify-content: space-between; height: 66px; gap: 16px; }
+    .brand { display: inline-flex; align-items: center; gap: 11px; font-family: var(--font-serif); font-size: 20px; font-weight: 700; }
+    .brand img { width: 34px; height: 34px; border-radius: 9px; box-shadow: 0 6px 14px rgba(204, 120, 92, 0.25); }
+    .nav-links { display: flex; align-items: center; gap: 22px; font-size: 14px; color: var(--muted); font-weight: 500; }
+    .nav-links a:hover { color: var(--accent); }
+    .nav-actions { display: flex; align-items: center; gap: 10px; }
+    .pill-btn {
+      font: inherit; font-size: 13px; font-weight: 600;
+      padding: 7px 14px; border-radius: 999px;
+      border: 1px solid var(--hairline); background: var(--surface); color: var(--ink);
+      cursor: pointer; transition: all 0.18s ease;
     }
-    .brand-link {
-      display: inline-flex;
-      align-items: center;
-      gap: 12px;
-      font-weight: 700;
-      font-size: 18px;
-      letter-spacing: -0.02em;
-    }
-    .brand-icon {
-      width: 34px;
-      height: 34px;
-      border-radius: 9px;
-      box-shadow: 0 4px 12px rgba(25, 120, 240, 0.24);
-    }
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 28px;
-      font-size: 14px;
-      color: var(--ink-secondary);
-      font-weight: 500;
-    }
-    .nav-links a:hover { color: var(--brand); }
-    .nav-actions {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-    .lang-btn {
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--ink-secondary);
-      border-radius: 999px;
-      padding: 6px 13px;
-      font-size: 13px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.2s ease;
-    }
-    .lang-btn:hover { border-color: var(--brand); color: var(--brand); }
+    .pill-btn:hover { border-color: var(--accent); color: var(--accent); }
 
     .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      padding: 11px 20px;
-      border-radius: 999px;
-      font-size: 14px;
-      font-weight: 600;
-      cursor: pointer;
-      border: none;
-      transition: transform 0.18s ease, box-shadow 0.2s ease, background 0.2s ease;
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 12px 22px; border-radius: 999px; font-size: 15px; font-weight: 600;
+      cursor: pointer; border: 1px solid transparent; transition: transform 0.18s ease, background 0.18s ease;
     }
     .btn:active { transform: scale(0.98); }
-    .btn-primary {
-      background: linear-gradient(135deg, #2B92FF 0%, #1978F0 55%, #115BD4 100%);
-      color: #FFFFFF;
-      box-shadow: 0 10px 24px rgba(25, 120, 240, 0.28);
-    }
-    .btn-primary:hover {
-      box-shadow: 0 14px 30px rgba(25, 120, 240, 0.36);
-      transform: translateY(-1px);
-    }
-    .btn-secondary {
-      background: var(--surface);
-      color: var(--ink);
-      border: 1px solid var(--border);
-      box-shadow: var(--shadow-sm);
-    }
-    .btn-secondary:hover {
-      border-color: rgba(25, 120, 240, 0.35);
-      color: var(--brand);
-    }
-    .btn-sm { padding: 7px 14px; font-size: 13px; }
+    .btn-primary { background: var(--accent); color: #FAF9F5; box-shadow: 0 10px 24px rgba(204, 120, 92, 0.28); }
+    .btn-primary:hover { background: var(--accent-active); transform: translateY(-1px); }
+    .btn-secondary { background: var(--surface); color: var(--ink); border-color: var(--hairline); box-shadow: var(--shadow-sm); }
+    .btn-secondary:hover { border-color: var(--accent); color: var(--accent); }
 
     /* Hero */
-    .hero {
-      position: relative;
-      z-index: 1;
-      padding: 66px 0 80px;
-    }
-    .hero-grid {
-      display: grid;
-      grid-template-columns: 1.05fr 0.95fr;
-      gap: 54px;
-      align-items: center;
-    }
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 14px;
-      border-radius: 999px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--brand);
-      box-shadow: var(--shadow-sm);
-      margin-bottom: 20px;
-    }
-    .pill-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--green);
-      box-shadow: 0 0 0 4px rgba(46, 168, 102, 0.18);
+    .hero { padding: 64px 0 72px; }
+    .hero-grid { display: grid; grid-template-columns: 1.02fr 0.98fr; gap: 48px; align-items: center; }
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 14px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent);
+      font-size: 13px; font-weight: 700; letter-spacing: 0.02em; margin-bottom: 18px;
     }
     .hero h1 {
-      font-size: clamp(36px, 4.5vw, 54px);
-      line-height: 1.13;
-      letter-spacing: -0.03em;
-      font-weight: 800;
-      margin-bottom: 18px;
+      font-family: var(--font-serif); font-size: clamp(38px, 4.8vw, 56px);
+      line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 18px;
     }
-    .hero h1 .accent {
-      background: linear-gradient(120deg, #1978F0 0%, #0E4FC2 65%, #D97714 100%);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-    }
-    .hero-desc {
-      font-size: 17.5px;
-      color: var(--ink-secondary);
-      max-width: 560px;
-      margin-bottom: 28px;
-    }
-    .hero-cta {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      margin-bottom: 32px;
-    }
-    .hero-metrics {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 14px;
-      padding-top: 22px;
-      border-top: 1px solid var(--border);
-    }
-    .metric-val {
-      font-size: 20px;
-      font-weight: 800;
-      color: var(--ink);
-      letter-spacing: -0.02em;
-    }
-    .metric-label {
-      font-size: 12px;
-      color: var(--ink-muted);
-      margin-top: 2px;
-    }
+    .hero h1 em { font-style: normal; color: var(--accent); }
+    .hero-sub { font-size: 17px; color: var(--body); max-width: 34em; margin-bottom: 24px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 28px; }
+    .badge { font-size: 13px; color: var(--muted); padding: 5px 13px; border-radius: 999px; background: var(--surface); border: 1px solid var(--hairline); }
+    .cta { display: flex; flex-wrap: wrap; gap: 12px; }
 
-    /* Interactive iPhone Workspace Playground */
-    .playground-wrap {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 16px;
+    /* Interactive Sandbox */
+    .sandbox {
+      background: var(--surface); border: 1px solid var(--hairline);
+      border-radius: 24px; padding: 20px; box-shadow: var(--shadow-lg);
     }
-    .mode-switcher {
-      display: inline-flex;
-      gap: 6px;
-      padding: 5px;
-      border-radius: 999px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      box-shadow: var(--shadow-sm);
+    .sb-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 16px; border-bottom: 1px solid var(--hairline); padding-bottom: 12px; }
+    .sb-tab {
+      font: inherit; font-size: 13px; font-weight: 600; padding: 7px 13px; border-radius: 999px;
+      border: 1px solid transparent; background: transparent; color: var(--muted); cursor: pointer;
     }
-    .mode-tab {
-      border: none;
-      background: transparent;
-      color: var(--ink-secondary);
-      border-radius: 999px;
-      padding: 6px 14px;
-      font-size: 12.5px;
-      font-weight: 650;
-      cursor: pointer;
-      transition: all 0.18s ease;
-    }
-    .mode-tab.active {
-      background: var(--brand);
-      color: #FFFFFF;
-      box-shadow: 0 4px 12px rgba(25, 120, 240, 0.24);
-    }
-    .phone-frame {
-      width: 344px;
-      border-radius: 48px;
-      padding: 12px;
-      background: linear-gradient(155deg, #2C313A 0%, #14171D 100%);
-      box-shadow: var(--shadow-lg), inset 0 0 0 1.5px rgba(255,255,255,0.16);
-      position: relative;
-    }
-    .phone-screen {
-      position: relative;
-      height: 584px;
-      border-radius: 38px;
-      overflow: hidden;
-      background: #F5EEDB;
-      color: #3B3126;
-      transition: background 0.35s ease, color 0.35s ease;
-      display: flex;
-      flex-direction: column;
-      user-select: none;
-    }
-    .dynamic-island {
-      position: absolute;
-      top: 10px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 96px;
-      height: 26px;
-      background: #0B0C0F;
-      border-radius: 999px;
-      z-index: 20;
-    }
-    .phone-status {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 14px 24px 6px;
-      font-size: 12px;
-      font-weight: 700;
-      position: relative;
-      z-index: 10;
-    }
-    .pane {
-      display: none;
-      flex: 1;
-      flex-direction: column;
-      overflow: hidden;
-    }
-    .pane.active {
-      display: flex;
-    }
+    .sb-tab.active { background: var(--accent-soft); color: var(--accent); border-color: rgba(204, 120, 92, 0.25); }
+    .sb-panel { display: none; min-height: 330px; flex-direction: column; justify-content: space-between; gap: 14px; }
+    .sb-panel.active { display: flex; }
 
-    /* Pull-down Bookmark Ribbon Banner */
-    .bookmark-banner {
-      height: 0;
-      overflow: hidden;
-      background: rgba(118, 110, 96, 0.85);
-      color: #FFF;
-      display: flex;
-      align-items: flex-end;
-      justify-content: flex-end;
-      padding: 0 22px;
-      gap: 12px;
-      transition: height 0.35s cubic-bezier(0.22, 1, 0.36, 1);
-      position: relative;
+    .reader-mock {
+      border-radius: 16px; padding: 22px; border: 1px solid var(--hairline);
+      transition: background 0.25s ease, color 0.25s ease;
+      font-family: var(--font-serif); position: relative; overflow: hidden;
     }
-    .bookmark-banner.open { height: 60px; }
-    .bookmark-hint {
-      font-size: 12px;
-      font-weight: 600;
-      margin-bottom: 12px;
-      opacity: 0.95;
+    .ribbon {
+      position: absolute; top: 0; right: 20px; width: 18px; height: 42px;
+      background: var(--amber); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
+      opacity: 0; transform: translateY(-10px); transition: all 0.24s ease;
     }
-    .ribbon-svg {
-      width: 24px;
-      height: 50px;
-      margin-bottom: 6px;
-      filter: drop-shadow(0 4px 8px rgba(0,0,0,0.22));
-    }
-    .active-ribbon-badge {
-      position: absolute;
-      top: 40px;
-      right: 22px;
-      width: 18px;
-      height: 30px;
-      opacity: 0;
-      transform: translateY(-10px);
-      transition: all 0.28s ease;
-      z-index: 9;
-      pointer-events: none;
-    }
-    .active-ribbon-badge.visible {
-      opacity: 1;
-      transform: translateY(0);
-    }
+    .ribbon.on { opacity: 1; transform: translateY(0); }
+    .theme-dots { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .t-dot { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--hairline); cursor: pointer; transition: transform 0.16s ease; }
+    .t-dot.active { border-color: var(--accent); transform: scale(1.14); }
 
-    .reader-chapter {
-      padding: 8px 24px 4px;
-      font-size: 11px;
-      opacity: 0.62;
-      display: flex;
-      justify-content: space-between;
+    .feed-item {
+      background: var(--surface-soft); border: 1px solid var(--hairline); border-radius: 14px; padding: 14px 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
     }
-    .reader-body {
-      flex: 1;
-      padding: 8px 24px 12px;
-      font-size: 16px;
-      line-height: 1.82;
-      overflow: hidden;
-      transition: font-size 0.2s ease, font-family 0.2s ease;
+    .issue-badge {
+      font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent); white-space: nowrap;
     }
-    .reader-body p {
-      margin-bottom: 12px;
-      text-indent: 2em;
+    .chat-bubble {
+      background: var(--surface-soft); border: 1px solid var(--hairline); border-radius: 16px; padding: 14px 16px; font-size: 14px;
     }
-    .hl-yellow {
-      background: rgba(255, 212, 71, 0.42);
-      border-radius: 3px;
-      padding: 1px 0;
-      cursor: pointer;
+    .model-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+    .m-chip {
+      font: inherit; font-size: 12px; font-weight: 600; padding: 5px 11px; border-radius: 999px;
+      border: 1px solid var(--hairline); background: var(--surface-soft); color: var(--muted); cursor: pointer;
     }
-    .hl-blue {
-      border-bottom: 2px dashed #1B87F5;
-      padding-bottom: 1px;
-      cursor: pointer;
+    .m-chip.active { background: var(--accent); color: #FAF9F5; border-color: var(--accent); }
+    .meta-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .meta-cell {
+      background: var(--surface-soft); border: 1px solid var(--hairline); border-radius: 12px;
+      padding: 12px 10px; text-align: center; cursor: pointer; transition: border-color 0.16s ease;
     }
-    .note-tag {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      width: 17px;
-      height: 17px;
-      border-radius: 4px;
-      background: #1978F0;
-      color: #FFF;
-      font-size: 10px;
-      font-style: normal;
-      font-family: var(--font-sans);
-      text-indent: 0;
-      line-height: 1;
-      margin-left: 3px;
-      margin-right: 2px;
-      vertical-align: middle;
-      cursor: pointer;
-    }
-    .note-popover {
-      margin: 0 18px 8px;
-      padding: 9px 12px;
-      border-radius: 12px;
-      background: rgba(25, 120, 240, 0.10);
-      border: 1px solid rgba(25, 120, 240, 0.22);
-      font-size: 12px;
-      line-height: 1.5;
-      display: none;
-      animation: fadeUp 0.2s ease;
-    }
-    .note-popover.show { display: block; }
-    .reader-footer {
-      padding: 8px 24px 16px;
-      font-size: 11px;
-      opacity: 0.58;
-      display: flex;
-      justify-content: space-between;
-    }
+    .meta-cell.active, .meta-cell:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .meta-cell b { display: block; font-family: var(--font-serif); font-size: 16px; }
+    .meta-cell span { font-size: 11px; color: var(--muted); }
 
-    /* AI Companion Sandbox Pane */
-    .ai-pane {
-      padding: 10px 16px 16px;
-      gap: 10px;
-      background: #F4F6FA;
-      color: #1D2129;
-    }
-    .ai-proto-bar {
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-    .ai-proto-pill {
-      font-size: 10.5px;
-      font-weight: 700;
-      padding: 4px 9px;
-      border-radius: 999px;
-      background: #FFFFFF;
-      border: 1px solid rgba(29, 33, 41, 0.08);
-      color: #5B6472;
-      cursor: pointer;
-    }
-    .ai-proto-pill.active {
-      background: #1978F0;
-      color: #FFFFFF;
-      border-color: #1978F0;
-    }
-    .ai-user-msg {
-      align-self: flex-end;
-      background: #1978F0;
-      color: #FFFFFF;
-      font-size: 12px;
-      padding: 8px 12px;
-      border-radius: 14px 14px 4px 14px;
-      max-width: 85%;
-    }
-    .ai-search-chip {
-      align-self: flex-start;
-      background: rgba(25, 120, 240, 0.10);
-      color: #1978F0;
-      font-size: 11px;
-      font-weight: 650;
-      padding: 5px 10px;
-      border-radius: 999px;
-    }
-    .ai-demo-card {
-      background: #FFFFFF;
-      border: 1px solid rgba(29, 33, 41, 0.08);
-      border-radius: 12px;
-      padding: 10px 12px;
-      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
-    }
-    .ai-card-head {
-      display: flex;
-      justify-content: space-between;
-      font-size: 10.5px;
-      font-weight: 700;
-      color: #5B6472;
-      margin-bottom: 6px;
-    }
-    .math-formula {
-      font-family: Georgia, "Times New Roman", serif;
-      font-size: 15px;
-      text-align: center;
-      color: #131B2E;
-      padding: 4px 0;
-    }
-    .ai-save-btn {
-      margin-top: auto;
-      width: 100%;
-      padding: 9px 12px;
-      border-radius: 12px;
-      border: 1px solid rgba(25, 120, 240, 0.24);
-      background: rgba(25, 120, 240, 0.09);
-      color: #1978F0;
-      font-size: 12px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .ai-save-btn.saved {
-      background: rgba(46, 168, 102, 0.14);
-      border-color: rgba(46, 168, 102, 0.35);
-      color: #1D7A48;
-    }
+    /* Sections */
+    section { padding: 66px 0; }
+    .sec-head { max-width: 720px; margin-bottom: 36px; }
+    .kicker { font-size: 12px; font-weight: 700; letter-spacing: 0.1em; color: var(--accent); text-transform: uppercase; margin-bottom: 8px; }
+    .sec-head h2 { font-family: var(--font-serif); font-size: clamp(28px, 3.4vw, 40px); line-height: 1.2; margin-bottom: 10px; }
+    .sec-head p { font-size: 16px; color: var(--muted); }
 
-    /* QuickNotes Sandbox Pane */
-    .qn-pane {
-      padding: 12px 16px 16px;
-      gap: 10px;
-      background: #FAF8F3;
-      color: #1D2129;
-    }
-    .qn-wave-box {
-      background: #FFFFFF;
-      border: 1px solid rgba(25, 120, 240, 0.20);
-      border-radius: 14px;
-      padding: 10px 12px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-size: 12px;
-      font-weight: 600;
-      color: #1978F0;
-    }
-    .qn-item-card {
-      background: #FFFFFF;
-      border: 1px solid rgba(29, 33, 41, 0.08);
-      border-radius: 14px;
-      padding: 12px;
-      font-size: 12.5px;
-      line-height: 1.55;
-      cursor: pointer;
-    }
-    .qn-tag {
-      display: inline-block;
-      font-size: 10.5px;
-      font-weight: 700;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: rgba(245, 158, 45, 0.14);
-      color: #B45309;
-      margin-bottom: 6px;
-    }
+    /* Video */
+    .video-box { border-radius: 20px; overflow: hidden; border: 1px solid var(--hairline); box-shadow: var(--shadow-lg); background: #141311; }
+    .video-box video { width: 100%; display: block; aspect-ratio: 16 / 9; }
+    .video-foot { margin-top: 12px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; font-size: 14px; color: var(--muted); }
+    .video-foot a { color: var(--accent); font-weight: 600; }
 
-    /* Interactive Theme & Control Dock */
-    .theme-dock {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 20px;
-      padding: 14px 18px;
-      box-shadow: var(--shadow-md);
-      width: min(390px, 100%);
+    /* Bento Grid */
+    .bento { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    .b-card {
+      background: var(--surface); border: 1px solid var(--hairline); border-radius: 20px;
+      padding: 24px; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 10px;
     }
-    .dock-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
+    .b-card.wide { grid-column: span 2; }
+    .b-icon {
+      width: 40px; height: 40px; border-radius: 11px; background: var(--accent-soft); color: var(--accent);
+      display: grid; place-items: center; font-size: 20px;
     }
-    .dock-row + .dock-row {
-      margin-top: 12px;
-      padding-top: 12px;
-      border-top: 1px solid var(--border);
-    }
-    .dock-label {
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--ink-muted);
-      white-space: nowrap;
-    }
-    .swatches {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .swatch {
-      width: 28px;
-      height: 28px;
-      border-radius: 50%;
-      border: 2px solid rgba(0, 0, 0, 0.12);
-      cursor: pointer;
-      transition: transform 0.16s ease, box-shadow 0.16s ease;
-      position: relative;
-    }
-    .swatch:hover { transform: scale(1.12); }
-    .swatch.active {
-      border-color: var(--brand);
-      box-shadow: 0 0 0 3px rgba(25, 120, 240, 0.24);
-      transform: scale(1.08);
-    }
-    .ctrl-group {
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-    .mini-btn {
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--ink);
-      border-radius: 999px;
-      padding: 5px 11px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.16s ease;
-    }
-    .mini-btn:hover, .mini-btn.active {
-      background: var(--brand);
-      color: #FFF;
-      border-color: var(--brand);
-    }
+    .b-card h3 { font-family: var(--font-serif); font-size: 21px; }
+    .b-card p { font-size: 14.5px; color: var(--body); }
+    .tag-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; }
+    .mini-tag { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--surface-soft); color: var(--muted); border: 1px solid var(--hairline); }
 
-    /* Section Commons */
-    section.section {
-      padding: 84px 0;
-      position: relative;
-      z-index: 1;
-    }
-    .section-head {
-      text-align: center;
-      max-width: 780px;
-      margin: 0 auto 48px;
-    }
-    .eyebrow {
-      display: inline-block;
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      color: var(--brand);
-      margin-bottom: 10px;
-    }
-    .section-head h2 {
-      font-size: clamp(28px, 3.4vw, 40px);
-      font-weight: 800;
-      letter-spacing: -0.025em;
-      line-height: 1.2;
-      margin-bottom: 12px;
-    }
-    .section-head p {
-      color: var(--ink-secondary);
-      font-size: 16px;
-    }
-
-    /* Promo Video Theater */
-    .video-card {
-      background: #10141C;
-      border-radius: 28px;
-      padding: 16px;
-      box-shadow: var(--shadow-lg);
-      border: 1px solid rgba(255, 255, 255, 0.08);
-      max-width: 980px;
-      margin: 0 auto;
-    }
-    .video-shell {
-      position: relative;
-      border-radius: 18px;
-      overflow: hidden;
-      background: #0B0E14;
-      aspect-ratio: 16 / 9;
-    }
-    .video-shell video {
-      width: 100%;
-      height: 100%;
-      display: block;
-      object-fit: cover;
-    }
-    .video-meta {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      padding: 14px 8px 4px;
-      color: rgba(255, 255, 255, 0.72);
-      font-size: 13px;
-      flex-wrap: wrap;
-      gap: 10px;
-    }
-
-    /* Bento Features */
-    .bento {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 20px;
-    }
-    .card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 28px;
-      box-shadow: var(--shadow-sm);
-      transition: transform 0.22s ease, box-shadow 0.22s ease;
-    }
-    .card:hover {
-      transform: translateY(-4px);
-      box-shadow: var(--shadow-md);
-    }
-    .card-icon {
-      width: 46px;
-      height: 46px;
-      border-radius: 14px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 22px;
-      margin-bottom: 18px;
-      background: var(--brand-soft);
-      color: var(--brand);
-    }
-    .card-icon.amber { background: var(--amber-soft); color: #D97714; }
-    .card-icon.green { background: rgba(46, 168, 102, 0.12); color: var(--green); }
-    .card h3 {
-      font-size: 19px;
-      font-weight: 750;
-      margin-bottom: 10px;
-      letter-spacing: -0.015em;
-    }
-    .card p {
-      font-size: 14.5px;
-      color: var(--ink-secondary);
-      line-height: 1.7;
-    }
-    .tag-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-      margin-top: 16px;
-    }
-    .chip {
-      font-size: 11.5px;
-      font-weight: 600;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: var(--surface-soft);
-      color: var(--ink-secondary);
-    }
-
-    /* Real Screenshots Showcase */
-    .shots-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 28px;
-      align-items: stretch;
-    }
+    /* Gallery */
+    .gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
     .shot-card {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 32px;
-      display: grid;
-      grid-template-columns: 210px 1fr;
-      gap: 28px;
-      align-items: center;
-      box-shadow: var(--shadow-sm);
+      background: var(--surface); border: 1px solid var(--hairline); border-radius: 20px;
+      padding: 14px; box-shadow: var(--shadow-sm); text-align: center;
     }
-    .shot-device {
-      border-radius: 30px;
-      padding: 8px;
-      background: #171A21;
-      box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16);
-    }
-    .shot-device img {
-      border-radius: 22px;
-      width: 100%;
-    }
-    .shot-copy h3 {
-      font-size: 21px;
-      font-weight: 750;
-      margin-bottom: 10px;
-    }
-    .shot-copy p {
-      color: var(--ink-secondary);
-      font-size: 14.5px;
-      margin-bottom: 16px;
-    }
-    .shot-list {
-      list-style: none;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      font-size: 13.5px;
-      color: var(--ink);
-    }
-    .shot-list li::before {
-      content: "✓";
-      color: var(--green);
-      font-weight: 800;
-      margin-right: 8px;
-    }
+    .shot-card img { border-radius: 14px; border: 1px solid var(--hairline); margin: 0 auto 12px; width: 100%; max-width: 260px; }
+    .shot-card strong { display: block; font-size: 15px; margin-bottom: 3px; }
+    .shot-card span { font-size: 13px; color: var(--muted); }
 
-    /* Install Guide */
-    .install-panel {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 28px;
-      padding: 40px;
-      box-shadow: var(--shadow-md);
-      display: grid;
-      grid-template-columns: 1.05fr 0.95fr;
-      gap: 36px;
-      align-items: start;
-    }
-    .step-list {
-      display: flex;
-      flex-direction: column;
-      gap: 20px;
-    }
-    .step-item {
-      display: grid;
-      grid-template-columns: 34px 1fr;
-      gap: 14px;
-    }
-    .step-num {
-      width: 34px;
-      height: 34px;
-      border-radius: 12px;
-      background: var(--brand-soft);
-      color: var(--brand);
-      font-weight: 800;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 14px;
-    }
-    .step-item h4 { font-size: 16px; margin-bottom: 4px; }
-    .step-item p { font-size: 14px; color: var(--ink-secondary); }
-
+    /* Install */
+    .install-grid { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 20px; }
     .code-box {
-      background: #141820;
-      color: #E5ECF6;
-      border-radius: 18px;
-      padding: 20px;
-      font-family: var(--font-mono);
-      font-size: 13px;
-      line-height: 1.8;
-      position: relative;
-      overflow-x: auto;
-    }
-    .code-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 12px;
-      padding-bottom: 10px;
-      border-bottom: 1px solid rgba(255,255,255,0.08);
-      font-family: var(--font-sans);
-      font-size: 12px;
-      color: #93A1B5;
+      position: relative; background: var(--surface-dark); color: #FAF9F5;
+      border-radius: 14px; padding: 18px 20px; font-family: var(--font-mono); font-size: 13.5px; overflow-x: auto; line-height: 1.7;
     }
     .copy-btn {
-      background: rgba(255,255,255,0.10);
-      color: #FFF;
-      border: none;
-      border-radius: 8px;
-      padding: 4px 10px;
-      font-size: 12px;
-      cursor: pointer;
+      position: absolute; top: 10px; right: 10px; font-family: var(--font-sans); font-size: 12px; font-weight: 600;
+      padding: 4px 10px; border-radius: 8px; border: 1px solid rgba(250,249,245,0.22);
+      background: rgba(250,249,245,0.1); color: #FAF9F5; cursor: pointer;
     }
-    .copy-btn:hover { background: var(--brand); }
-    .code-comment { color: #7C8CA3; }
-    .code-cmd { color: #7CC4FF; }
+    details { background: var(--surface); border: 1px solid var(--hairline); border-radius: 14px; padding: 14px 18px; margin-bottom: 10px; }
+    summary { font-weight: 600; cursor: pointer; font-size: 15px; }
+    details p { font-size: 14px; color: var(--body); margin-top: 8px; }
 
-    .faq-box {
-      margin-top: 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    details.faq {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 13px 16px;
-      font-size: 14px;
-    }
-    details.faq summary {
-      font-weight: 650;
-      cursor: pointer;
-      list-style: none;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-    details.faq summary::after { content: "+"; color: var(--brand); font-weight: 800; }
-    details.faq[open] summary::after { content: "−"; }
-    details.faq p {
-      margin-top: 8px;
-      color: var(--ink-secondary);
-      font-size: 13.5px;
-    }
-
-    /* Footer */
-    footer {
-      border-top: 1px solid var(--border);
-      padding: 40px 0 56px;
-      color: var(--ink-muted);
-      font-size: 14px;
-    }
-    .footer-inner {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 16px;
-    }
-    .footer-links {
-      display: flex;
-      gap: 22px;
-    }
-    .footer-links a:hover { color: var(--brand); }
-
-    @keyframes fadeUp {
-      from { opacity: 0; transform: translateY(6px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
+    footer { border-top: 1px solid var(--hairline); padding: 36px 0 52px; font-size: 14px; color: var(--muted); }
+    .foot-inner { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px; }
+    .foot-brand { display: flex; align-items: center; gap: 10px; font-family: var(--font-serif); color: var(--ink); font-weight: 700; }
+    .foot-brand img { width: 28px; height: 28px; border-radius: 7px; }
+    footer a:hover { color: var(--accent); }
 
     @media (max-width: 960px) {
-      .hero-grid, .install-panel, .shots-grid { grid-template-columns: 1fr; }
-      .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .hero-grid, .bento, .gallery, .install-grid { grid-template-columns: 1fr; }
+      .b-card.wide { grid-column: span 1; }
       .nav-links { display: none; }
-      .hero { padding-top: 44px; }
-    }
-    @media (max-width: 640px) {
-      .bento { grid-template-columns: 1fr; }
-      .shot-card { grid-template-columns: 1fr; text-align: center; }
-      .shot-device { max-width: 220px; margin: 0 auto; }
-      .shot-list { text-align: left; }
-      .hero-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .phone-frame { width: 316px; }
-      .install-panel { padding: 24px; }
     }
   </style>
 </head>
 <body>
-  <div class="ambient-top"></div>
-
-  <header class="nav">
+  <nav class="nav">
     <div class="container nav-inner">
-      <a class="brand-link" href="#">
-        <img class="brand-icon" src="assets/app-icon.svg" alt="EasyLib" />
-        <span data-i18n="brand">轻阅 EasyLib</span>
-      </a>
-      <nav class="nav-links">
-        <a href="#video" data-i18n="navVideo">产品视频</a>
-        <a href="#features" data-i18n="navFeatures">核心特性</a>
-        <a href="#screenshots" data-i18n="navShots">界面预览</a>
-        <a href="#install" data-i18n="navInstall">快速安装</a>
-        <a href="https://davidzhanghui.github.io/easy-series/" target="_blank" rel="noopener" data-i18n="navSeries">轻系列</a>
-      </nav>
+      <a class="brand" href="#top"><img src="assets/app-icon.svg" alt="EasyLib" /><span data-i18n="brand">轻阅 EasyLib</span></a>
+      <div class="nav-links">
+        <a href="#video" data-i18n="navVideo">宣传片</a>
+        <a href="#features" data-i18n="navFeat">核心能力</a>
+        <a href="#gallery" data-i18n="navShots">实机截图</a>
+        <a href="#install" data-i18n="navInstall">安装</a>
+        <a href="https://easy-series.zkf15138.workers.dev/" target="_blank" rel="noopener" data-i18n="navSeries">轻系列</a>
+      </div>
       <div class="nav-actions">
-        <button class="lang-btn" id="langToggle" type="button">EN / 中文</button>
-        <a class="btn btn-primary btn-sm" href="https://github.com/davidzhanghui/easylib" target="_blank" rel="noopener">GitHub</a>
+        <button class="pill-btn" id="langBtn" type="button">English</button>
+        <a class="pill-btn" href="https://github.com/davidzhanghui/easylib" target="_blank" rel="noopener">GitHub</a>
       </div>
     </div>
-  </header>
+  </nav>
 
-  <main>
-    <!-- Hero + Live Interactive Workspace Playground -->
-    <section class="hero">
+  <main id="top">
+    <header class="hero">
       <div class="container hero-grid">
         <div>
-          <div class="pill">
-            <span class="pill-dot"></span>
-            <span data-i18n="heroPill">开源 · 零第三方 Swift 依赖 · 免费 Apple ID 可直装</span>
+          <div class="eyebrow" data-i18n="eyebrow">iOS &amp; iPadOS 17+ · Claude Warm Editorial</div>
+          <h1 data-i18n="heroTitle">安静读书，<br />把知识留在<em>自己手里</em></h1>
+          <p class="hero-sub" data-i18n="heroSub">零外部 Swift 依赖的本地优先阅读与 AI 伴读工作台。集合 EPUB/PDF/TXT 沉浸阅读、iPad 侧栏适配、AIHOT / RSS 端侧编译 EPUB、四协议 AI（含 Gemini）与私人命理六大体系排盘。</p>
+          <div class="badges">
+            <span class="badge" data-i18n="b1">零第三方 Swift 依赖</span>
+            <span class="badge" data-i18n="b2">91 项单元测试</span>
+            <span class="badge" data-i18n="b3">Keychain &amp; LZFSE 存储</span>
+            <span class="badge" data-i18n="b4">MIT · 免费 Apple ID 可装</span>
           </div>
-          <h1>
-            <span data-i18n="heroTitle1">安静阅读与 AI 伴读，</span><br />
-            <span class="accent" data-i18n="heroTitle2">尽在你的 iPhone</span>
-          </h1>
-          <p class="hero-desc" data-i18n="heroDesc">
-            轻阅（EasyLib）是一款零外部 Swift 依赖的原生本地阅读与 AI 知识工作台。集 EPUB/PDF/TXT 沉浸阅读、在线文库订阅、三协议多模态 AI 伴读（离线 KaTeX/Mermaid）、语音速记与 8089 端口分块传书于一体，全部数据保留在本机沙盒。
-          </p>
-          <div class="hero-cta">
-            <a class="btn btn-primary" href="#install" data-i18n="ctaInstall">免费装到手机</a>
-            <a class="btn btn-secondary" href="#video" data-i18n="ctaVideo">观看 48 秒介绍视频</a>
-            <a class="btn btn-secondary" href="https://github.com/davidzhanghui/easylib" target="_blank" rel="noopener" data-i18n="ctaGithub">查看源码</a>
-          </div>
-          <div class="hero-metrics">
-            <div>
-              <div class="metric-val">0</div>
-              <div class="metric-label" data-i18n="m1">外部 Swift 依赖</div>
-            </div>
-            <div>
-              <div class="metric-val">34</div>
-              <div class="metric-label" data-i18n="m2">自动化单元测试</div>
-            </div>
-            <div>
-              <div class="metric-val">7</div>
-              <div class="metric-label" data-i18n="m3">护眼阅读底色</div>
-            </div>
-            <div>
-              <div class="metric-val">100%</div>
-              <div class="metric-label" data-i18n="m4">纯本地隐私存储</div>
-            </div>
+          <div class="cta">
+            <a class="btn btn-primary" href="#install" data-i18n="ctaStart">XcodeGen 一键装机</a>
+            <a class="btn btn-secondary" href="#video" data-i18n="ctaVideo">观看 48 秒宣传片</a>
           </div>
         </div>
 
-        <!-- Interactive Live Workspace Sandbox -->
-        <div class="playground-wrap">
-          <div class="mode-switcher" role="tablist">
-            <button class="mode-tab active" data-pane="reader" type="button" data-i18n="tabReader">阅读体验</button>
-            <button class="mode-tab" data-pane="ai" type="button" data-i18n="tabAI">AI 伴读</button>
-            <button class="mode-tab" data-pane="quicknote" type="button" data-i18n="tabQN">语音速记</button>
+        <!-- Interactive Sandbox -->
+        <div class="sandbox" aria-label="Interactive Product Sandbox">
+          <div class="sb-tabs">
+            <button class="sb-tab active" type="button" data-sb="reader" data-i18n="sbReader">7 色护眼阅读</button>
+            <button class="sb-tab" type="button" data-sb="feed" data-i18n="sbFeed">AIHOT &amp; RSS</button>
+            <button class="sb-tab" type="button" data-sb="ai" data-i18n="sbAI">四协议 AI</button>
+            <button class="sb-tab" type="button" data-sb="meta" data-i18n="sbMeta">私人命理</button>
           </div>
 
-          <div class="phone-frame" aria-label="Interactive EasyLib Workspace Preview">
-            <div class="phone-screen" id="demoScreen">
-              <div class="dynamic-island"></div>
-              <div class="phone-status">
-                <span>9:41</span>
-                <span>5G · 100%</span>
-              </div>
-
-              <!-- Pane 1: Reader -->
-              <div class="pane active" id="pane-reader">
-                <div class="bookmark-banner" id="bookmarkBanner">
-                  <span class="bookmark-hint" id="bookmarkHint">↑ 松手添加书签</span>
-                  <svg class="ribbon-svg" viewBox="0 0 32 64">
-                    <path d="M2 0 L30 0 L30 60 L16 48 L2 60 Z" fill="#D97714"/>
-                  </svg>
-                </div>
-                <svg class="active-ribbon-badge" id="activeRibbon" viewBox="0 0 24 38">
-                  <path d="M2 0 L22 0 L22 36 L12 28 L2 36 Z" fill="#E68A1E"/>
-                </svg>
-
-                <div class="reader-chapter">
-                  <span data-i18n="demoChap">第八章 上善若水</span>
-                  <span id="demoThemeName">羊皮纸</span>
-                </div>
-
-                <div class="reader-body" id="demoBody">
-                  <p>
-                    <span class="hl-yellow" id="hlTrigger1" data-i18n="demoP1a">上善若水。水善利万物而不争，处众人之所恶，故几于道。</span><i class="note-tag" id="noteTag1" title="查看想法">注</i>
-                    <span data-i18n="demoP1b">居善地，心善渊，与善仁，言善信，政善治，事善能，动善时。夫唯不争，故无尤。</span>
-                  </p>
-                  <p data-i18n="demoP2">
-                    持而盈之，不如其已；揣而锐之，不可长保。金玉满堂，莫之能守；富贵而骄，自遗其咎。功遂身退，天之道也。
-                  </p>
-                  <p>
-                    <span class="hl-blue" id="hlTrigger2" data-i18n="demoP3a">知人者智，自知者明。胜人者有力，自胜者强。</span>
-                    <span data-i18n="demoP3b">知足者富，强行者有志。不失其所者久，死而不亡者寿。</span>
-                  </p>
-                </div>
-
-                <div class="note-popover show" id="notePopover">
-                  <strong data-i18n="noteTitle">我的想法：</strong>
-                  <span data-i18n="noteBody">不争不是消极退让，而是顺势而为、润物无声的长期主义。</span>
-                </div>
-
-                <div class="reader-footer">
-                  <span data-i18n="demoPage">第 2/3 章 · 本章 1/2 页</span>
-                  <span>64.0%</span>
-                </div>
-              </div>
-
-              <!-- Pane 2: AI Companion -->
-              <div class="pane ai-pane" id="pane-ai">
-                <div class="ai-proto-bar">
-                  <button class="ai-proto-pill active" type="button">Chat Completions</button>
-                  <button class="ai-proto-pill" type="button">Responses</button>
-                  <button class="ai-proto-pill" type="button">Anthropic</button>
-                </div>
-                <div class="ai-user-msg" data-i18n="aiUserMsg">
-                  推导线性回归最小二乘目标函数，并给出求解流程图。
-                </div>
-                <div class="ai-search-chip" data-i18n="aiSearchChip">
-                  🔎 ReAct 联网检索完成 · 200k 上下文就绪
-                </div>
-                <div class="ai-demo-card">
-                  <div class="ai-card-head">
-                    <span data-i18n="aiMathHead">ƒ 离线 KaTeX 渲染</span>
-                    <span>y = ax + b</span>
-                  </div>
-                  <div class="math-formula">
-                    min<sub>a,b</sub> &Sigma;<sub>i=1..n</sub> [y<sub>i</sub> &minus; (ax<sub>i</sub> + b)]<sup>2</sup>
-                  </div>
-                </div>
-                <div class="ai-demo-card">
-                  <div class="ai-card-head">
-                    <span data-i18n="aiMermaidHead">Mermaid 流程图 · 可全屏缩放</span>
-                    <span>SVG</span>
-                  </div>
-                  <svg viewBox="0 0 280 56" width="100%" height="52">
-                    <rect x="2" y="10" width="76" height="36" rx="8" fill="#EFF6FF" stroke="#1978F0" stroke-width="1.4"/>
-                    <text x="40" y="32" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1E293B">残差平方和</text>
-                    <line x1="78" y1="28" x2="96" y2="28" stroke="#1978F0" stroke-width="1.6"/>
-                    <polygon points="96,24 103,28 96,32" fill="#1978F0"/>
-                    <rect x="104" y="10" width="74" height="36" rx="8" fill="#ECFDF5" stroke="#2EA866" stroke-width="1.4"/>
-                    <text x="141" y="32" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1E293B">求偏导置零</text>
-                    <line x1="178" y1="28" x2="196" y2="28" stroke="#1978F0" stroke-width="1.6"/>
-                    <polygon points="196,24 203,28 196,32" fill="#1978F0"/>
-                    <rect x="204" y="10" width="74" height="36" rx="8" fill="#FFFBEB" stroke="#F59E2D" stroke-width="1.4"/>
-                    <text x="241" y="32" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1E293B">正规方程解</text>
-                  </svg>
-                </div>
-                <button class="ai-save-btn" id="aiSaveBtn" type="button" data-i18n="aiSaveBtn">
-                  一键转存至「速记」灵感
-                </button>
-              </div>
-
-              <!-- Pane 3: QuickNotes -->
-              <div class="pane qn-pane" id="pane-quicknote">
-                <div class="qn-wave-box">
-                  <span data-i18n="qnVoiceTitle">🎙️ 实时语音听写：#读书灵感</span>
-                  <span>00:08</span>
-                </div>
-                <div class="qn-item-card">
-                  <span class="qn-tag" data-i18n="qnTag1">💡 灵感 · #最小二乘法</span>
-                  <div data-i18n="qnBody1">
-                    最小二乘法的几何意义是将目标向量正交投影到特征空间，适合写入周末的读书笔记。
-                  </div>
-                </div>
-                <div class="qn-item-card" id="qnTaskCard">
-                  <span class="qn-tag" style="background:rgba(25,120,240,0.12);color:#1978F0;" data-i18n="qnTag2">☑ 待办任务（点击切换）</span>
-                  <div id="qnTaskText" data-i18n="qnBody2">
-                    ☐ 读完《统计学习方法》第 2 章并导出 Markdown 笔记
-                  </div>
-                </div>
-                <div style="margin-top:auto;font-size:11.5px;color:#86909C;text-align:center;" data-i18n="qnFoot">
-                  支持 #标签 过滤与一键导出 Markdown 文档
-                </div>
-              </div>
+          <div class="sb-panel active" id="sb-reader">
+            <div class="reader-mock" id="readerMock" style="background:#FAF9F5;color:#252523;">
+              <div class="ribbon on" id="mockRibbon"></div>
+              <div style="font-size:12px;opacity:0.65;margin-bottom:8px;">第三章 · 暖纸陶土排版</div>
+              <p style="font-size:17px;line-height:1.8;">所谓虚构的故事，并不是说它不存在，而是它存在于<span style="background:rgba(232,165,90,0.34);border-radius:4px;padding:1px 4px;">大家的共同想象之中</span>。点击下方色点即时切换 7 套语义化护眼纸色，或切换下拉丝带书签。</p>
+            </div>
+            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;">
+              <div class="theme-dots" id="themeDots"></div>
+              <button class="pill-btn" type="button" id="ribbonBtn" data-i18n="toggleRibbon">切换书签丝带</button>
             </div>
           </div>
 
-          <div class="theme-dock" id="readerDock">
-            <div class="dock-row">
-              <span class="dock-label" data-i18n="dockTheme">7 套底色</span>
-              <div class="swatches" id="swatchList"></div>
+          <div class="sb-panel" id="sb-feed">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="m-chip active" type="button" data-digest="daily">日报 Daily</button>
+              <button class="m-chip" type="button" data-digest="weekly">周报 Weekly</button>
+              <button class="m-chip" type="button" data-digest="monthly">月报 Monthly</button>
             </div>
-            <div class="dock-row">
-              <span class="dock-label" data-i18n="dockAction">交互体验</span>
-              <div class="ctrl-group">
-                <button class="mini-btn" id="btnPullBookmark" type="button" data-i18n="btnBookmark">下拉书签</button>
-                <button class="mini-btn active" data-font="sans" type="button" data-i18n="fontSans">黑体</button>
-                <button class="mini-btn" data-font="serif" type="button" data-i18n="fontSerif">宋体</button>
-                <button class="mini-btn" id="btnToggleNote" type="button" data-i18n="btnNote">想法气泡</button>
-              </div>
+            <div id="digestList" style="display:flex;flex-direction:column;gap:10px;"></div>
+            <div style="font-size:12.5px;color:var(--muted);" id="digestTip" data-i18n="digestTip">LocalEPUBBuilder 在端侧直接将文章打包为标准 EPUB，直入书架离线划线。</div>
+          </div>
+
+          <div class="sb-panel" id="sb-ai">
+            <div class="model-bar" id="modelBar">
+              <button class="m-chip active" type="button" data-proto="Gemini">Google Gemini</button>
+              <button class="m-chip" type="button" data-proto="Anthropic">Anthropic</button>
+              <button class="m-chip" type="button" data-proto="Responses">OpenAI Responses</button>
+              <button class="m-chip" type="button" data-proto="Chat">Chat Completions</button>
+            </div>
+            <div class="chat-bubble" id="aiReply">
+              <strong>Floating Model Picker · Gemini 2.5 Flash</strong><br />
+              密钥存放在 Apple Keychain，历史会话按 LZFSE 压缩懒加载，离线渲染 KaTeX 公式 <code>E = mc²</code> 与可缩放 Mermaid 流程图。
+            </div>
+            <div style="font-size:12.5px;color:var(--muted);" data-i18n="aiNote">支持单 Provider 多模型配置、附件文本抽取、200k 压缩与 DeepSeek/ReAct 联网检索。</div>
+          </div>
+
+          <div class="sb-panel" id="sb-meta">
+            <div class="meta-grid" id="metaGrid">
+              <div class="meta-cell active" data-sys="bazi"><b>八字</b><span>四柱十神</span></div>
+              <div class="meta-cell" data-sys="ziwei"><b>紫微</b><span>十二宫四化</span></div>
+              <div class="meta-cell" data-sys="iching"><b>周易</b><span>六十四卦</span></div>
+              <div class="meta-cell" data-sys="meihua"><b>梅花</b><span>体用生克</span></div>
+              <div class="meta-cell" data-sys="liuyao"><b>六爻</b><span>京房纳甲</span></div>
+              <div class="meta-cell" data-sys="qimen"><b>奇门</b><span>时家转盘</span></div>
+            </div>
+            <div class="chat-bubble" id="metaDesc">
+              <strong>八字命理 · 纯本地排盘引擎</strong><br />
+              融合真太阳时与节气算法，支持隐私隔离档案，并可一键调用已配置大模型进行深度解盘。
             </div>
           </div>
         </div>
       </div>
-    </section>
+    </header>
 
-    <!-- Promo Video Section -->
-    <section class="section" id="video">
+    <section id="video">
       <div class="container">
-        <div class="section-head">
-          <span class="eyebrow" data-i18n="vidEyebrow">PRODUCT FILM</span>
-          <h2 data-i18n="vidTitle">48 秒全景认识轻阅 EasyLib</h2>
-          <p data-i18n="vidDesc">从 7 色护眼阅读、下拉书签与 4 色划线，到在线文库订阅、:8089 分块传书、三协议 AI 伴读（离线公式/Mermaid）与语音速记。</p>
+        <div class="sec-head">
+          <div class="kicker">Promo Film · 1080p</div>
+          <h2 data-i18n="vidTitle">48 秒，感受「轻阅」的暖纸质感</h2>
+          <p data-i18n="vidSub">全新 Claude Warm Editorial 视觉语言，完整呈现暖纸书架、AIHOT/RSS 端侧编译 EPUB、四协议 AI 与私人命理空间。</p>
         </div>
-        <div class="video-card">
-          <div class="video-shell">
-            <video controls playsinline preload="metadata" poster="assets/promo-poster.png">
-              <source src="assets/easylib-promo.mp4" type="video/mp4" />
-            </video>
-          </div>
-          <div class="video-meta">
-            <span data-i18n="vidMeta1">1080p Full HD · 原创配乐与交互音效</span>
-            <a href="assets/easylib-promo.mp4" download style="color:#7CC4FF;font-weight:600;" data-i18n="vidDownload">下载 MP4 视频 ↓</a>
-          </div>
+        <div class="video-box">
+          <video controls playsinline preload="metadata" poster="assets/promo-poster.png">
+            <source src="assets/easylib-promo.mp4" type="video/mp4" />
+          </video>
+        </div>
+        <div class="video-foot">
+          <span data-i18n="vidTags">iPhone &amp; iPad · 7 套语义底色 · AIHOT/RSS · 四协议 AI · 私人命理 · Wi-Fi :8089</span>
+          <a href="assets/easylib-promo.mp4" download data-i18n="vidDl">下载 1080p MP4</a>
         </div>
       </div>
     </section>
 
-    <!-- Features Bento -->
-    <section class="section" id="features">
+    <section id="features">
       <div class="container">
-        <div class="section-head">
-          <span class="eyebrow" data-i18n="featEyebrow">CORE CAPABILITIES</span>
-          <h2 data-i18n="featTitle">克制、顺手，打通阅读、伴读与笔记全链路</h2>
-          <p data-i18n="featDesc">不堆砌广告与云锁定，只用 Apple 原生框架把解析、订阅、AI 图解、语音速记与备份做扎实。</p>
+        <div class="sec-head">
+          <div class="kicker">Capabilities</div>
+          <h2 data-i18n="featTitle">把读书、订阅、伴读与灵感收进一处</h2>
+          <p data-i18n="featSub">纯原生 Apple 框架打造，所有数据完全归属于你的设备。</p>
         </div>
-
         <div class="bento">
-          <article class="card">
-            <div class="card-icon">📚</div>
-            <h3 data-i18n="f1t">EPUB / PDF / TXT 原生解析与纠偏</h3>
-            <p data-i18n="f1d">纯 Swift ZIP + Apple Compression 解析 EPUB 2/3 并自动规范化 UTF-8/GBK 字符集防乱码；PDFKit 原生渲染标注；TXT 64KB 分块容错防乱码，超长章自动细分与横竖屏精确对齐。</p>
-            <div class="tag-row">
-              <span class="chip">EPUB 字符集修复</span>
-              <span class="chip">PDFKit</span>
-              <span class="chip">GBK 容错分章</span>
-            </div>
-          </article>
-
-          <article class="card">
-            <div class="card-icon amber">📰</div>
-            <h3 data-i18n="f2t">在线文库订阅 &amp; SHA-256 联动</h3>
-            <p data-i18n="f2d">订阅任意静态 catalog.json 远程 EPUB 文库源，HTTP ETag 增量同步并按年月自动折叠分组；支持筛选未读/已下载/已收藏，一键下载即刻入库并与本地书架哈希去重。</p>
-            <div class="tag-row">
-              <span class="chip">catalog.json</span>
-              <span class="chip">ETag 增量</span>
-              <span class="chip">按月折叠</span>
-            </div>
-          </article>
-
-          <article class="card">
-            <div class="card-icon green">✨</div>
-            <h3 data-i18n="f3t">三协议 AI 伴读 &amp; 离线公式图表</h3>
-            <p data-i18n="f3d">直连 OpenAI Chat Completions / Responses / Anthropic 三协议；内置 KaTeX 离线公式渲染与 Mermaid 全屏缩放；支持图片/PDF/TXT/MD 附件、双模式联网检索、200k 压缩及 ASR/TTS 语音。</p>
-            <div class="tag-row">
-              <span class="chip">离线 KaTeX</span>
-              <span class="chip">Mermaid 全屏</span>
-              <span class="chip">ReAct 联网</span>
-            </div>
-          </article>
-
-          <article class="card">
-            <div class="card-icon">🎙️</div>
-            <h3 data-i18n="f4t">语音速记、#标签与待办流</h3>
-            <p data-i18n="f4d">底部快捷输入条支持实时声波语音听写，即时记录灵感与待办任务；自动提取 #标签 用于顶部快速过滤，支持将 AI 对话回复一键转存速记或导出 Markdown。</p>
-            <div class="tag-row">
-              <span class="chip">实时声波听写</span>
-              <span class="chip">#标签过滤</span>
-              <span class="chip">AI 一键转存</span>
-            </div>
-          </article>
-
-          <article class="card">
-            <div class="card-icon amber">🔖</div>
-            <h3 data-i18n="f5t">7 色护眼、下拉书签与 7 日统计</h3>
-            <p data-i18n="f5d">7 套护眼纸张底色配黑体/宋体/楷体及跨章无缝左滑；下拉页面添加金色书签且不引发偏移；全局跨书检索全部划线、想法与书签，结合 7 日柱状图与连续打卡记录习惯。</p>
-            <div class="tag-row">
-              <span class="chip">下拉丝带书签</span>
-              <span class="chip">4 色高亮</span>
-              <span class="chip">7 日柱状图</span>
-            </div>
-          </article>
-
-          <article class="card">
-            <div class="card-icon green">🛡️</div>
-            <h3 data-i18n="f6t">:8089 分块传书 &amp; JSON v2 挂回</h3>
-            <p data-i18n="f6d">内置 NWListener HTTP 服务（端口 8089）支持大文件分块断点续传、取消重试；一键导出含阅读进度、划线、书签、时长与速记的 JSON v2 备份，换机先恢复再导书也可按 SHA-256 智能挂回。</p>
-            <div class="tag-row">
-              <span class="chip">分块断点续传</span>
-              <span class="chip">JSON v2</span>
-              <span class="chip">PendingRestore</span>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- Real iOS Screenshots -->
-    <section class="section" id="screenshots">
-      <div class="container">
-        <div class="section-head">
-          <span class="eyebrow" data-i18n="shotEyebrow">REAL IOS CAPTURE</span>
-          <h2 data-i18n="shotTitle">原生 SwiftUI 界面实拍</h2>
-          <p data-i18n="shotDesc">直接运行于 iPhone 模拟器实机截取，完整适配现代 iOS 视觉质感与全面屏安全区。</p>
-        </div>
-
-        <div class="shots-grid">
-          <div class="shot-card">
-            <div class="shot-device">
-              <img src="screenshots/shelf.png" alt="EasyLib Bookshelf" loading="lazy" />
-            </div>
-            <div class="shot-copy">
-              <h3 data-i18n="s1t">清爽书架与继续阅读</h3>
-              <p data-i18n="s1d">顶部「继续阅读」卡片一眼看到当前章节、精确阅读进度与今日已读时长；下方支持格式胶囊筛选、书名/作者实时搜索、置顶与批量管理。</p>
-              <ul class="shot-list">
-                <li data-i18n="s1l1">网格 / 列表双视图自由切换</li>
-                <li data-i18n="s1l2">自动提取 EPUB/PDF 封面，TXT 生成雅致封面</li>
-                <li data-i18n="s1l3">长篇小说开头精准显示 &lt;0.1% 与章节定位</li>
-              </ul>
-            </div>
+          <div class="b-card wide">
+            <div class="b-icon">📖</div>
+            <h3 data-i18n="f1t">WeRead 风格书架 &amp; iPhone / iPad 双端阅读器</h3>
+            <p data-i18n="f1d">EPUB / PDF / TXT 全格式原生引擎（含 Zip-bomb 防护与中文编码自动修复），iPad 自动切换可折叠侧栏；新增底部阅读进度条（Scrubber）、图片灯箱、邻章延迟预加载与进度防抖落盘。</p>
+            <div class="tag-row"><span class="mini-tag">7 套语义化纸色</span><span class="mini-tag">下拉丝带书签</span><span class="mini-tag">iPad Sidebar</span></div>
           </div>
-
-          <div class="shot-card">
-            <div class="shot-device">
-              <img src="screenshots/stats.png" alt="EasyLib Reading Statistics" loading="lazy" />
-            </div>
-            <div class="shot-copy">
-              <h3 data-i18n="s2t">阅读记录、趋势与备份中心</h3>
-              <p data-i18n="s2d">每次打开书本都会安静记录本次投入的时间与推进的百分比，让你看见自己持续阅读的复利；下方内置一键导出与恢复 JSON v2 备份入口。</p>
-              <ul class="shot-list">
-                <li data-i18n="s2l1">今日阅读时长 + 连续阅读天数徽章</li>
-                <li data-i18n="s2l2">近 7 天柱状图 + 单次阅读明细列表</li>
-                <li data-i18n="s2l3">支持文件/AirDrop/Wi-Fi 三渠道备份恢复</li>
-              </ul>
-            </div>
+          <div class="b-card">
+            <div class="b-icon">📰</div>
+            <h3 data-i18n="f2t">AIHOT &amp; 通用 RSS 聚合</h3>
+            <p data-i18n="f2d">内置 AIHOT 日报/周报/月报适配器与期数徽章卡片，支持通用 RSS/Atom、RSSHub 与端侧 LocalEPUBBuilder 一键生成离线电子书。</p>
+            <div class="tag-row"><span class="mini-tag">自动刷新</span><span class="mini-tag">排序 &amp; 软删恢复</span></div>
+          </div>
+          <div class="b-card">
+            <div class="b-icon">✨</div>
+            <h3 data-i18n="f3t">四协议多模态 AI 伴读</h3>
+            <p data-i18n="f3d">支持 OpenAI Chat/Responses、Anthropic 与 Google Gemini，单 Provider 多模型管理、悬浮模型选择器、Keychain 密钥保护、LZFSE 会话压缩及离线 KaTeX/Mermaid。</p>
+            <div class="tag-row"><span class="mini-tag">Keychain</span><span class="mini-tag">LZFSE</span><span class="mini-tag">ReAct 联网</span></div>
+          </div>
+          <div class="b-card">
+            <div class="b-icon">🧭</div>
+            <h3 data-i18n="f4t">私人命理六大术数体系</h3>
+            <p data-i18n="f4d">纯本地八字、紫微斗数、周易六十四卦、梅花易数、六爻纳甲、奇门遁甲与黄历引擎；独立隐私档案，支持钉入底栏 Tab 并调用 AI 深度解盘。</p>
+            <div class="tag-row"><span class="mini-tag">离线精准排盘</span><span class="mini-tag">真太阳时</span></div>
+          </div>
+          <div class="b-card">
+            <div class="b-icon">🎙️</div>
+            <h3 data-i18n="f5t">语音速记 &amp; Wi-Fi 分块传书</h3>
+            <p data-i18n="f5d">底部常驻文字/声波语音速记，自动提取 #标签 并导出 Markdown；局域网 :8089 一次性 6 位 PIN 鉴权分块断点续传与 JSON v2 SHA-256 备份挂回。</p>
+            <div class="tag-row"><span class="mini-tag">PIN 鉴权</span><span class="mini-tag">SHA-256 挂回</span></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Quick Start Install -->
-    <section class="section" id="install">
+    <section id="gallery">
       <div class="container">
-        <div class="section-head">
-          <span class="eyebrow" data-i18n="instEyebrow">QUICK START</span>
-          <h2 data-i18n="instTitle">3 分钟装到自己的 iPhone（免费 Apple ID 可用）</h2>
-          <p data-i18n="instDesc">零外部 Swift 依赖，不需要付费开发者账号，拉下代码用 Xcode 即可直接运行安装。</p>
+        <div class="sec-head">
+          <div class="kicker">Screenshots</div>
+          <h2 data-i18n="galTitle">来自 iPhone 模拟器的真实画面</h2>
+          <p data-i18n="galSub">Claude Warm Editorial 暖纸陶土主题，克制、温润、零广告干扰。</p>
         </div>
+        <div class="gallery">
+          <div class="shot-card"><img src="screenshots/shelf.png" alt="书架" loading="lazy" /><strong data-i18n="g1t">暖纸陶土书架</strong><span data-i18n="g1d">格式筛选、搜索与实时进度</span></div>
+          <div class="shot-card"><img src="screenshots/library.png" alt="文库" loading="lazy" /><strong data-i18n="g2t">在线文库与订阅</strong><span data-i18n="g2d">AIHOT 日周月报 &amp; RSS 聚合</span></div>
+          <div class="shot-card"><img src="screenshots/chat.png" alt="AI 伴读" loading="lazy" /><strong data-i18n="g3t">四协议 AI 伴读</strong><span data-i18n="g3d">悬浮切模型、公式与图表</span></div>
+          <div class="shot-card"><img src="screenshots/notes.png" alt="语音速记" loading="lazy" /><strong data-i18n="g4t">灵感与待办速记</strong><span data-i18n="g4d">声波语音转写与 #标签</span></div>
+          <div class="shot-card"><img src="screenshots/stats.png" alt="我的与统计" loading="lazy" /><strong data-i18n="g5t">阅读统计与备份</strong><span data-i18n="g5d">7 日趋势、传书与命理入口</span></div>
+          <div class="shot-card"><img src="screenshots/metaphysics.png" alt="私人命理" loading="lazy" /><strong data-i18n="g6t">私人命理空间</strong><span data-i18n="g6d">六大传统体系纯本地排盘</span></div>
+        </div>
+      </div>
+    </section>
 
-        <div class="install-panel">
-          <div class="step-list">
-            <div class="step-item">
-              <div class="step-num">1</div>
-              <div>
-                <h4 data-i18n="st1t">克隆仓库并打开 Xcode 工程</h4>
-                <p data-i18n="st1d">仓库自带完整的 EasyLib.xcodeproj，无需执行 pod install 或等待外部依赖拉取。</p>
-              </div>
-            </div>
-            <div class="step-item">
-              <div class="step-num">2</div>
-              <div>
-                <h4 data-i18n="st2t">选择你的个人 Apple ID 签名</h4>
-                <p data-i18n="st2d">在 Targets → EasyLib → Signing & Capabilities 勾选 Automatically manage signing，Team 选自己的免费账号；若 Bundle ID 冲突可改为 com.yourname.easylib。</p>
-              </div>
-            </div>
-            <div class="step-item">
-              <div class="step-num">3</div>
-              <div>
-                <h4 data-i18n="st3t">连接 iPhone 按 ⌘ + R 安装</h4>
-                <p data-i18n="st3d">首次安装后在手机「设置 → 通用 → VPN 与设备管理」信任开发者证书即可开启阅读与 AI 伴读。</p>
-              </div>
-            </div>
+    <section id="install">
+      <div class="container">
+        <div class="sec-head">
+          <div class="kicker">Quick Start</div>
+          <h2 data-i18n="instTitle">3 分钟用 Xcode 装进你的 iPhone / iPad</h2>
+        </div>
+        <div class="install-grid">
+          <div class="code-box">
+            <button class="copy-btn" type="button" data-copy="git clone https://github.com/davidzhanghui/easylib.git && cd easylib && brew install xcodegen && xcodegen generate && open EasyLib.xcodeproj">复制</button>
+<pre>git clone https://github.com/davidzhanghui/easylib.git
+cd easylib
+brew install xcodegen   # 生成工程唯一依赖工具
+xcodegen generate       # 由 project.yml 生成 Xcode 工程
+open EasyLib.xcodeproj  # 选免费 Apple ID 按 ⌘R 安装</pre>
           </div>
-
           <div>
-            <div class="code-box">
-              <div class="code-head">
-                <span>Terminal · macOS + Xcode 16+</span>
-                <button class="copy-btn" id="copyCmdBtn" type="button" data-i18n="copyBtn">复制命令</button>
-              </div>
-              <pre id="installCmd"><span class="code-comment"># 1. Clone EasyLib</span>
-<span class="code-cmd">git clone</span> https://github.com/davidzhanghui/easylib.git
-<span class="code-cmd">cd</span> easylib
-
-<span class="code-comment"># 2. Open directly in Xcode (Zero Swift dependencies!)</span>
-<span class="code-cmd">open</span> EasyLib.xcodeproj
-
-<span class="code-comment"># 3. Optional: Run all 34 unit tests</span>
-<span class="code-cmd">xcodebuild test</span> -project EasyLib.xcodeproj -scheme EasyLib \
-  -destination 'platform=iOS Simulator,name=iPhone 17'</pre>
-            </div>
-
-            <div class="faq-box">
-              <details class="faq">
-                <summary data-i18n="faq1q">免费 Apple ID 签名 7 天到期后怎么办？数据会丢吗？</summary>
-                <p data-i18n="faq1a">不会丢！到期后切勿卸载 App，连上 Mac（或同局域网无线调试）在 Xcode 里直接按一次 ⌘ + R 覆盖安装即可秒续 7 天，所有书籍、文库订阅、划线、对话、速记和阅读统计全部保留。</p>
-              </details>
-              <details class="faq">
-                <summary data-i18n="faq2q">AI 伴读与在线文库会不会上传我的个人隐私？</summary>
-                <p data-i18n="faq2a">不会！EasyLib 不设任何官方后端或遥测。AI 聊天由你的手机直接请求你在「模型配置」中填写的自有 API 服务商（支持 OpenAI / Anthropic / DeepSeek 等），本地书籍、速记与对话全部保存在沙盒。</p>
-              </details>
-              <details class="faq">
-                <summary data-i18n="faq3q">换手机或重装后怎么恢复我的划线、速记、进度和书签？</summary>
-                <p data-i18n="faq3a">提前在「更多 → 我的」页导出备份 JSON v2（或通过电脑浏览器打开 Wi-Fi 传书页一键下载备份）。新设备导入该 JSON 后，即使还没导书，待后续重新导入原书时也会根据文件 SHA-256 自动挂回全部进度与笔记。</p>
-              </details>
-            </div>
+            <details open>
+              <summary data-i18n="q1t">为什么没有预置 EasyLib.xcodeproj？</summary>
+              <p data-i18n="q1d">为避免多人协作冲突，仓库统一以 project.yml 作为单一工程定义源，拉下代码运行一次 xcodegen generate 即可生成。</p>
+            </details>
+            <details>
+              <summary data-i18n="q2t">免费个人 Apple ID 7 天过期怎么办？</summary>
+              <p data-i18n="q2d">过期后请勿卸载 App，直接连上 Mac 在 Xcode 按 ⌘R 覆盖安装即可秒续 7 天，全部书籍、笔记与对话无损保留。</p>
+            </details>
+            <details>
+              <summary data-i18n="q3t">单元测试覆盖情况如何？</summary>
+              <p data-i18n="q3d">内置 91 项单元测试（EasyLibTests 79 项 + MetaphysicsTests 12 项），覆盖阅读器、RSS/AIHOT、EPUB 编译、备份恢复与术数排盘。</p>
+            </details>
           </div>
         </div>
       </div>
@@ -1367,303 +459,204 @@
   </main>
 
   <footer>
-    <div class="container footer-inner">
-      <div style="display:flex;align-items:center;gap:10px;">
-        <img src="assets/app-icon.svg" width="24" height="24" style="border-radius:6px;" alt="EasyLib" />
-        <span><strong>EasyLib · 轻阅</strong> — MIT Licensed Open Source Project</span>
-      </div>
-      <div class="footer-links">
+    <div class="container foot-inner">
+      <div class="foot-brand"><img src="assets/app-icon.svg" alt="EasyLib" /><span>轻阅 EasyLib · MIT License</span></div>
+      <div style="display:flex;gap:18px;flex-wrap:wrap;">
         <a href="https://github.com/davidzhanghui/easylib" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/davidzhanghui/easylib/blob/main/README.md" target="_blank" rel="noopener">README (EN)</a>
-        <a href="https://github.com/davidzhanghui/easylib/blob/main/README_ZH.md" target="_blank" rel="noopener">中文文档</a>
-        <a href="https://github.com/davidzhanghui/easylib/issues" target="_blank" rel="noopener">Issues</a>
-        <a href="https://davidzhanghui.github.io/easy-series/" target="_blank" rel="noopener" data-i18n="footSeries">轻系列主页</a>
+        <a href="https://easy-series.zkf15138.workers.dev/" target="_blank" rel="noopener" data-i18n="navSeries">轻系列主页</a>
       </div>
     </div>
   </footer>
 
   <script>
     const THEMES = [
-      { id: 'paper', nameZh: '纯净白', nameEn: 'Pure White', bg: '#FFFFFF', text: '#222428', banner: '#8F949E' },
-      { id: 'ivory', nameZh: '象牙纸', nameEn: 'Ivory Paper', bg: '#FAF8F3', text: '#2D2924', banner: '#99948A' },
-      { id: 'sepia', nameZh: '羊皮纸', nameEn: 'Warm Sepia', bg: '#F5EEDB', text: '#3B3126', banner: '#999487' },
-      { id: 'green', nameZh: '松烟绿', nameEn: 'Pine Green', bg: '#E1EDE2', text: '#233326', banner: '#738A78' },
-      { id: 'sky',   nameZh: '海天青', nameEn: 'Sky Mist',   bg: '#E7F0F7', text: '#1E2D3B', banner: '#758A9E' },
-      { id: 'slate', nameZh: '暖夜灰', nameEn: 'Warm Slate', bg: '#272A2E', text: '#CFD3DA', banner: '#3D424A' },
-      { id: 'dark',  nameZh: '深夜黑', nameEn: 'Midnight',   bg: '#121315', text: '#BFC4CC', banner: '#292B30' },
+      { name: '纯净白', bg: '#FFFFFF', fg: '#222428' },
+      { name: '奶油纸', bg: '#FAF9F5', fg: '#252523' },
+      { name: '羊皮纸', bg: '#F5EEDB', fg: '#3B3126' },
+      { name: '松烟绿', bg: '#E1EDE2', fg: '#233326' },
+      { name: '海天青', bg: '#E7F0F7', fg: '#1E2D3B' },
+      { name: '暖夜灰', bg: '#252320', fg: '#DCD8CE' },
+      { name: '深夜黑', bg: '#181715', fg: '#D4D0C7' },
     ];
-
+    const DIGESTS = {
+      daily: [
+        { badge: '第 128 期', title: 'AI 编程工具进入本地代理时代', meta: 'AIHOT 日报 · 12 分钟阅读' },
+        { badge: 'RSSHub', title: '如何建立低噪音的个人知识输入流', meta: '独立博客 · 一键编译 EPUB' }
+      ],
+      weekly: [
+        { badge: '第 24 周', title: '本周最值得深读的 7 篇开源工程长文', meta: 'AIHOT 周报 · 26 分钟阅读' },
+        { badge: 'Atom', title: 'SwiftUI 与本地 SQLite 的性能权衡', meta: '技术周刊 · 支持 SHA-256 同步' }
+      ],
+      monthly: [
+        { badge: '2026-12', title: '年度本地优先软件观察与趋势盘点', meta: 'AIHOT 月报 · 38 分钟阅读' },
+        { badge: 'Catalog', title: '经典非虚构与哲学精读专题', meta: '静态文库 · 离线保存' }
+      ]
+    };
+    const PROTOS = {
+      Gemini: ['Floating Model Picker · Gemini 2.5 Flash', '原生支持 Google Gemini 协议，密钥存入 Keychain，历史会话按 LZFSE 压缩存储并支持离线 KaTeX/Mermaid。'],
+      Anthropic: ['Floating Model Picker · Claude Sonnet', '原生直连 Anthropic Messages API，保留完整思考链与 200k 上下文自动压缩能力。'],
+      Responses: ['Floating Model Picker · OpenAI Responses', '支持最新 OpenAI Responses 协议，结合图片及 PDF/TXT/MD 附件自动文本抽取。'],
+      Chat: ['Floating Model Picker · DeepSeek / OpenAI', '兼容任意 OpenAI Chat Completions 端点，支持 DeepSeek 原生联网检索与 ReAct 工具循环。']
+    };
+    const METAS = {
+      bazi: ['八字命理 · 四柱十神', '融合真太阳时与节气计算，完整排布四柱干支、十神神煞、大运流年，支持 AI 深度解盘。'],
+      ziwei: ['紫微斗数 · 十二宫四化', '自动排布十二宫星曜、四化飞星与三方四正，档案完全隔离在本地沙盒。'],
+      iching: ['周易六十四卦 · 卦辞象传', '支持大衍蓍草起卦与本变互错综对照，内置完整六十四卦辞库。'],
+      meihua: ['梅花易数 · 体用生克', '先天起卦法快速推演体用生克与旺衰断法，随时随地起局记录。'],
+      liuyao: ['六爻纳甲 · 京房八宫', '精准排布纳甲六亲、六神伏神与世应动变爻位，清晰直观。'],
+      qimen: ['奇门遁甲 · 时家转盘', '本地计算三奇六仪、八门九星八神格局，支持切换主导航栏快捷入口。']
+    };
     const I18N = {
       zh: {
-        brand: '轻阅 EasyLib',
-        navVideo: '产品视频', navFeatures: '核心特性', navShots: '界面预览', navInstall: '快速安装', navSeries: '轻系列', footSeries: '轻系列主页',
-        heroPill: '开源 · 零第三方 Swift 依赖 · 免费 Apple ID 可直装',
-        heroTitle1: '安静阅读与 AI 伴读，', heroTitle2: '尽在你的 iPhone',
-        heroDesc: '轻阅（EasyLib）是一款零外部 Swift 依赖的原生本地阅读与 AI 知识工作台。集 EPUB/PDF/TXT 沉浸阅读、在线文库订阅、三协议多模态 AI 伴读（离线 KaTeX/Mermaid）、语音速记与 8089 端口分块传书于一体，全部数据保留在本机沙盒。',
-        ctaInstall: '免费装到手机', ctaVideo: '观看 48 秒介绍视频', ctaGithub: '查看源码',
-        m1: '外部 Swift 依赖', m2: '自动化单元测试', m3: '护眼阅读底色', m4: '纯本地隐私存储',
-        tabReader: '阅读体验', tabAI: 'AI 伴读', tabQN: '语音速记',
-        demoChap: '第八章 上善若水',
-        demoP1a: '上善若水。水善利万物而不争，处众人之所恶，故几于道。',
-        demoP1b: '居善地，心善渊，与善仁，言善信，政善治，事善能，动善时。夫唯不争，故无尤。',
-        demoP2: '持而盈之，不如其已；揣而锐之，不可长保。金玉满堂，莫之能守；富贵而骄，自遗其咎。功遂身退，天之道也。',
-        demoP3a: '知人者智，自知者明。胜人者有力，自胜者强。',
-        demoP3b: '知足者富，强行者有志。不失其所者久，死而不亡者寿。',
-        noteTitle: '我的想法：', noteBody: '不争不是消极退让，而是顺势而为、润物无声的长期主义。',
-        demoPage: '第 2/3 章 · 本章 1/2 页',
-        aiUserMsg: '推导线性回归最小二乘目标函数，并给出求解流程图。',
-        aiSearchChip: '🔎 ReAct 联网检索完成 · 200k 上下文就绪',
-        aiMathHead: 'ƒ 离线 KaTeX 渲染',
-        aiMermaidHead: 'Mermaid 流程图 · 可全屏缩放',
-        aiSaveBtn: '一键转存至「速记」灵感',
-        aiSaveBtnSaved: '✓ 已转存至「速记」灵感',
-        qnVoiceTitle: '🎙️ 实时语音听写：#读书灵感',
-        qnTag1: '💡 灵感 · #最小二乘法',
-        qnBody1: '最小二乘法的几何意义是将目标向量正交投影到特征空间，适合写入周末的读书笔记。',
-        qnTag2: '☑ 待办任务（点击切换）',
-        qnBody2: '☐ 读完《统计学习方法》第 2 章并导出 Markdown 笔记',
-        qnBody2Done: '☑ 读完《统计学习方法》第 2 章并导出 Markdown 笔记',
-        qnFoot: '支持 #标签 过滤与一键导出 Markdown 文档',
-        dockTheme: '7 套底色', dockAction: '交互体验', btnBookmark: '下拉书签', fontSans: '黑体', fontSerif: '宋体', btnNote: '想法气泡',
-        vidEyebrow: 'PRODUCT FILM', vidTitle: '48 秒全景认识轻阅 EasyLib',
-        vidDesc: '从 7 色护眼阅读、下拉书签与 4 色划线，到在线文库订阅、:8089 分块传书、三协议 AI 伴读（离线公式/Mermaid）与语音速记。',
-        vidMeta1: '1080p Full HD · 原创配乐与交互音效', vidDownload: '下载 MP4 视频 ↓',
-        featEyebrow: 'CORE CAPABILITIES', featTitle: '克制、顺手，打通阅读、伴读与笔记全链路',
-        featDesc: '不堆砌广告与云锁定，只用 Apple 原生框架把解析、订阅、AI 图解、语音速记与备份做扎实。',
-        f1t: 'EPUB / PDF / TXT 原生解析与纠偏', f1d: '纯 Swift ZIP + Apple Compression 解析 EPUB 2/3 并自动规范化 UTF-8/GBK 字符集防乱码；PDFKit 原生渲染标注；TXT 64KB 分块容错防乱码，超长章自动细分与横竖屏精确对齐。',
-        f2t: '在线文库订阅 & SHA-256 联动', f2d: '订阅任意静态 catalog.json 远程 EPUB 文库源，HTTP ETag 增量同步并按年月自动折叠分组；支持筛选未读/已下载/已收藏，一键下载即刻入库并与本地书架哈希去重。',
-        f3t: '三协议 AI 伴读 & 离线公式图表', f3d: '直连 OpenAI Chat Completions / Responses / Anthropic 三协议；内置 KaTeX 离线公式渲染与 Mermaid 全屏缩放；支持图片/PDF/TXT/MD 附件、双模式联网检索、200k 压缩及 ASR/TTS 语音。',
-        f4t: '语音速记、#标签与待办流', f4d: '底部快捷输入条支持实时声波语音听写，即时记录灵感与待办任务；自动提取 #标签 用于顶部快速过滤，支持将 AI 对话回复一键转存速记或导出 Markdown。',
-        f5t: '7 色护眼、下拉书签与 7 日统计', f5d: '7 套护眼纸张底色配黑体/宋体/楷体及跨章无缝左滑；下拉页面添加金色书签且不引发偏移；全局跨书检索全部划线、想法与书签，结合 7 日柱状图与连续打卡记录习惯。',
-        f6t: ':8089 分块传书 & JSON v2 挂回', f6d: '内置 NWListener HTTP 服务（端口 8089）支持大文件分块断点续传、取消重试；一键导出含阅读进度、划线、书签、时长与速记的 JSON v2 备份，换机先恢复再导书也可按 SHA-256 智能挂回。',
-        shotEyebrow: 'REAL IOS CAPTURE', shotTitle: '原生 SwiftUI 界面实拍',
-        shotDesc: '直接运行于 iPhone 模拟器实机截取，完整适配现代 iOS 视觉质感与全面屏安全区。',
-        s1t: '清爽书架与继续阅读', s1d: '顶部「继续阅读」卡片一眼看到当前章节、精确阅读进度与今日已读时长；下方支持格式胶囊筛选、书名/作者实时搜索、置顶与批量管理。',
-        s1l1: '网格 / 列表双视图自由切换', s1l2: '自动提取 EPUB/PDF 封面，TXT 生成雅致封面', s1l3: '长篇小说开头精准显示 <0.1% 与章节定位',
-        s2t: '阅读记录、趋势与备份中心', s2d: '每次打开书本都会安静记录本次投入的时间与推进的百分比，让你看见自己持续阅读的复利；下方内置一键导出与恢复 JSON v2 备份入口。',
-        s2l1: '今日阅读时长 + 连续阅读天数徽章', s2l2: '近 7 天柱状图 + 单次阅读明细列表', s2l3: '支持文件/AirDrop/Wi-Fi 三渠道备份恢复',
-        instEyebrow: 'QUICK START', instTitle: '3 分钟装到自己的 iPhone（免费 Apple ID 可用）',
-        instDesc: '零外部 Swift 依赖，不需要付费开发者账号，拉下代码用 Xcode 即可直接运行安装。',
-        st1t: '克隆仓库并打开 Xcode 工程', st1d: '仓库自带完整的 EasyLib.xcodeproj，无需执行 pod install 或等待外部依赖拉取。',
-        st2t: '选择你的个人 Apple ID 签名', st2d: '在 Targets → EasyLib → Signing & Capabilities 勾选 Automatically manage signing，Team 选自己的免费账号；若 Bundle ID 冲突可改为 com.yourname.easylib。',
-        st3t: '连接 iPhone 按 ⌘ + R 安装', st3d: '首次安装后在手机「设置 → 通用 → VPN 与设备管理」信任开发者证书即可开启阅读与 AI 伴读。',
-        copyBtn: '复制命令', copiedBtn: '已复制 ✓',
-        faq1q: '免费 Apple ID 签名 7 天到期后怎么办？数据会丢吗？',
-        faq1a: '不会丢！到期后切勿卸载 App，连上 Mac（或同局域网无线调试）在 Xcode 里直接按一次 ⌘ + R 覆盖安装即可秒续 7 天，所有书籍、文库订阅、划线、对话、速记和阅读统计全部保留。',
-        faq2q: 'AI 伴读与在线文库会不会上传我的个人隐私？',
-        faq2a: '不会！EasyLib 不设任何官方后端或遥测。AI 聊天由你的手机直接请求你在「模型配置」中填写的自有 API 服务商（支持 OpenAI / Anthropic / DeepSeek 等），本地书籍、速记与对话全部保存在沙盒。',
-        faq3q: '换手机或重装后怎么恢复我的划线、速记、进度和书签？',
-        faq3a: '提前在「更多 → 我的」页导出备份 JSON v2（或通过电脑浏览器打开 Wi-Fi 传书页一键下载备份）。新设备导入该 JSON 后，即使还没导书，待后续重新导入原书时也会根据文件 SHA-256 自动挂回全部进度与笔记。',
-        bmAdd: '↑ 松手添加书签', bmRemove: '↑ 松手移除书签'
+        brand: '轻阅 EasyLib', navVideo: '宣传片', navFeat: '核心能力', navShots: '实机截图', navInstall: '安装', navSeries: '轻系列',
+        eyebrow: 'iOS & iPadOS 17+ · Claude Warm Editorial',
+        heroTitle: '安静读书，<br />把知识留在<em>自己手里</em>',
+        heroSub: '零外部 Swift 依赖的本地优先阅读与 AI 伴读工作台。集合 EPUB/PDF/TXT 沉浸阅读、iPad 侧栏适配、AIHOT / RSS 端侧编译 EPUB、四协议 AI（含 Gemini）与私人命理六大体系排盘。',
+        b1: '零第三方 Swift 依赖', b2: '91 项单元测试', b3: 'Keychain & LZFSE 存储', b4: 'MIT · 免费 Apple ID 可装',
+        ctaStart: 'XcodeGen 一键装机', ctaVideo: '观看 48 秒宣传片',
+        sbReader: '7 色护眼阅读', sbFeed: 'AIHOT & RSS', sbAI: '四协议 AI', sbMeta: '私人命理',
+        toggleRibbon: '切换书签丝带',
+        digestTip: 'LocalEPUBBuilder 在端侧直接将文章打包为标准 EPUB，直入书架离线划线。',
+        aiNote: '支持单 Provider 多模型配置、附件文本抽取、200k 压缩与 DeepSeek/ReAct 联网检索。',
+        vidTitle: '48 秒，感受「轻阅」的暖纸质感',
+        vidSub: '全新 Claude Warm Editorial 视觉语言，完整呈现暖纸书架、AIHOT/RSS 端侧编译 EPUB、四协议 AI 与私人命理空间。',
+        vidTags: 'iPhone & iPad · 7 套语义底色 · AIHOT/RSS · 四协议 AI · 私人命理 · Wi-Fi :8089',
+        vidDl: '下载 1080p MP4',
+        featTitle: '把读书、订阅、伴读与灵感收进一处',
+        featSub: '纯原生 Apple 框架打造，所有数据完全归属于你的设备。',
+        f1t: 'WeRead 风格书架 & iPhone / iPad 双端阅读器',
+        f1d: 'EPUB / PDF / TXT 全格式原生引擎（含 Zip-bomb 防护与中文编码自动修复），iPad 自动切换可折叠侧栏；新增底部阅读进度条（Scrubber）、图片灯箱、邻章延迟预加载与进度防抖落盘。',
+        f2t: 'AIHOT & 通用 RSS 聚合',
+        f2d: '内置 AIHOT 日报/周报/月报适配器与期数徽章卡片，支持通用 RSS/Atom、RSSHub 与端侧 LocalEPUBBuilder 一键生成离线电子书。',
+        f3t: '四协议多模态 AI 伴读',
+        f3d: '支持 OpenAI Chat/Responses、Anthropic 与 Google Gemini，单 Provider 多模型管理、悬浮模型选择器、Keychain 密钥保护、LZFSE 会话压缩及离线 KaTeX/Mermaid。',
+        f4t: '私人命理六大术数体系',
+        f4d: '纯本地八字、紫微斗数、周易六十四卦、梅花易数、六爻纳甲、奇门遁甲与黄历引擎；独立隐私档案，支持钉入底栏 Tab 并调用 AI 深度解盘。',
+        f5t: '语音速记 & Wi-Fi 分块传书',
+        f5d: '底部常驻文字/声波语音速记，自动提取 #标签 并导出 Markdown；局域网 :8089 一次性 6 位 PIN 鉴权分块断点续传与 JSON v2 SHA-256 备份挂回。',
+        galTitle: '来自 iPhone 模拟器的真实画面',
+        galSub: 'Claude Warm Editorial 暖纸陶土主题，克制、温润、零广告干扰。',
+        g1t: '暖纸陶土书架', g1d: '格式筛选、搜索与实时进度',
+        g2t: '在线文库与订阅', g2d: 'AIHOT 日周月报 & RSS 聚合',
+        g3t: '四协议 AI 伴读', g3d: '悬浮切模型、公式与图表',
+        g4t: '灵感与待办速记', g4d: '声波语音转写与 #标签',
+        g5t: '阅读统计与备份', g5d: '7 日趋势、传书与命理入口',
+        g6t: '私人命理空间', g6d: '六大传统体系纯本地排盘',
+        instTitle: '3 分钟用 Xcode 装进你的 iPhone / iPad',
+        q1t: '为什么没有预置 EasyLib.xcodeproj？', q1d: '为避免多人协作冲突，仓库统一以 project.yml 作为单一工程定义源，拉下代码运行一次 xcodegen generate 即可生成。',
+        q2t: '免费个人 Apple ID 7 天过期怎么办？', q2d: '过期后请勿卸载 App，直接连上 Mac 在 Xcode 按 ⌘R 覆盖安装即可秒续 7 天，全部书籍、笔记与对话无损保留。',
+        q3t: '单元测试覆盖情况如何？', q3d: '内置 91 项单元测试（EasyLibTests 79 项 + MetaphysicsTests 12 项），覆盖阅读器、RSS/AIHOT、EPUB 编译、备份恢复与术数排盘。'
       },
       en: {
-        brand: 'EasyLib · 轻阅',
-        navVideo: 'Promo Video', navFeatures: 'Features', navShots: 'Screenshots', navInstall: 'Install', navSeries: 'Easy Series', footSeries: 'Easy Series',
-        heroPill: 'Open Source · Zero Swift Dependencies · Free Apple ID Ready',
-        heroTitle1: 'Calm Reading, AI Study & Voice Notes,', heroTitle2: 'Right on Your iPhone',
-        heroDesc: 'EasyLib is a zero-Swift-dependency native iOS reading & AI companion workspace. Read EPUB/PDF/TXT, subscribe to remote feeds, chat with 3-protocol multimodal AI (offline KaTeX & Mermaid), capture voice notes, and transfer books via chunked :8089 Wi-Fi — all stored privately on-device.',
-        ctaInstall: 'Install on iPhone', ctaVideo: 'Watch 48s Promo', ctaGithub: 'View on GitHub',
-        m1: 'Swift Dependencies', m2: 'Unit Tests', m3: 'Eye-Care Themes', m4: 'Local & Private',
-        tabReader: 'Reader', tabAI: 'AI Study', tabQN: 'Quick Notes',
-        demoChap: 'Chapter 8 · Supreme Goodness',
-        demoP1a: 'The highest goodness is like water: it benefits all things without contention.',
-        demoP1b: ' It dwells in places that people disdain, and thus comes closest to the Way.',
-        demoP2: 'Better to stop short than fill to the brim. Oversharpen the blade, and the edge will soon blunt. When work is done, retire gracefully.',
-        demoP3a: 'Knowing others is intelligence; knowing yourself is true wisdom.',
-        demoP3b: ' Mastering others is strength; mastering yourself is true power.',
-        noteTitle: 'My Thought: ', noteBody: 'True strength flows effortlessly like water — calm, persistent, and unhurried.',
-        demoPage: 'Ch 2/3 · Page 1/2',
-        aiUserMsg: 'Derive the least-squares objective and summarize the steps in a flowchart.',
-        aiSearchChip: '🔎 ReAct Web Search Ready · 200k Context',
-        aiMathHead: 'ƒ Offline KaTeX Render',
-        aiMermaidHead: 'Mermaid Flowchart · Fullscreen Zoom',
-        aiSaveBtn: 'Save Insight to Quick Notes',
-        aiSaveBtnSaved: '✓ Saved to Quick Notes',
-        qnVoiceTitle: '🎙️ Live Dictation: #ReadingIdea',
-        qnTag1: '💡 Idea · #LeastSquares',
-        qnBody1: 'Least squares projects the target vector orthogonally onto the feature subspace — great material for my weekend book review.',
-        qnTag2: '☑ Task (Tap to toggle)',
-        qnBody2: '☐ Finish Ch.2 of Statistical Learning and export Markdown',
-        qnBody2Done: '☑ Finish Ch.2 of Statistical Learning and export Markdown',
-        qnFoot: 'Filter by #tags & export clean Markdown',
-        dockTheme: '7 Themes', dockAction: 'Try Live', btnBookmark: 'Pull Bookmark', fontSans: 'Sans', fontSerif: 'Serif', btnNote: 'Thought Note',
-        vidEyebrow: 'PRODUCT FILM', vidTitle: 'Meet EasyLib in 48 Seconds',
-        vidDesc: 'From 7 eye-care themes, pull-down bookmarks, and 4-color highlights to online feed subscriptions, :8089 chunked Wi-Fi upload, 3-protocol AI (offline KaTeX/Mermaid), and voice quick notes.',
-        vidMeta1: '1080p Full HD · Original Score & UI Foley', vidDownload: 'Download MP4 ↓',
-        featEyebrow: 'CORE CAPABILITIES', featTitle: 'Thoughtfully Crafted for Reading, Study & Knowledge Capture',
-        featDesc: 'No ads, no cloud lock-in. Built purely on Apple native frameworks for lasting reliability across reading, feeds, AI, and backups.',
-        f1t: 'Native EPUB / PDF / TXT + Charset Fix', f1d: 'Pure Swift ZIP + Apple Compression for EPUB 2/3 with automatic UTF-8/GBK charset normalization; native PDFKit annotations; fault-tolerant 64 KB chunked TXT parsing and rotation-accurate pagination.',
-        f2t: 'Online Library Feeds & SHA-256 Sync', f2d: 'Subscribe to static catalog.json EPUB feeds with HTTP ETag incremental sync, year-month grouping, download/favorite filters, and automatic SHA-256 matching with your local shelf.',
-        f3t: '3-Protocol AI Companion & Offline Rich Media', f3d: 'Direct OpenAI Chat Completions / Responses / Anthropic support; offline KaTeX formulas & zoomable Mermaid diagrams; image/PDF/TXT/MD attachments, dual-mode web search, 200k compaction, and ASR/TTS voice.',
-        f4t: 'Voice Quick Notes, #Tags & Tasks', f4d: 'Persistent bottom composer with live waveform speech dictation to capture ideas or tasks; auto-extracts #hashtags for filtering, exports AI replies with one tap, and outputs clean Markdown.',
-        f5t: '7 Eye-Care Themes, Bookmarks & 7-Day Stats', f5d: '7 curated paper/night themes with cross-chapter overscroll paging; pull-down golden bookmark ribbons without layout shift; unified cross-book search and 7-day reading streak analytics.',
-        f6t: 'Chunked Wi-Fi (:8089) & JSON v2 Reattach', f6d: 'Built-in NWListener HTTP server (:8089) supports resumable chunked uploads and retries. Export JSON v2 backups (including Quick Notes) and auto-reattach all progress & notes by SHA-256 hash.',
-        shotEyebrow: 'REAL IOS CAPTURE', shotTitle: 'Captured Directly from Native SwiftUI',
-        shotDesc: 'Real screenshots captured from iPhone Simulator with full edge-to-edge layout and modern iOS polish.',
-        s1t: 'Clean Bookshelf & Continue Reading', s1d: 'Resume right where you left off with live chapter progress and today’s reading duration. Filter by format, search instantly, pin favorites, and batch manage.',
-        s1l1: 'Instant Grid / List view toggle', s1l2: 'Automatic EPUB/PDF covers + typographic TXT covers', s1l3: 'Accurate <0.1% progress & chapter indicator for long novels',
-        s2t: 'Reading Analytics & Backup Hub', s2d: 'Watch your daily reading habit compound with 7-day charts and per-session logs, paired with one-tap JSON v2 backup and restore.',
-        s2l1: 'Today’s reading duration + streak flame badge', s2l2: '7-day bar chart + chronological session history', s2l3: 'Backup & restore via Files, AirDrop, or Wi-Fi browser',
-        instEyebrow: 'QUICK START', instTitle: 'On Your iPhone in 3 Minutes (Free Apple ID)',
-        instDesc: 'Zero third-party Swift packages and no paid developer membership required. Just open in Xcode and press Run.',
-        st1t: 'Clone & Open EasyLib.xcodeproj', st1d: 'The repository includes a ready-to-build Xcode project with zero external Swift dependencies to download.',
-        st2t: 'Select Your Personal Team', st2d: 'Open Targets → EasyLib → Signing & Capabilities, enable Automatically manage signing, and pick your free Apple ID. Adjust Bundle ID if needed.',
-        st3t: 'Connect iPhone & Press ⌘ + R', st3d: 'On first install, trust your developer profile under iPhone Settings → General → VPN & Device Management.',
-        copyBtn: 'Copy Commands', copiedBtn: 'Copied ✓',
-        faq1q: 'What happens after the 7-day free Apple ID signing expires?',
-        faq1a: 'Your data stays completely safe. Do NOT delete the app — simply reconnect (or stay on the same Wi-Fi) and press ⌘ + R in Xcode to refresh the signature in place.',
-        faq2q: 'Do AI chats or feed subscriptions upload my private data?',
-        faq2a: 'No. EasyLib has zero backend servers or telemetry. AI chats connect directly from your device to the provider API keys you configure, and all books, notes, and chat logs stay in your local sandbox.',
-        faq3q: 'How do I migrate reading progress, quick notes, and highlights?',
-        faq3a: 'Export a JSON v2 backup from More → Profile (or from the Wi-Fi transfer web page). Import the JSON on your new phone; EasyLib stages unmatched books and automatically reattaches your progress and notes via SHA-256.',
-        bmAdd: '↑ Release to Add Bookmark', bmRemove: '↑ Release to Remove Bookmark'
+        brand: 'EasyLib · 轻阅', navVideo: 'Promo', navFeat: 'Features', navShots: 'Screenshots', navInstall: 'Install', navSeries: 'Easy Series',
+        eyebrow: 'iOS & iPadOS 17+ · Claude Warm Editorial',
+        heroTitle: 'Read quietly.<br />Keep your knowledge <em>local</em>.',
+        heroSub: 'Zero-Swift-dependency native reading & AI companion workspace for iPhone & iPad — EPUB/PDF/TXT, AIHOT/RSS on-device EPUB builder, 4-protocol AI (incl. Gemini), and 6-system offline metaphysics charting.',
+        b1: 'Zero Swift Deps', b2: '91 Unit Tests', b3: 'Keychain & LZFSE', b4: 'MIT · Free Apple ID',
+        ctaStart: 'Build with XcodeGen', ctaVideo: 'Watch 48s Promo',
+        sbReader: '7 Themes', sbFeed: 'AIHOT & RSS', sbAI: '4-Protocol AI', sbMeta: 'Metaphysics',
+        toggleRibbon: 'Toggle Ribbon',
+        digestTip: 'LocalEPUBBuilder packages RSS & AIHOT articles locally into standard EPUB files.',
+        aiNote: 'Multi-model provider lists, attachment extraction, 200k compaction & DeepSeek/ReAct web search.',
+        vidTitle: 'EasyLib in 48 Seconds',
+        vidSub: 'Warm terracotta editorial design showcasing the WeRead bookshelf, AIHOT/RSS-to-EPUB, 4-protocol AI & private metaphysics.',
+        vidTags: 'iPhone & iPad · 7 Semantic Themes · AIHOT/RSS · 4-Protocol AI · Metaphysics · Wi-Fi :8089',
+        vidDl: 'Download 1080p MP4',
+        featTitle: 'Reading, Digests, AI Study & Notes in One Place',
+        featSub: 'Pure Apple native frameworks — every byte stays on your device.',
+        f1t: 'WeRead Bookshelf & iPhone / iPad Reader',
+        f1d: 'Native EPUB/PDF/TXT engines with zip-bomb guard & auto charset repair, collapsible iPad sidebar, bottom scrubber, image lightbox & coalesced progress saves.',
+        f2t: 'AIHOT Digests & Generic RSS / Atom',
+        f2d: 'Daily/weekly/monthly AIHOT tabs with issue badges, RSSHub auto-detection, and on-device LocalEPUBBuilder compilation.',
+        f3t: '4-Protocol Multimodal AI Companion',
+        f3d: 'OpenAI Chat/Responses, Anthropic & Google Gemini with floating model picker, Keychain key storage, LZFSE compressed sessions & offline KaTeX/Mermaid.',
+        f4t: 'Private 6-System Metaphysics Space',
+        f4d: 'Offline BaZi, ZiWei, I Ching, MeiHua, LiuYao, QiMen & Chinese Almanac engines with isolated profiles and AI chart analysis.',
+        f5t: 'Voice Notes & PIN Wi-Fi Transfer',
+        f5d: 'Live waveform dictation with #tags & Markdown export, plus :8089 6-digit PIN chunked uploads and SHA-256 JSON v2 backup reattachment.',
+        galTitle: 'Real iPhone Simulator Screenshots',
+        galSub: 'Claude Warm Editorial palette — calm, warm, zero ads.',
+        g1t: 'Warm Bookshelf', g1d: 'Filters, search & progress',
+        g2t: 'Library & RSS', g2d: 'AIHOT digests & RSSHub',
+        g3t: '4-Protocol AI', g3d: 'Floating picker & math',
+        g4t: 'Voice Quick Notes', g4d: 'Waveform dictation & #tags',
+        g5t: 'Stats & Backup', g5d: '7-day trend & Wi-Fi transfer',
+        g6t: 'Private Metaphysics', g6d: '6 offline charting systems',
+        instTitle: 'Install onto iPhone / iPad in 3 Minutes',
+        q1t: 'Why is EasyLib.xcodeproj not in Git?', q1d: 'project.yml is the single source of truth via XcodeGen to prevent merge conflicts — run xcodegen generate once after cloning.',
+        q2t: 'What about the 7-day free Apple ID renewal?', q2d: 'Never delete the app — simply press ⌘R in Xcode again to renew for 7 days with zero data loss.',
+        q3t: 'How thorough are the tests?', q3d: '91 automated unit tests (79 EasyLibTests + 12 MetaphysicsTests) cover readers, feeds, EPUB builder, backups & charting.'
       }
     };
 
     let lang = 'zh';
-    let currentTheme = THEMES[2];
-    let bookmarked = false;
-    let pullTimer = null;
-    let activePane = 'reader';
-    let aiSaved = false;
-    let qnDone = false;
-
-    const screenEl = document.getElementById('demoScreen');
-    const themeNameEl = document.getElementById('demoThemeName');
-    const swatchList = document.getElementById('swatchList');
-    const bannerEl = document.getElementById('bookmarkBanner');
-    const hintEl = document.getElementById('bookmarkHint');
-    const activeRibbon = document.getElementById('activeRibbon');
-    const bodyEl = document.getElementById('demoBody');
-    const notePopover = document.getElementById('notePopover');
-    const readerDock = document.getElementById('readerDock');
-    const aiSaveBtn = document.getElementById('aiSaveBtn');
-    const qnTaskText = document.getElementById('qnTaskText');
-
-    function renderSwatches() {
-      swatchList.innerHTML = '';
-      THEMES.forEach(t => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = 'swatch' + (t.id === currentTheme.id ? ' active' : '');
-        b.style.background = t.bg;
-        b.title = lang === 'zh' ? t.nameZh : t.nameEn;
-        b.addEventListener('click', () => applyTheme(t));
-        swatchList.appendChild(b);
+    const dotsWrap = document.getElementById('themeDots');
+    THEMES.forEach((t, idx) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 't-dot' + (idx === 1 ? ' active' : '');
+      b.title = t.name;
+      b.style.background = t.bg;
+      b.addEventListener('click', () => {
+        document.querySelectorAll('.t-dot').forEach(x => x.classList.remove('active'));
+        b.classList.add('active');
+        const m = document.getElementById('readerMock');
+        m.style.background = t.bg; m.style.color = t.fg;
       });
-    }
-
-    function applyTheme(t) {
-      currentTheme = t;
-      if (activePane === 'reader') {
-        screenEl.style.background = t.bg;
-        screenEl.style.color = t.text;
-      }
-      bannerEl.style.background = t.banner;
-      themeNameEl.textContent = lang === 'zh' ? t.nameZh : t.nameEn;
-      renderSwatches();
-    }
-
-    function switchPane(name) {
-      activePane = name;
-      document.querySelectorAll('.mode-tab').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.pane === name);
-      });
-      document.querySelectorAll('.pane').forEach(p => {
-        p.classList.toggle('active', p.id === 'pane-' + name);
-      });
-      readerDock.style.opacity = name === 'reader' ? '1' : '0.45';
-      readerDock.style.pointerEvents = name === 'reader' ? 'auto' : 'none';
-      if (name === 'reader') {
-        screenEl.style.background = currentTheme.bg;
-        screenEl.style.color = currentTheme.text;
-      } else if (name === 'ai') {
-        screenEl.style.background = '#F4F6FA';
-        screenEl.style.color = '#1D2129';
-      } else {
-        screenEl.style.background = '#FAF8F3';
-        screenEl.style.color = '#1D2129';
-      }
-    }
-
-    document.querySelectorAll('.mode-tab').forEach(btn => {
-      btn.addEventListener('click', () => switchPane(btn.dataset.pane));
+      dotsWrap.appendChild(b);
+    });
+    document.getElementById('ribbonBtn').addEventListener('click', () => {
+      document.getElementById('mockRibbon').classList.toggle('on');
     });
 
-    document.querySelectorAll('.ai-proto-pill').forEach(pill => {
-      pill.addEventListener('click', () => {
-        document.querySelectorAll('.ai-proto-pill').forEach(p => p.classList.remove('active'));
-        pill.classList.add('active');
-      });
-    });
-
-    aiSaveBtn.addEventListener('click', () => {
-      aiSaved = !aiSaved;
-      aiSaveBtn.classList.toggle('saved', aiSaved);
-      aiSaveBtn.textContent = aiSaved ? I18N[lang].aiSaveBtnSaved : I18N[lang].aiSaveBtn;
-    });
-
-    document.getElementById('qnTaskCard').addEventListener('click', () => {
-      qnDone = !qnDone;
-      qnTaskText.style.textDecoration = qnDone ? 'line-through' : 'none';
-      qnTaskText.style.color = qnDone ? '#86909C' : '#1D2129';
-      qnTaskText.textContent = qnDone ? I18N[lang].qnBody2Done : I18N[lang].qnBody2;
-    });
-
-    function applyLang() {
-      document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
-      document.querySelectorAll('[data-i18n]').forEach(el => {
-        const key = el.getAttribute('data-i18n');
-        if (I18N[lang][key]) el.textContent = I18N[lang][key];
-      });
-      aiSaveBtn.textContent = aiSaved ? I18N[lang].aiSaveBtnSaved : I18N[lang].aiSaveBtn;
-      qnTaskText.textContent = qnDone ? I18N[lang].qnBody2Done : I18N[lang].qnBody2;
-      themeNameEl.textContent = lang === 'zh' ? currentTheme.nameZh : currentTheme.nameEn;
-      renderSwatches();
+    function renderDigest(k) {
+      const wrap = document.getElementById('digestList');
+      wrap.innerHTML = DIGESTS[k].map(x => `<div class="feed-item"><div><strong style="font-size:14.5px;display:block;">${x.title}</strong><span style="font-size:12px;color:var(--muted);">${x.meta}</span></div><span class="issue-badge">${x.badge}</span></div>`).join('');
     }
+    renderDigest('daily');
+    document.querySelectorAll('[data-digest]').forEach(btn => btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-digest]').forEach(x => x.classList.remove('active'));
+      btn.classList.add('active');
+      renderDigest(btn.dataset.digest);
+    }));
 
-    document.getElementById('langToggle').addEventListener('click', () => {
+    document.querySelectorAll('[data-proto]').forEach(btn => btn.addEventListener('click', () => {
+      document.querySelectorAll('[data-proto]').forEach(x => x.classList.remove('active'));
+      btn.classList.add('active');
+      const [h, p] = PROTOS[btn.dataset.proto];
+      document.getElementById('aiReply').innerHTML = `<strong>${h}</strong><br />${p}`;
+    }));
+
+    document.querySelectorAll('[data-sys]').forEach(cell => cell.addEventListener('click', () => {
+      document.querySelectorAll('[data-sys]').forEach(x => x.classList.remove('active'));
+      cell.classList.add('active');
+      const [h, p] = METAS[cell.dataset.sys];
+      document.getElementById('metaDesc').innerHTML = `<strong>${h}</strong><br />${p}`;
+    }));
+
+    document.querySelectorAll('.sb-tab').forEach(tab => tab.addEventListener('click', () => {
+      document.querySelectorAll('.sb-tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.sb-panel').forEach(p => p.classList.remove('active'));
+      tab.classList.add('active');
+      document.getElementById('sb-' + tab.dataset.sb).classList.add('active');
+    }));
+
+    document.getElementById('langBtn').addEventListener('click', () => {
       lang = lang === 'zh' ? 'en' : 'zh';
-      applyLang();
-    });
-
-    document.getElementById('btnPullBookmark').addEventListener('click', () => {
-      clearTimeout(pullTimer);
-      hintEl.textContent = bookmarked ? I18N[lang].bmRemove : I18N[lang].bmAdd;
-      bannerEl.classList.add('open');
-      pullTimer = setTimeout(() => {
-        bookmarked = !bookmarked;
-        bannerEl.classList.remove('open');
-        activeRibbon.classList.toggle('visible', bookmarked);
-      }, 900);
-    });
-
-    document.querySelectorAll('[data-font]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('[data-font]').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        bodyEl.style.fontFamily = btn.dataset.font === 'serif' ? 'var(--font-serif)' : 'var(--font-sans)';
+      document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+      document.getElementById('langBtn').textContent = lang === 'zh' ? 'English' : '简体中文';
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const k = el.dataset.i18n;
+        if (I18N[lang][k] !== undefined) el.innerHTML = I18N[lang][k];
       });
     });
 
-    function toggleNote() {
-      notePopover.classList.toggle('show');
-    }
-    document.getElementById('btnToggleNote').addEventListener('click', toggleNote);
-    document.getElementById('noteTag1').addEventListener('click', toggleNote);
-    document.getElementById('hlTrigger1').addEventListener('click', toggleNote);
-
-    document.getElementById('copyCmdBtn').addEventListener('click', async () => {
-      const text = `git clone https://github.com/davidzhanghui/easylib.git\ncd easylib\nopen EasyLib.xcodeproj`;
-      try {
-        await navigator.clipboard.writeText(text);
-        const btn = document.getElementById('copyCmdBtn');
-        btn.textContent = I18N[lang].copiedBtn;
-        setTimeout(() => btn.textContent = I18N[lang].copyBtn, 1800);
-      } catch {}
-    });
-
-    applyTheme(THEMES[2]);
+    document.querySelectorAll('.copy-btn').forEach(btn => btn.addEventListener('click', () => {
+      navigator.clipboard?.writeText(btn.dataset.copy).then(() => {
+        const old = btn.textContent; btn.textContent = lang === 'zh' ? '已复制' : 'Copied';
+        setTimeout(() => btn.textContent = old, 1400);
+      });
+    }));
   </script>
 </body>
 </html>
