@@ -122,7 +122,7 @@ struct BookCoverView: View {
     private func generatedCover(size: CGSize) -> some View {
         let seed = book.title.utf8.reduce(UInt64(0)) { ($0 &* 31) &+ UInt64($1) }
         let inks = WeReadColors.coverInks
-        let palette = inks[Int(seed % UInt64(inks.count))]
+        let palette = inks[Int((seed ^ (seed >> 8)) % UInt64(inks.count))]
         let compact = size.width < 76
         return ZStack {
             LinearGradient(
@@ -138,12 +138,12 @@ struct BookCoverView: View {
 
             VStack(alignment: .leading, spacing: compact ? 3 : 6) {
                 coverIllustration(seed: seed)
-                    .frame(height: size.height * (compact ? 0.30 : 0.36))
+                    .frame(height: size.height * (compact ? 0.30 : 0.35))
 
                 Spacer(minLength: 0)
 
                 Text(book.title)
-                    .font(.system(size: max(9, min(15.5, size.width * 0.125)), weight: .semibold, design: .serif))
+                    .font(.system(size: max(9, min(15, size.width * 0.115)), weight: .semibold, design: .serif))
                     .foregroundStyle(.white.opacity(0.95))
                     .lineLimit(compact ? 2 : 3)
                     .minimumScaleFactor(0.82)
@@ -179,21 +179,26 @@ struct BookCoverView: View {
         Canvas { context, size in
             let w = size.width, h = size.height
             let paper = WeReadColors.onDark
-            let x = w * (0.22 + CGFloat(seed % 7) * 0.09)
-            let radius = h * 0.22
-            let sun = CGRect(x: x - radius, y: h * 0.11, width: radius * 2, height: radius * 2)
-            context.fill(Path(ellipseIn: sun), with: .color(paper.opacity(0.78)))
+            let x = w * (0.22 + CGFloat((seed >> 4) % 7) * 0.09)
+            let radius = h * (0.13 + CGFloat(seed % 4) * 0.025)
+            let sun = CGRect(x: x - radius, y: h * 0.05, width: radius * 2, height: radius * 2)
+            context.fill(Path(ellipseIn: sun), with: .color(paper.opacity(0.92)))
             let phase = CGFloat(seed % 17) * .pi / 8
-            for i in 0..<9 {
+            for i in 0..<3 {
                 var ridge = Path()
                 for step in 0...48 {
                     let u = CGFloat(step) / 48
-                    let wave = sin(u * 5 + phase + CGFloat(i) * 0.24)
-                    let y = 0.53 + CGFloat(i) * 0.045 + 0.09 * wave
+                    let angle = u * 5 + phase + CGFloat(i) * 1.8
+                    let wave = sin(angle) + 0.32 * cos(angle * 2.5)
+                    let y = 0.47 + CGFloat(i) * 0.17 + 0.105 * wave
                     let point = CGPoint(x: u * w, y: y * h)
                     if step == 0 { ridge.move(to: point) } else { ridge.addLine(to: point) }
                 }
-                context.stroke(ridge, with: .color(paper.opacity(0.38)), lineWidth: 0.7)
+                context.stroke(ridge, with: .color(paper.opacity(0.58)), lineWidth: 0.65)
+                ridge.addLine(to: CGPoint(x: w, y: h))
+                ridge.addLine(to: CGPoint(x: 0, y: h))
+                ridge.closeSubpath()
+                context.fill(ridge, with: .color(paper.opacity(0.13)))
             }
         }
         .accessibilityHidden(true)

@@ -243,62 +243,10 @@ struct QuickNotesView: View {
 
     private var quickNotesHeader: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 14.5, weight: .medium))
-                        .foregroundStyle(.secondary.opacity(0.85))
-
-                    TextField("搜索灵感、任务或 #标签", text: $searchText)
-                        .font(.system(size: 15))
-                        .focused($isSearchFocused)
-                        .submitLabel(.search)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .onSubmit {
-                            dismissKeyboard()
-                        }
-
-                    if !searchText.isEmpty {
-                        Button {
-                            searchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 15))
-                                .foregroundStyle(.tertiary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("清空搜索")
-                    }
-                }
-                .padding(.horizontal, 14)
-                .frame(height: 40)
-                .background(WeReadColors.searchPillBackground, in: Capsule())
-                .overlay(
-                    Capsule()
-                        .strokeBorder(WeReadColors.cardBorder(for: colorScheme), lineWidth: 0.75)
-                )
-
-                if isSearchFocused || !searchText.isEmpty {
-                    Button("取消") {
-                        searchText = ""
-                        dismissKeyboard()
-                    }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(WeReadColors.accent)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
-                }
-            }
-            .animation(.easeOut(duration: 0.18), value: isSearchFocused || !searchText.isEmpty)
-            .padding(.horizontal, horizontalPadding)
-            .padding(.top, 8)
-            .padding(.bottom, 12)
-
             HStack(alignment: .center, spacing: 14) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("速记")
-                        .font(EasyLibTypography.editorialHeading(size: 23, weight: .medium))
+                        .font(EasyLibTypography.displayLarge)
                         .foregroundStyle(WeReadColors.ink)
 
                     if !notes.isEmpty {
@@ -319,7 +267,7 @@ struct QuickNotesView: View {
                                 .font(.system(size: 14.5, weight: .regular))
                         }
                         .foregroundStyle(WeReadColors.ink.opacity(0.82))
-                        .padding(.vertical, 4)
+                        .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
                     .accessibilityLabel("导出 Markdown")
@@ -339,80 +287,121 @@ struct QuickNotesView: View {
                             .font(.system(size: 14.5, weight: .regular))
                     }
                     .foregroundStyle(WeReadColors.accent)
-                    .padding(.vertical, 4)
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("新建速记")
             }
             .padding(.horizontal, horizontalPadding)
-            .padding(.bottom, notes.isEmpty ? 6 : 4)
+            .padding(.top, 10)
+
+            if !notes.isEmpty || !searchText.isEmpty {
+                HStack(spacing: 10) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 14.5, weight: .medium))
+                            .foregroundStyle(.secondary.opacity(0.85))
+
+                        TextField("搜索灵感、任务或 #标签", text: $searchText)
+                            .font(.system(size: 15))
+                            .focused($isSearchFocused)
+                            .submitLabel(.search)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .onSubmit {
+                                dismissKeyboard()
+                            }
+
+                        if !searchText.isEmpty {
+                            Button {
+                                searchText = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 15))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("清空搜索")
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(height: 44)
+                    .background(WeReadColors.searchPillBackground, in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(WeReadColors.cardBorder(for: colorScheme), lineWidth: 0.75)
+                    )
+
+                    if isSearchFocused || !searchText.isEmpty {
+                        Button("取消") {
+                            searchText = ""
+                            dismissKeyboard()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(WeReadColors.accent)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                    }
+                }
+                .animation(.easeOut(duration: 0.18), value: isSearchFocused || !searchText.isEmpty)
+                .padding(.horizontal, horizontalPadding)
+                .padding(.top, 8)
+                .padding(.bottom, 12)
+            }
         }
     }
 
     // MARK: - Subviews
 
     private var emptyStateView: some View {
-        VStack(spacing: 18) {
-            Spacer()
-
-            ZStack {
-                Circle()
-                    .fill(WeReadColors.accent.opacity(0.12))
-                    .frame(width: 78, height: 78)
-                Image(systemName: "waveform.and.mic")
-                    .font(.system(size: 32, weight: .medium))
-                    .foregroundStyle(WeReadColors.accent)
-            }
-
-            VStack(spacing: 6) {
-                Text("随时记下灵感与任务")
-                    .font(EasyLibTypography.displayMedium)
-                    .foregroundStyle(WeReadColors.ink)
-
-                Text("在下方输入栏打字，或轻点麦克风直接语音速记。\n支持用 #标签 归类，纯本地保存。")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 36)
-            }
-
-            HStack(spacing: 12) {
-                Button {
-                    draftKind = .idea
-                    isComposerFocused = true
-                } label: {
-                    Label("记一条灵感", systemImage: "lightbulb.fill")
-                        .font(.subheadline.weight(.medium))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
+        ScrollView {
+            VStack(spacing: 24) {
+                WeReadEmptyGuide(
+                    symbol: isComposerFocused ? "pencil.line" : "square.and.pencil",
+                    title: isComposerFocused ? (draftKind == .idea ? "记下此刻的想法" : "记下待办任务") : "随时记下灵感与任务",
+                    detail: isComposerFocused ? "输入 #标签 归类，轻点上箭头保存。" : "用文字或语音记录，添加 #标签 方便查找。"
+                )
+                if !isComposerFocused {
+                    emptyActions
                 }
-                .buttonStyle(.bordered)
-                .tint(WeReadColors.warmAmber)
-
-                Button {
-                    draftKind = .task
-                    Task {
-                        await toggleVoiceRecording()
-                    }
-                } label: {
-                    Label("语音记任务", systemImage: "mic.fill")
-                        .font(.subheadline.weight(.medium))
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 9)
-                }
-                .buttonStyle(.borderedProminent)
             }
-            .padding(.top, 4)
-
-            Spacer()
+            .frame(maxWidth: .infinity)
+            .padding(.top, isComposerFocused ? 32 : 100)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
+        .scrollDismissesKeyboard(.interactively)
         .onTapGesture {
-            if isAnyKeyboardActive {
-                dismissKeyboard()
+            if isAnyKeyboardActive { dismissKeyboard() }
+        }
+    }
+
+    private var emptyActions: some View {
+        HStack(spacing: 12) {
+            Button {
+                draftKind = .idea
+                isComposerFocused = true
+            } label: {
+                Label("记一条灵感", systemImage: "lightbulb.fill")
+                    .font(.subheadline.weight(.medium))
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 9)
             }
+            .buttonStyle(.borderedProminent)
+            .tint(WeReadColors.accentActive)
+
+            Button {
+                draftKind = .task
+                Task {
+                    await toggleVoiceRecording()
+                }
+            } label: {
+                Label("语音记任务", systemImage: "mic.fill")
+                    .font(.subheadline.weight(.medium))
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 9)
+            }
+            .buttonStyle(.bordered)
+            .tint(WeReadColors.accentActive)
         }
     }
 
@@ -798,7 +787,7 @@ struct QuickNotesView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
-            HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: .center, spacing: 4) {
                 // Quick kind toggle button (Idea <-> Task)
                 Button {
                     withAnimation(.spring(duration: 0.2)) {
@@ -846,7 +835,7 @@ struct QuickNotesView: View {
                     Image(systemName: speech.isRecording ? "stop.fill" : "mic.fill")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(speech.isRecording ? .white : WeReadColors.accent)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
                         .background(
                             speech.isRecording ? WeReadColors.danger : WeReadColors.accent.opacity(0.14),
                             in: Circle()
@@ -863,7 +852,7 @@ struct QuickNotesView: View {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(.white)
-                            .frame(width: 36, height: 36)
+                            .frame(width: 44, height: 44)
                             .background(WeReadColors.accent, in: Circle())
                     }
                     .buttonStyle(.plain)
@@ -879,7 +868,7 @@ struct QuickNotesView: View {
                         Image(systemName: "keyboard.chevron.compact.down")
                             .font(.system(size: 15, weight: .medium))
                             .foregroundStyle(WeReadColors.mutedText)
-                            .frame(width: 36, height: 36)
+                            .frame(width: 44, height: 44)
                             .background(WeReadColors.secondaryCardBackground, in: Circle())
                     }
                     .buttonStyle(.plain)

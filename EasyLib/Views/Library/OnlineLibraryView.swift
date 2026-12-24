@@ -575,23 +575,22 @@ struct OnlineLibraryView: View {
     private func feedHeaderCard(_ feed: LibraryFeed) -> some View {
         VStack(spacing: 10) {
             HStack(alignment: .center, spacing: 11) {
-                WeReadIconBadge(systemName: "magazine.fill", color: WeReadColors.accent, size: 34, cornerRadius: 9)
-
                 VStack(alignment: .leading, spacing: 2.5) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(feed.title)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
+                            .font(.headline)
+                            .lineLimit(2)
 
                         Text("\(scopedCatalogItems.count) \(activeDigestTab != nil ? "期" : "篇")")
                             .font(.caption2.monospacedDigit().weight(.medium))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(WeReadColors.mutedText)
 
                         Spacer(minLength: 0)
                     }
 
                     HStack(spacing: 5) {
                         Text(feedSyncTimeText(feed.lastSyncedAt))
+                            .layoutPriority(1)
                         if !feed.subtitle.isEmpty {
                             Text("·")
                             Text(feed.subtitle).lineLimit(1)
@@ -601,7 +600,7 @@ struct OnlineLibraryView: View {
                         }
                     }
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WeReadColors.mutedText)
                 }
 
                 if let progress = batchSyncProgress {
@@ -627,13 +626,15 @@ struct OnlineLibraryView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
-                        .background(WeReadColors.accent, in: Capsule())
+                        .background(WeReadColors.accentActive, in: Capsule())
+                        .frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
             }
         }
-        .weReadCard(cornerRadius: 16, padding: 12)
+        .padding(.vertical, 4)
+        .overlay(alignment: .bottom) { Divider() }
     }
 
     private func errorBanner(_ message: String) -> some View {
@@ -1177,7 +1178,7 @@ struct OnlineLibraryView: View {
         let isDownloading = downloadingArticleIDs.contains(article.id)
         let isFavorited = favoritesStore.isFavorited(articleID: article.id, feedURL: feed.feedURL)
 
-        return VStack(alignment: .leading, spacing: 11) {
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 5) {
@@ -1188,10 +1189,10 @@ struct OnlineLibraryView: View {
                         if let mins = article.estimatedMinutes {
                             Text("·")
                                 .font(.caption2)
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(WeReadColors.mutedText)
                             Text("\(mins) 分钟阅读")
                                 .font(.caption2)
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(WeReadColors.mutedText)
                         }
 
                         if case .updateAvailable = state {
@@ -1205,9 +1206,9 @@ struct OnlineLibraryView: View {
                     }
 
                     Text(article.title)
-                        .font(.system(size: 15.5, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(WeReadColors.ink)
+                        .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
 
                     Text(article.author)
@@ -1218,7 +1219,7 @@ struct OnlineLibraryView: View {
                     if !article.summary.isEmpty {
                         Text(article.summary)
                             .font(.caption)
-                            .foregroundStyle(.secondary.opacity(0.9))
+                            .foregroundStyle(WeReadColors.mutedText)
                             .lineSpacing(2.5)
                             .lineLimit(2)
                             .fixedSize(horizontal: false, vertical: true)
@@ -1247,7 +1248,7 @@ struct OnlineLibraryView: View {
                 } else {
                     Text(article.formattedFileSize)
                         .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(WeReadColors.mutedText)
                 }
 
                 Spacer()
@@ -1260,11 +1261,12 @@ struct OnlineLibraryView: View {
                     Image(systemName: isFavorited ? "star.fill" : "star")
                         .font(.system(size: 14))
                         .foregroundStyle(isFavorited ? WeReadColors.warmOrange : .secondary)
-                        .frame(width: 28, height: 28)
+                        .frame(width: 34, height: 34)
                         .background(
                             isFavorited ? WeReadColors.warmOrange.opacity(0.12) : WeReadColors.secondaryCardBackground,
                             in: Circle()
                         )
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isFavorited ? "取消收藏" : "收藏文章")
@@ -1289,7 +1291,8 @@ struct OnlineLibraryView: View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 11)
                                 .padding(.vertical, 6)
-                                .background(WeReadColors.accent, in: Capsule())
+                                .background(WeReadColors.accentActive, in: Capsule())
+                                .frame(minHeight: 44).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
 
@@ -1303,6 +1306,7 @@ struct OnlineLibraryView: View {
                                 .padding(.horizontal, 11)
                                 .padding(.vertical, 6)
                                 .background(WeReadColors.accent.opacity(0.12), in: Capsule())
+                                .frame(minHeight: 44).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
 
@@ -1326,13 +1330,15 @@ struct OnlineLibraryView: View {
                                 .padding(.horizontal, 11)
                                 .padding(.vertical, 6)
                                 .background(WeReadColors.warmOrange, in: Capsule())
+                                .frame(minHeight: 44).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
                 }
             }
         }
-        .weReadCard(cornerRadius: 16, padding: 14)
+        .padding(.vertical, 6)
+        .overlay(alignment: .bottom) { Divider() }
         .contentShape(Rectangle())
         .onTapGesture {
             guard !isDownloading else { return }

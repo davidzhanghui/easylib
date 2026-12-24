@@ -315,11 +315,13 @@ struct AllNotesView: View {
 
     private var notesHeaderBlock: some View {
         VStack(spacing: 0) {
-            overviewCard
-                .padding(.horizontal, 16)
-                .padding(.top, 6)
-                .padding(.bottom, 10)
-                .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
+            if !highlights.isEmpty || !bookmarks.isEmpty {
+                overviewCard
+                    .padding(.horizontal, 16)
+                    .padding(.top, 6)
+                    .padding(.bottom, 10)
+                    .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
+            }
 
             // Underline tabs + inline filter bar (single unified control row)
             HStack(alignment: .bottom, spacing: 10) {
@@ -328,6 +330,7 @@ struct AllNotesView: View {
                     selection: $contentMode,
                     title: { $0.rawValue },
                     badge: { mode in
+                        guard !highlights.isEmpty || !bookmarks.isEmpty else { return nil }
                         switch mode {
                         case .notes: return "\(highlights.count)"
                         case .bookmarks: return "\(bookmarks.count)"
@@ -464,7 +467,7 @@ struct AllNotesView: View {
                 value: "\(involvedBookCount)",
                 label: "涉及书籍",
                 highlighted: false
-            ) {}
+            )
         }
         .weReadCard(cornerRadius: 16, padding: 10)
     }
@@ -475,37 +478,39 @@ struct AllNotesView: View {
             .frame(width: 0.5, height: 24)
     }
 
+    @ViewBuilder
     private func overviewStatCell(
         value: String,
         label: String,
         highlighted: Bool,
-        action: @escaping () -> Void
+        action: (() -> Void)? = nil
     ) -> some View {
-        Button(action: action) {
-            VStack(spacing: 2) {
-                Text(value)
-                    .font(.headline.monospacedDigit())
-                    .foregroundStyle(highlighted ? WeReadColors.accent : .primary)
-                Text(label)
-                    .font(.caption2)
-                    .foregroundStyle(highlighted ? WeReadColors.accent : .secondary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 2)
-            .contentShape(Rectangle())
+        let cell = VStack(spacing: 2) {
+            Text(value)
+                .font(.headline.monospacedDigit())
+                .foregroundStyle(highlighted ? WeReadColors.accent : .primary)
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(highlighted ? WeReadColors.accent : .secondary)
         }
-        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .contentShape(Rectangle())
+        if let action {
+            Button(action: action) { cell }.buttonStyle(.plain)
+        } else {
+            cell.accessibilityElement(children: .combine)
+        }
     }
 
     @ViewBuilder
     private var notesSectionBody: some View {
         if highlights.isEmpty {
-            ContentUnavailableView(
-                "暂无划线与读书笔记",
-                systemImage: "quote.bubble",
-                description: Text("在阅读电子书时选中文字即可划线、写想法，所有笔记都会自动汇集在这里")
+            WeReadEmptyGuide(
+                symbol: "text.quote",
+                title: "暂无划线与读书笔记",
+                detail: "在书中长按选中文字，选择划线或写想法。\n笔记会按书名汇集在这里。"
             )
-            .padding(.top, 56)
+            .padding(.top, 96)
             .frame(maxWidth: .infinity)
             .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 16, trailing: 16))
@@ -555,12 +560,12 @@ struct AllNotesView: View {
     @ViewBuilder
     private var bookmarksSectionBody: some View {
         if bookmarks.isEmpty {
-            ContentUnavailableView(
-                "暂无书签",
-                systemImage: "bookmark",
-                description: Text("阅读时向下拉动页面即可快速添加书签，所有书籍的书签都会集中在这里管理")
+            WeReadEmptyGuide(
+                symbol: "bookmark",
+                title: "暂无书签",
+                detail: "阅读时下拉页面添加书签。\n轻点已保存的书签，就能跳回原文。"
             )
-            .padding(.top, 56)
+            .padding(.top, 96)
             .frame(maxWidth: .infinity)
             .weReadReadableWidth(maxWidth: WeReadAdaptiveLayout.regularContentMaxWidth)
             .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 16, trailing: 16))

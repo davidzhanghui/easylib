@@ -193,9 +193,9 @@ struct ProfileSettingsView: View {
                         .foregroundStyle(WeReadColors.ink)
 
                     if todayReadingSeconds == 0 {
-                        Text("翻开一页，开启今日阅读")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                        Text("今天还没有阅读记录")
+                            .font(.caption)
+                            .foregroundStyle(WeReadColors.mutedText)
                     }
                 }
 
@@ -217,7 +217,10 @@ struct ProfileSettingsView: View {
                 )
             }
 
-            WeeklyReadingChartView(stats: ReadingStatsHelper.last7DaysStats(from: sessions))
+            let week = ReadingStatsHelper.last7DaysStats(from: sessions)
+            if week.contains(where: { $0.minutes > 0 }) {
+                WeeklyReadingChartView(stats: week)
+            }
 
             Divider()
 
@@ -255,6 +258,7 @@ struct ProfileSettingsView: View {
                         }
                         .foregroundStyle(WeReadColors.accent)
                         .padding(.top, 2)
+                        .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -267,7 +271,7 @@ struct ProfileSettingsView: View {
                         Image(systemName: "clock")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Text("开始阅读后，这里会记录你的每次阅读时长")
+                        Text("查看阅读记录")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Spacer()
@@ -275,6 +279,7 @@ struct ProfileSettingsView: View {
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.tertiary)
                     }
+                    .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -319,7 +324,7 @@ struct ProfileSettingsView: View {
                             Text("私人命理分析")
                                 .font(EasyLibTypography.editorialHeading(size: 17, weight: .medium))
                                 .foregroundStyle(WeReadColors.ink)
-                            Text("本地精准排盘 · 档案隐私隔离 · 支持 AI 深度解盘")
+                            Text("本机管理档案，支持 AI 解读")
                                 .font(.caption2)
                                 .foregroundStyle(WeReadColors.mutedText)
                         }

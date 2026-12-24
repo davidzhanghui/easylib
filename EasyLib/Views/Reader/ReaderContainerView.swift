@@ -746,7 +746,7 @@ struct ReaderContainerView: View {
     private var chromeOverlay: some View {
         VStack(spacing: 0) {
             // Top bar
-            HStack(spacing: 12) {
+            HStack(spacing: 6) {
                 Button {
                     finalizeReadingSession()
                     persistReadingProgress()
@@ -754,9 +754,10 @@ struct ReaderContainerView: View {
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.title3.weight(.semibold))
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
+                .accessibilityLabel("返回")
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(book.title)
@@ -771,7 +772,7 @@ struct ReaderContainerView: View {
                                 .foregroundStyle(WeReadColors.accent)
                         }
                     }
-                    .font(.caption2)
+                    .font(.caption)
                     .foregroundStyle(settings.theme.textColor.opacity(0.6))
                 }
 
@@ -787,7 +788,7 @@ struct ReaderContainerView: View {
                         Image(systemName: isFav ? "star.fill" : "star")
                             .font(.title3)
                             .foregroundStyle(isFav ? WeReadColors.warmAmber : settings.theme.textColor)
-                            .frame(width: 36, height: 36)
+                            .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
                     .accessibilityLabel(isFav ? "取消收藏文章" : "收藏文章")
@@ -798,14 +799,14 @@ struct ReaderContainerView: View {
                         Image(systemName: activeBookmarkAtCurrentSpot != nil ? "bookmark.fill" : "bookmark")
                             .font(.title3)
                             .foregroundStyle(activeBookmarkAtCurrentSpot != nil ? WeReadColors.bookmarkGold : settings.theme.textColor)
-                            .frame(width: 36, height: 36)
+                            .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
                     .accessibilityLabel("添加或取消书签")
                 }
             }
             .padding(.horizontal, isRegularWidth ? 24 : 12)
-            .padding(.vertical, 10)
+            .padding(.vertical, 6)
             .frame(maxWidth: isRegularWidth ? WeReadAdaptiveLayout.readerChromeMaxWidth + 120 : .infinity)
             .frame(maxWidth: .infinity)
             .background(settings.theme.chromeBackgroundColor.opacity(0.97))

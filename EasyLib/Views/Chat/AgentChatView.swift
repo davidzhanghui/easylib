@@ -1164,17 +1164,19 @@ struct AgentChatView: View {
             Image(systemName: "sparkles")
                 .foregroundStyle(WeReadColors.warmAmber)
             Text(hasProviders
-                 ? "当前供应商尚未勾选可用模型，去配置页勾选模型即可开始对话"
-                 : "尚未配置供应商，添加并勾选模型后即可开始对话")
+                 ? "请为当前供应商选择一个模型"
+                 : "先添加供应商并选择模型，才能发送消息")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Spacer(minLength: 4)
             Button("去配置") {
                 openLLMSettings(tab: .models)
             }
-            .font(.caption.weight(.semibold))
+            .font(.subheadline.weight(.semibold))
             .buttonStyle(.borderedProminent)
-            .controlSize(.mini)
+            .tint(WeReadColors.accentActive)
+            .controlSize(.regular)
+            .fixedSize()
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
@@ -1195,41 +1197,10 @@ struct AgentChatView: View {
         VStack(spacing: 18) {
             Spacer(minLength: 28)
 
-            // Cute animated mascot GIF framed in a soft squircle with subtle ambient glow
-            ZStack {
-                RoundedRectangle(cornerRadius: 32, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                WeReadColors.accent.opacity(colorScheme == .dark ? 0.20 : 0.16),
-                                WeReadColors.warmOrange.opacity(colorScheme == .dark ? 0.14 : 0.10)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 120, height: 120)
-                    .blur(radius: 14)
-
-                AnimatedGIFView(resourceName: "chat_mascot")
-                    .frame(width: 112, height: 112)
-                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 28, style: .continuous)
-                            .stroke(
-                                LinearGradient(
-                                    colors: [
-                                        Color.white.opacity(colorScheme == .dark ? 0.22 : 0.85),
-                                        Color("AccentColor").opacity(0.22)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 1.5
-                            )
-                    )
-                    .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.35 : 0.08), radius: 14, y: 6)
-            }
+            AnimatedGIFView(resourceName: "chat_mascot")
+                .frame(width: 84, height: 84)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .accessibilityHidden(true)
 
             VStack(spacing: 7) {
                 Text(timeOfDayGreeting)
@@ -1237,7 +1208,7 @@ struct AgentChatView: View {
                     .foregroundStyle(WeReadColors.ink)
                     .multilineTextAlignment(.center)
 
-                Text("我是你的轻阅 AI 搭子 ✨ 发文字、拍张图、丢份 PDF/TXT，或直接开口说给我听")
+                Text("支持文字、图片、语音和 PDF / TXT 文件")
                     .font(.system(size: 13.5))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -1245,14 +1216,7 @@ struct AgentChatView: View {
                     .padding(.horizontal, 26)
             }
 
-            // Refined 2x2 starter prompt cards
-            LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), spacing: 10),
-                    GridItem(.flexible(), spacing: 10)
-                ],
-                spacing: 10
-            ) {
+            VStack(spacing: 0) {
                 quickPromptCard(
                     icon: "checklist",
                     tint: WeReadColors.warmAmber,
@@ -1260,6 +1224,7 @@ struct AgentChatView: View {
                     subtitle: "按优先级列出最重要的 3 件事",
                     prompt: "帮我梳理今天最重要的 3 件待办事项，按优先级列出清单"
                 )
+                Divider().padding(.leading, 48)
                 quickPromptCard(
                     icon: "book.pages.fill",
                     tint: WeReadColors.accent,
@@ -1267,6 +1232,7 @@ struct AgentChatView: View {
                     subtitle: "用第一性原理提炼核心框架",
                     prompt: "我最近在读一本书，帮我用第一性原理提炼核心框架"
                 )
+                Divider().padding(.leading, 48)
                 quickPromptCard(
                     icon: "lightbulb.fill",
                     tint: WeReadColors.warmAmber,
@@ -1274,6 +1240,7 @@ struct AgentChatView: View {
                     subtitle: "生成 5 个值得记录的思考选题",
                     prompt: "帮我头脑风暴 5 个值得记录的深度思考选题"
                 )
+                Divider().padding(.leading, 48)
                 quickPromptCard(
                     icon: "point.3.connected.trianglepath.dotted",
                     tint: WeReadColors.accentTeal,
@@ -1282,8 +1249,8 @@ struct AgentChatView: View {
                     prompt: "用 Mermaid 流程图帮我清晰图解 HTTP/HTTPS 握手与数据传输过程"
                 )
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 4)
+            .weReadCard(cornerRadius: 18)
+            .padding(.horizontal, 18)
 
             Spacer(minLength: 24)
         }
@@ -1302,29 +1269,28 @@ struct AgentChatView: View {
             inputText = prompt
             sendCurrentInput()
         } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(tint.opacity(0.14))
-                        .frame(width: 28, height: 28)
-                    Image(systemName: icon)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(tint)
+            HStack(spacing: 12) {
+                Image(systemName: icon)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(tint)
+                    .frame(width: 22)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(WeReadColors.ink)
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(WeReadColors.mutedText)
                 }
-
-                Text(title)
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-
-                Text(subtitle)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
+                .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.up.right")
+                    .font(.footnote)
+                    .foregroundStyle(WeReadColors.mutedText)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .weReadCard(cornerRadius: 16, padding: 12)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }

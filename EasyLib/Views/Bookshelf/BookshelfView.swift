@@ -294,7 +294,7 @@ struct BookshelfView: View {
                 searchBar
                 HStack(spacing: 8) {
                     WeReadUnderlineTabs(tabs: ShelfQuery.Status.allCases, selection: $query.status,
-                                        title: { $0.rawValue }, spacing: 16)
+                                        title: { $0.rawValue }, spacing: 6)
                     Spacer(minLength: 0)
                     Menu {
                         Picker("排序", selection: $query.order) {
@@ -423,7 +423,7 @@ struct BookshelfView: View {
         }
         .tint(WeReadColors.bodyText)
         .padding(.horizontal, horizontalPadding)
-        .padding(.vertical, 10)
+        .padding(.vertical, isRegularWidth ? 10 : 6)
     }
 
     private var searchBar: some View {
@@ -499,7 +499,7 @@ struct BookshelfView: View {
         }
         .animation(.easeOut(duration: 0.18), value: isSearchFocused || !query.text.isEmpty)
         .padding(.horizontal, horizontalPadding)
-        .padding(.bottom, 8)
+        .padding(.bottom, 4)
     }
 
     // MARK: - Batch Manage Bottom Bar
@@ -568,54 +568,39 @@ struct BookshelfView: View {
 
     private var emptyShelfView: some View {
         ScrollView {
-            VStack(spacing: 24) {
-                Spacer(minLength: 40)
+            VStack(spacing: 28) {
+                Spacer(minLength: 24)
 
-                ZStack {
-                    Circle()
-                        .fill(WeReadColors.accent.opacity(0.09))
-                        .frame(width: 96, height: 96)
-                    Image(systemName: "books.vertical.fill")
-                        .font(.system(size: 40, weight: .light))
-                        .foregroundStyle(WeReadColors.accent)
-                }
+                WeReadEmptyGuide(
+                    symbol: "book.pages",
+                    title: "导入第一本书",
+                    detail: "支持 EPUB、PDF 和 TXT，书籍保存在本机。"
+                )
 
-                VStack(spacing: 8) {
-                    Text("导入第一本书")
-                        .font(EasyLibTypography.displayMedium)
-                        .foregroundStyle(WeReadColors.ink)
-                    Text("支持 EPUB、PDF 和 TXT，书籍保存在本机。")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .lineSpacing(3)
-                }
-                .padding(.horizontal, 28)
-
-                VStack(spacing: 10) {
+                VStack(spacing: 0) {
                     emptyImportOptionCard(
                         icon: "folder.fill",
                         color: WeReadColors.accent,
                         title: "从「文件」/ iCloud 导入",
-                        subtitle: "支持一次多选本地或网盘电子书"
+                        subtitle: "可多选本机或网盘中的书籍"
                     ) {
                         showFileImporter = true
                     }
-
+                    Divider().padding(.leading, 56)
                     emptyImportOptionCard(
                         icon: "wifi",
                         color: WeReadColors.freshGreen,
                         title: "Wi-Fi 电脑网页传书",
-                        subtitle: "同一局域网拖拽上传，支持大文件断点续传"
+                        subtitle: "电脑与手机连接同一网络，支持断点续传"
                     ) {
                         showWiFiTransfer = true
                     }
-
+                    Divider().padding(.leading, 56)
                     emptyImportOptionCard(
                         icon: "arrow.triangle.2.circlepath",
                         color: WeReadColors.warmOrange,
                         title: "扫描 Finder / AirDrop 文件",
-                        subtitle: "自动扫描应用文档共享目录中的新书"
+                        subtitle: "查找已传到轻阅共享目录的书籍"
                     ) {
                         Task {
                             let count = await BookImportService.scanSharedFolders(modelContext: modelContext)
@@ -623,6 +608,7 @@ struct BookshelfView: View {
                         }
                     }
                 }
+                .weReadCard(cornerRadius: 18)
                 .padding(.horizontal, horizontalPadding)
                 .weReadReadableWidth(maxWidth: 560)
 
@@ -650,22 +636,25 @@ struct BookshelfView: View {
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
-                WeReadIconBadge(systemName: icon, color: color, size: 38, cornerRadius: 10)
+                Image(systemName: icon)
+                    .font(.title3)
+                    .frame(width: 28)
+                    .foregroundStyle(color)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(WeReadColors.ink)
                     Text(subtitle)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(WeReadColors.mutedText)
                 }
                 Spacer()
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.tertiary)
             }
-            .padding(14)
-            .background(WeReadColors.searchPillBackground, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(16)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
@@ -731,11 +720,13 @@ struct BookshelfView: View {
                             dismissKeyboard()
                             query = ShelfQuery(order: query.order)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.borderedProminent)
+                        .tint(WeReadColors.accentActive)
+                        .controlSize(.large)
                     }
                     .frame(maxWidth: .infinity).padding(.top, 44)
                 } else if settings.isGridMode {
-                    LazyVGrid(columns: gridColumns, spacing: isRegularWidth ? 28 : 22) {
+                    LazyVGrid(columns: gridColumns, spacing: isRegularWidth ? 28 : 16) {
                         ForEach(books) { book in
                             gridBookCell(book)
                         }
@@ -754,7 +745,7 @@ struct BookshelfView: View {
                             listBookRow(book)
                             if index < books.count - 1 {
                                 Divider()
-                                    .padding(.leading, 84)
+                                    .padding(.leading, 60)
                             }
                         }
                     }
@@ -788,7 +779,7 @@ struct BookshelfView: View {
                 openBook(book)
             }
         } label: {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 ZStack(alignment: .bottomTrailing) {
                     BookCoverView(
                         book: book,
@@ -821,8 +812,9 @@ struct BookshelfView: View {
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(book.title)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(WeReadColors.ink).lineLimit(1)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(WeReadColors.ink)
+                        .lineLimit(3)
                     Text(isFinished ? "已读完" : (started ? "已读 \(book.progressPercentageText)" : "\(book.format.displayName) · 未读"))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(isFinished ? WeReadColors.bookmarkGold : WeReadColors.mutedText)
@@ -864,14 +856,14 @@ struct BookshelfView: View {
                         showFormatBadge: false,
                         showFinishedBadge: false
                     )
-                    .frame(width: 54)
+                    .frame(width: isRegularWidth ? 54 : 46)
 
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
                             Text(book.title)
-                                .font(.system(size: 15.5, weight: .medium))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
+                                .font(.body.weight(.medium))
+                                .foregroundStyle(WeReadColors.ink)
+                                .lineLimit(2)
 
                             if isFinished {
                                 Text("读完")
@@ -888,14 +880,18 @@ struct BookshelfView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
 
-                        HStack(spacing: 8) {
-                            ProgressView(value: min(max(book.progress, 0), 1))
-                                .tint(WeReadColors.accent)
-                                .scaleEffect(x: 1, y: 0.72, anchor: .center)
-                                .frame(maxWidth: 112)
-                            Text(isFinished ? "已读完" : (started ? book.progressPercentageText : "未读"))
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                        if started {
+                            HStack(spacing: 8) {
+                                ProgressView(value: min(max(book.progress, 0), 1))
+                                    .tint(WeReadColors.accent)
+                                    .scaleEffect(x: 1, y: 0.72, anchor: .center)
+                                    .frame(maxWidth: 112)
+                                Text(isFinished ? "已读完" : book.progressPercentageText)
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        } else {
+                            Text("未读").font(.caption).foregroundStyle(WeReadColors.mutedText)
                         }
                     }
                     Spacer(minLength: 0)
@@ -918,7 +914,7 @@ struct BookshelfView: View {
                 }
             }
         }
-        .padding(.vertical, isRegularWidth ? 12 : 13)
+        .padding(.vertical, isRegularWidth ? 12 : 9)
         .padding(.horizontal, isRegularWidth ? 12 : 0)
         .background(
             isRegularWidth

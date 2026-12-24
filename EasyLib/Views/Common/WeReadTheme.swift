@@ -319,7 +319,7 @@ struct WeReadUnderlineTabs<Tab: Identifiable & Equatable>: View where Tab.ID: Ha
                             }
                         }
                     }
-                    .padding(.vertical, 2)
+                    .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -496,5 +496,30 @@ struct WeReadIconBadge: View {
                 .font(.system(size: size * 0.45, weight: .semibold))
                 .foregroundStyle(color)
         }
+    }
+}
+
+struct WeReadEmptyGuide: View {
+    let symbol: String
+    let title: String
+    let detail: String
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 46, weight: .light))
+                .foregroundStyle(WeReadColors.accent)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(EasyLibTypography.displayMedium)
+                .foregroundStyle(WeReadColors.ink)
+            Text(detail)
+                .font(.subheadline)
+                .foregroundStyle(WeReadColors.mutedText)
+                .lineSpacing(3)
+        }
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 24)
     }
 }

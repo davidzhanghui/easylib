@@ -122,7 +122,7 @@ struct MetaphysicsHomeView: View {
                     .padding(.vertical, 4)
                     .background(WeReadColors.accent.opacity(0.11), in: Capsule())
             }
-            Text("融合精准天文节气、真太阳时与六大传统术数体系，所有档案与推演记录仅存于本机私密空间。")
+            Text("档案与推演记录保存在本机，可从右上角管理。")
                 .font(.caption)
                 .foregroundStyle(WeReadColors.mutedText)
         }
@@ -196,10 +196,10 @@ struct MetaphysicsHomeView: View {
                 HStack(spacing: 12) {
                     WeReadIconBadge(systemName: "person.badge.plus", color: WeReadColors.accent, size: 40, cornerRadius: 10)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("建立你的私人命主档案")
+                        Text("新建命主档案")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(WeReadColors.ink)
-                        Text("录入生辰与出生地经度，一键联动八字与紫微斗数精准排盘")
+                        Text("填写生辰与出生地经度，用于八字和紫微斗数排盘。")
                             .font(.caption)
                             .foregroundStyle(WeReadColors.mutedText)
                     }
@@ -217,7 +217,8 @@ struct MetaphysicsHomeView: View {
                             .foregroundStyle(WeReadColors.onDark)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .background(WeReadColors.accent, in: Capsule())
+                            .background(WeReadColors.accentActive, in: Capsule())
+                            .frame(minHeight: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -254,28 +255,26 @@ struct MetaphysicsHomeView: View {
     }
 
     private func systemCard(_ system: MetaphysicsSystem) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                WeReadIconBadge(systemName: system.symbolName, color: system.accentColor, size: 34, cornerRadius: 9)
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(WeReadColors.mutedSoftText)
-            }
-
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 7) {
+                Image(systemName: system.symbolName)
+                    .foregroundStyle(system.accentColor)
+                    .accessibilityHidden(true)
                 Text(system.title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(WeReadColors.ink)
-                    .lineLimit(1)
-                Text(system.subtitle)
-                    .font(.caption2)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.weight(.semibold))
                     .foregroundStyle(WeReadColors.mutedText)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
             }
+            Text(system.subtitle)
+                .font(.caption)
+                .foregroundStyle(WeReadColors.mutedText)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity, minHeight: 108, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 68, alignment: .topLeading)
         .weReadCard(cornerRadius: 14, padding: 12)
     }
 
